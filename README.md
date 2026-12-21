@@ -39,6 +39,7 @@ Folders starting with `_` or `.` are never treated as genres.
 - Metadata panel with the core fields and every tag found in the file
 - Genre target via fuzzy search, genre tag suggestion and quick slots `1`–`9`
 - Move into `Genre/Year`. The year comes from the track's year tag; you can override it by typing a year, clicking **Current year**, or picking a **Find Release Year** (MusicBrainz) result. **Reset** goes back to the tag year.
+- Star rating (0–5) saved into the file's tags (MP3 only). Click the current star count again to clear it.
 - Conflict handling per track: skip, rename or overwrite
 - Undo the last move
 - **Write to Rekordbox DB**: see below
@@ -50,6 +51,7 @@ Writes straight into rekordbox's own library database (`master.db`), which [rbxp
 
 - Adds every track under `Genre/Year` to the collection.
 - Creates a folder per genre with one playlist per year, ordered oldest to newest, and adds each track to its year playlist.
+- Keeps a `★ Alltime Favs` playlist at the top of each genre folder with that genre's 5-star tracks. A track's stars are copied from the file when it is first added; after that the rating in rekordbox/rbxport counts, so rate or un-favourite sorted tracks there and export again.
 - Deletes year playlists whose `Genre/Year` folder is gone or empty. Playlists you made yourself and smart playlists are left alone.
 - Running it again only adds what is new.
 

@@ -22,6 +22,7 @@ type TrackInfo = {
   year?: string
   bpm?: string
   musical_key?: string
+  rating: number
   tags: TagField[]
 }
 
@@ -512,6 +513,19 @@ function App() {
     }
   }
 
+  // Clicking the current star count clears the rating.
+  const rateSelected = async (stars: number) => {
+    if (!selectedTrack) return
+    const path = selectedTrack.path
+    try {
+      await invoke('set_track_rating', { request: { path, stars } })
+      setTracks((current) => current.map((track) => (track.path === path ? { ...track, rating: stars } : track)))
+      setStatus(stars ? `Rated ${fileNameFromPath(path)}: ${stars} star${stars > 1 ? 's' : ''}` : `Cleared rating: ${fileNameFromPath(path)}`)
+    } catch (error) {
+      setStatus(String(error))
+    }
+  }
+
   const exportDb = async () => {
     try {
       const result = await invoke<{
@@ -519,10 +533,11 @@ function App() {
         added_count: number
         existing_count: number
         deleted_count: number
+        favorite_count: number
         refused: string[]
       }>('export_rekordbox_db', { request: { root } })
       setStatus(
-        `rekordbox DB updated: ${result.added_count} added, ${result.existing_count} already there, ${result.playlist_count} playlists, ${result.deleted_count} stale playlists deleted` +
+        `rekordbox DB updated: ${result.added_count} added, ${result.existing_count} already there, ${result.playlist_count} playlists, ${result.favorite_count} alltime favs, ${result.deleted_count} stale playlists deleted` +
           (result.refused.length ? ` | refused: ${result.refused.join('; ')}` : ''),
       )
     } catch (error) {
@@ -713,6 +728,29 @@ function App() {
                 <div>{formatDuration(selectedTrack.duration_seconds)}</div>
                 <div>Bitrate</div>
                 <div>{selectedTrack.bitrate_kbps ? `${selectedTrack.bitrate_kbps} kbps` : '-'}</div>
+                <div>Rating</div>
+                <div role="group" aria-label="Rating">
+                  {[1, 2, 3, 4, 5].map((stars) => (
+                    <button
+                      key={stars}
+                      type="button"
+                      className="star"
+                      aria-label={`${stars} star${stars > 1 ? 's' : ''}`}
+                      aria-pressed={selectedTrack.rating >= stars}
+                      disabled={selectedTrack.extension !== 'mp3'}
+                      title={
+                        selectedTrack.extension !== 'mp3'
+                          ? 'Ratings can only be saved to MP3 files'
+                          : stars === 5
+                            ? '5 stars: goes into Alltime Favs on rekordbox export'
+                            : undefined
+                      }
+                      onClick={() => void rateSelected(selectedTrack.rating === stars ? 0 : stars)}
+                    >
+                      {selectedTrack.rating >= stars ? '★' : '☆'}
+                    </button>
+                  ))}
+                </div>
                 <div>Tag Year</div>
                 <div>{selectedTrack.year || '-'}</div>
                 <div>Move Year</div>

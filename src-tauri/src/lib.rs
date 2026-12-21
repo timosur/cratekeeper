@@ -1,6 +1,10 @@
+use lofty::config::{ParseOptions, WriteOptions};
 use lofty::file::{AudioFile, TaggedFileExt};
+use lofty::id3::v2::{Frame, FrameFlags, Id3v2Tag, PopularimeterFrame};
+use lofty::mpeg::MpegFile;
 use lofty::prelude::{Accessor, ItemKey};
 use lofty::probe::Probe;
+use lofty::tag::ItemValue;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashSet;
@@ -54,7 +58,15 @@ struct TrackInfo {
     year: Option<String>,
     bpm: Option<String>,
     musical_key: Option<String>,
+    /// 0–5 stars.
+    rating: u8,
     tags: Vec<TagField>,
+}
+
+#[derive(Deserialize)]
+struct RatingRequest {
+    path: String,
+    stars: u8,
 }
 
 #[derive(Serialize)]
@@ -171,6 +183,7 @@ struct ExportDbResult {
     added_count: usize,
     existing_count: usize,
     deleted_count: usize,
+    favorite_count: usize,
     refused: Vec<String>,
 }
 
@@ -585,7 +598,16 @@ fn export_rekordbox_db(request: ExportDbRequest) -> Result<ExportDbResult, Strin
     write_rekordbox_db(location, &root.join("_BACKUP_ORGANIZE").join("rekordbox-db"), &genres, groups)
 }
 
-/// Imports the tracks into master.db and files them under Genre folder / Year playlist.
+/// Playlist in each genre folder holding its 5-star tracks.
+const FAVS_PLAYLIST: &str = "★ Alltime Favs";
+
+/// Alltime Favs first, then by name (four-digit years oldest first).
+fn genre_folder_order(a: &str, b: &str) -> std::cmp::Ordering {
+    (a != FAVS_PLAYLIST, a).cmp(&(b != FAVS_PLAYLIST, b))
+}
+
+/// Imports the tracks into master.db and files them under Genre folder / Year playlist,
+/// plus an Alltime Favs playlist per genre with its 5-star tracks.
 /// Safe to rerun: known files, folders, playlists and memberships are reused.
 /// Year playlists under a genre on disk whose Year folder is gone or empty are deleted.
 fn write_rekordbox_db(
@@ -596,12 +618,18 @@ fn write_rekordbox_db(
 ) -> Result<ExportDbResult, String> {
     use rbl_db::write::{ImportOutcome, Writer, ATTRIBUTE_PLAYLIST, ROOT};
     let err = |e: rbl_db::DbError| e.to_string();
+    // rbl-db hands out its rusqlite connection; that crate is not a direct dependency here.
+    fn sql(e: impl std::fmt::Display) -> String {
+        e.to_string()
+    }
 
     // Refuses while rekordbox runs; backs master.db up before the first write.
     let mut writer = Writer::open(location, backup_dir).map_err(err)?;
     let mut result = ExportDbResult::default();
     let on_disk: HashSet<(String, String)> =
         groups.iter().map(|(genre, year, _)| (genre.clone(), year.clone())).collect();
+    // Genre -> (rekordbox folder id, track ids filed under it this run).
+    let mut genre_tracks: Vec<(String, String, Vec<String>)> = Vec::new();
 
     for (genre, year, paths) in groups {
         let mut ids = Vec::new();
@@ -609,6 +637,11 @@ fn write_rekordbox_db(
             match outcome {
                 ImportOutcome::Added(id) => {
                     result.added_count += 1;
+                    // The file's stars go in once, on import; afterwards rekordbox/rbxport own the rating.
+                    let stars = file_stars(path);
+                    if stars > 0 {
+                        writer.set_rating(&id, stars).map_err(err)?;
+                    }
                     ids.push(id);
                 }
                 ImportOutcome::Existing(id) => {
@@ -634,12 +667,61 @@ fn write_rekordbox_db(
             None => writer.create_playlist(&year, &folder).map_err(err)?,
         };
         writer.add_tracks(&playlist, &ids).map_err(err)?;
-        // New playlists are appended; reorder so a year added on a later run lands in place.
-        // Four-digit names sort oldest first; other playlists in the folder sort by name too.
-        writer
-            .sort_children_with_undo(&folder, |a, b| a.cmp(b))
-            .map_err(err)?;
         result.playlist_count += 1;
+        match genre_tracks.iter_mut().find(|(g, _, _)| *g == genre) {
+            Some((_, _, all)) => all.extend(ids),
+            None => genre_tracks.push((genre, folder, ids)),
+        }
+    }
+
+    for (_, folder, ids) in &genre_tracks {
+        let mut favs = Vec::new();
+        for id in ids {
+            let stars: i64 = writer
+                .library()
+                .connection()
+                .query_row("SELECT COALESCE(Rating, 0) FROM djmdContent WHERE ID = ?1", [id], |r| {
+                    r.get(0)
+                })
+                .map_err(sql)?;
+            if stars == 5 {
+                favs.push(id.clone());
+            }
+        }
+
+        let existing = writer.child_named(folder, FAVS_PLAYLIST).map_err(err)?;
+        if let Some(playlist) = existing.or(if favs.is_empty() {
+            None
+        } else {
+            Some(writer.create_playlist(FAVS_PLAYLIST, folder).map_err(err)?)
+        }) {
+            let members: Vec<String> = writer
+                .library()
+                .connection()
+                .prepare(
+                    "SELECT ContentID FROM djmdSongPlaylist
+                     WHERE PlaylistID = ?1 AND rb_local_deleted = 0",
+                )
+                .and_then(|mut stmt| {
+                    stmt.query_map([&playlist], |r| r.get(0))?
+                        .collect::<Result<Vec<_>, _>>()
+                })
+                .map_err(sql)?;
+            // No longer 5 stars, or no longer filed under this genre on disk.
+            let gone: Vec<String> = members.into_iter().filter(|id| !favs.contains(id)).collect();
+            if !gone.is_empty() {
+                writer.remove_tracks(&playlist, &gone).map_err(err)?;
+            }
+            if !favs.is_empty() {
+                writer.add_tracks(&playlist, &favs).map_err(err)?;
+            }
+            result.favorite_count += favs.len();
+        }
+
+        // New playlists are appended; reorder so they land in place.
+        writer
+            .sort_children_with_undo(folder, genre_folder_order)
+            .map_err(err)?;
     }
 
     // Only plain playlists named like a year: hand-made playlists and smart lists stay.
@@ -660,7 +742,7 @@ fn write_rekordbox_db(
                 })?
                 .collect::<Result<Vec<_>, _>>()
             })
-            .map_err(|e| e.to_string())?
+            .map_err(sql)?
             .into_iter()
             .filter(|(_, name)| {
                 is_valid_year(name) && !on_disk.contains(&(genre.clone(), name.clone()))
@@ -848,6 +930,7 @@ fn track_info_from_path(path: &Path) -> TrackInfo {
         year: None,
         bpm: None,
         musical_key: None,
+        rating: file_stars(path),
         tags: Vec::new(),
     };
 
@@ -899,6 +982,99 @@ fn track_info_from_path(path: &Path) -> TrackInfo {
     }
 
     info
+}
+
+/// POPM byte per star count, the Windows Media Player scale most players read.
+const POPM_BY_STARS: [u8; 6] = [0, 1, 64, 128, 196, 255];
+const POPM_EMAIL: &str = "Windows Media Player 9 Series";
+
+fn popm_stars(rating: u8) -> u8 {
+    match rating {
+        0 => 0,
+        1..=63 => 1,
+        64..=127 => 2,
+        128..=195 => 3,
+        196..=254 => 4,
+        255 => 5,
+    }
+}
+
+/// ID3v2 POPM (raw frame) or a text rating: 0–5 as stars, else 0–100.
+fn stars_from_tag(value: &ItemValue) -> Option<u8> {
+    match value {
+        ItemValue::Binary(bytes) => {
+            let popm = PopularimeterFrame::parse(&mut &bytes[..], FrameFlags::default()).ok()?;
+            Some(popm_stars(popm.rating))
+        }
+        ItemValue::Text(text) => {
+            let n: u32 = text.trim().parse().ok()?;
+            Some(if n <= 5 { n as u8 } else { ((n + 10) / 20).min(5) as u8 })
+        }
+        _ => None,
+    }
+}
+
+fn file_stars(path: &Path) -> u8 {
+    // lofty's generic Tag leaves POPM out, so MP3s are read through the ID3v2 tag itself.
+    if path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("mp3"))
+    {
+        return fs::File::open(path)
+            .ok()
+            .and_then(|mut f| MpegFile::read_from(&mut f, ParseOptions::new()).ok())
+            .and_then(|file| {
+                file.id3v2()?.into_iter().find_map(|frame| match frame {
+                    Frame::Popularimeter(popm) => Some(popm_stars(popm.rating)),
+                    _ => None,
+                })
+            })
+            .unwrap_or(0);
+    }
+    Probe::open(path)
+        .and_then(|probe| probe.read())
+        .ok()
+        .and_then(|file| {
+            file.tags().iter().find_map(|tag| {
+                tag.get(&ItemKey::Popularimeter)
+                    .and_then(|item| stars_from_tag(item.value()))
+            })
+        })
+        .unwrap_or(0)
+}
+
+#[tauri::command]
+fn set_track_rating(request: RatingRequest) -> Result<u8, String> {
+    let path = Path::new(&request.path);
+    if request.stars > 5 {
+        return Err("Rating must be 0 to 5 stars.".to_string());
+    }
+    // shortcut: MP3 only, via the ID3v2 API that keeps every other frame (cues, Serato data); add per-format writers if other formats need ratings.
+    if !path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("mp3"))
+    {
+        return Err("Star ratings can only be saved to MP3 files.".to_string());
+    }
+    write_mp3_rating(path, request.stars).map_err(|e| format!("Could not save rating: {e}"))?;
+    Ok(request.stars)
+}
+
+fn write_mp3_rating(path: &Path, stars: u8) -> lofty::error::Result<()> {
+    let mut file = MpegFile::read_from(&mut fs::File::open(path)?, ParseOptions::new())?;
+    if file.id3v2().is_none() {
+        file.set_id3v2(Id3v2Tag::default());
+    }
+    let tag = file.id3v2_mut().expect("ID3v2 tag was just set");
+    tag.retain(|frame| frame.id_str() != "POPM");
+    if stars > 0 {
+        tag.insert(Frame::Popularimeter(PopularimeterFrame::new(
+            POPM_EMAIL.to_string(),
+            POPM_BY_STARS[stars as usize],
+            0,
+        )));
+    }
+    file.save_to_path(path, WriteOptions::default())
 }
 
 fn is_valid_year(value: &str) -> bool {
@@ -997,7 +1173,8 @@ pub fn run() {
             undo_move,
             delete_track,
             export_rekordbox_xml,
-            export_rekordbox_db
+            export_rekordbox_db,
+            set_track_rating
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -1025,6 +1202,7 @@ mod tests {
             year: Some("2026".to_string()),
             bpm: Some("128".to_string()),
             musical_key: Some("8A".to_string()),
+            rating: 0,
             tags: Vec::new(),
         }];
 
@@ -1143,10 +1321,52 @@ mod tests {
         fs::remove_dir_all(dir.join("House").join("2019")).unwrap();
         let third = write_rekordbox_db(location.clone(), &backup, &genres, groups()).unwrap();
         assert_eq!(third.deleted_count, 1);
-        let writer = rbl_db::write::Writer::open(location, &backup).unwrap();
+        let writer = rbl_db::write::Writer::open(location.clone(), &backup).unwrap();
         assert!(writer.child_named(&folder, "2019").unwrap().is_none());
         assert!(writer.child_named(&folder, "2024").unwrap().is_some());
         assert!(writer.child_named(&folder, "Favorites").unwrap().is_some());
+        assert!(writer.child_named(&folder, FAVS_PLAYLIST).unwrap().is_none(), "no favs yet");
+
+        // A 5-star track lands in Alltime Favs, at the top; dropping below 5 takes it out.
+        let track = dir.join("House").join("2024").join("track.wav");
+        let mut writer = writer;
+        let id = writer.track_id_at(&track).unwrap().unwrap();
+        writer.set_rating(&id, 5).unwrap();
+        drop(writer);
+        let fourth = write_rekordbox_db(location.clone(), &backup, &genres, groups()).unwrap();
+        assert_eq!(fourth.favorite_count, 1);
+        let mut writer = rbl_db::write::Writer::open(location.clone(), &backup).unwrap();
+        let names = |writer: &rbl_db::write::Writer| -> Vec<String> {
+            writer
+                .library()
+                .connection()
+                .prepare("SELECT Name FROM djmdPlaylist WHERE ParentID = ?1 AND rb_local_deleted = 0 ORDER BY Seq")
+                .unwrap()
+                .query_map([&folder], |r| r.get(0))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap()
+        };
+        assert_eq!(names(&writer), [FAVS_PLAYLIST, "2024", "Favorites"]);
+        let favs = writer.child_named(&folder, FAVS_PLAYLIST).unwrap().unwrap();
+        let fav_members = |writer: &rbl_db::write::Writer| -> i64 {
+            writer
+                .library()
+                .connection()
+                .query_row(
+                    "SELECT COUNT(*) FROM djmdSongPlaylist WHERE PlaylistID = ?1 AND rb_local_deleted = 0",
+                    [&favs],
+                    |r| r.get(0),
+                )
+                .unwrap()
+        };
+        assert_eq!(fav_members(&writer), 1);
+
+        writer.set_rating(&id, 3).unwrap();
+        drop(writer);
+        write_rekordbox_db(location.clone(), &backup, &genres, groups()).unwrap();
+        let writer = rbl_db::write::Writer::open(location, &backup).unwrap();
+        assert_eq!(fav_members(&writer), 0);
 
         fs::remove_dir_all(dir).unwrap();
     }
@@ -1164,6 +1384,71 @@ mod tests {
         assert!(detect_library_root(Some(missing)).is_err());
 
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn star_ratings_read_from_popm_and_text() {
+        for (stars, byte) in POPM_BY_STARS.iter().enumerate() {
+            let popm = PopularimeterFrame::new(POPM_EMAIL.to_string(), *byte, 0);
+            let value = ItemValue::Binary(popm.as_bytes().unwrap());
+            assert_eq!(stars_from_tag(&value), Some(stars as u8));
+        }
+        assert_eq!(stars_from_tag(&ItemValue::Text("4".into())), Some(4));
+        assert_eq!(stars_from_tag(&ItemValue::Text("60".into())), Some(3));
+        assert_eq!(stars_from_tag(&ItemValue::Text("100".into())), Some(5));
+        assert_eq!(stars_from_tag(&ItemValue::Text("x".into())), None);
+    }
+
+    #[test]
+    fn mp3_rating_round_trips_and_keeps_other_tags() {
+        let dir = std::env::temp_dir().join(format!("genre-sorter-mp3-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("track.mp3");
+        // MPEG-1 Layer III, 128 kbps, 44.1 kHz: 417-byte frames of silence.
+        let mut frame = vec![0xFF, 0xFB, 0x90, 0x64];
+        frame.resize(417, 0);
+        fs::write(&path, frame.repeat(20)).unwrap();
+
+        let mut file = MpegFile::read_from(&mut fs::File::open(&path).unwrap(), ParseOptions::new()).unwrap();
+        let mut tag = Id3v2Tag::default();
+        tag.set_title("Keep me".to_string());
+        file.set_id3v2(tag);
+        file.save_to_path(&path, WriteOptions::default()).unwrap();
+
+        set_track_rating(RatingRequest { path: path.to_string_lossy().to_string(), stars: 4 }).unwrap();
+        assert_eq!(file_stars(&path), 4);
+        assert_eq!(track_info_from_path(&path).title.as_deref(), Some("Keep me"));
+
+        set_track_rating(RatingRequest { path: path.to_string_lossy().to_string(), stars: 0 }).unwrap();
+        assert_eq!(file_stars(&path), 0);
+
+        let wav = dir.join("track.wav");
+        assert!(set_track_rating(RatingRequest { path: wav.to_string_lossy().to_string(), stars: 3 }).is_err());
+
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn rated_mp3_carries_its_stars_into_rekordbox_on_import() {
+        let dir = std::env::temp_dir().join(format!("genre-sorter-fav-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("db")).unwrap();
+        let location = rbl_db::fixture::build(&dir.join("db"), Default::default()).unwrap();
+
+        let path = dir.join("Techno").join("2020").join("fav.mp3");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let mut frame = vec![0xFF, 0xFB, 0x90, 0x64];
+        frame.resize(417, 0);
+        fs::write(&path, frame.repeat(200)).unwrap();
+        write_mp3_rating(&path, 5).unwrap();
+
+        let genres = ["Techno".to_string()];
+        let groups = genre_year_tracks(&dir, &genres).unwrap();
+        let result = write_rekordbox_db(location.clone(), &dir.join("backup"), &genres, groups).unwrap();
+        assert_eq!(result.refused, Vec::<String>::new());
+        assert_eq!((result.added_count, result.favorite_count), (1, 1));
+
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

@@ -116,6 +116,14 @@ button:disabled {
   transform: none;
 }
 
+button.star {
+  border: none;
+  background: none;
+  padding: 0 0.1rem;
+  font-size: 1.15rem;
+  color: var(--accent-soft);
+}
+
 .count {
   font-size: 0.8rem;
   color: var(--muted);
