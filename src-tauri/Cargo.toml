@@ -27,3 +27,5 @@ walkdir = "2.5"
 lofty = "=0.21.1"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 tauri-plugin-opener = "2"
+# GPL-2.0-or-later: linking makes genre-sorter GPL when distributed. Internal API, keep pinned.
+rbl-db = { git = "https://github.com/chrisle/rbxport", rev = "e69b807757a543d9ee61ea1779e6a9070057d23f" }

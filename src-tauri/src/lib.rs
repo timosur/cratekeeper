@@ -11,6 +11,8 @@ use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 use walkdir::WalkDir;
 
+/// Tried first when the user has not set a root.
+const DEFAULT_ROOT_IN_HOME: &str = "Music/Library/Electronic";
 const INCOMING_CANDIDATES: [&str; 2] = ["00 New", "00_NEW_IN"];
 const SKIP_TOP_LEVEL: [&str; 7] = [
     "00 New",
@@ -158,12 +160,35 @@ struct ExportXmlResult {
     output_path: String,
 }
 
+#[derive(Deserialize)]
+struct ExportDbRequest {
+    root: String,
+}
+
+#[derive(Serialize, Default)]
+struct ExportDbResult {
+    playlist_count: usize,
+    added_count: usize,
+    existing_count: usize,
+    refused: Vec<String>,
+}
+
 type Playlist = (String, String, Vec<usize>);
+type GenreYearTracks = (String, String, Vec<PathBuf>);
 type GenrePlaylists = (String, Vec<(String, Vec<usize>)>);
 
 #[tauri::command]
-fn detect_library_root() -> Result<LibraryRoot, String> {
+fn detect_library_root(root: Option<String>) -> Result<LibraryRoot, String> {
+    // A root the user set is used as is, never swapped for a detected one.
+    if let Some(root) = root.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
+        return library_root_at(Path::new(root))
+            .ok_or_else(|| format!("No 00 New or 00_NEW_IN folder in {root}."));
+    }
+
     let mut candidates = Vec::new();
+    if let Some(home) = std::env::var_os("HOME") {
+        candidates.push(PathBuf::from(home).join(DEFAULT_ROOT_IN_HOME));
+    }
     if let Ok(cwd) = std::env::current_dir() {
         candidates.extend(cwd.ancestors().map(Path::to_path_buf));
     }
@@ -172,26 +197,24 @@ fn detect_library_root() -> Result<LibraryRoot, String> {
         candidates.extend(executable.ancestors().map(Path::to_path_buf));
     }
 
-    for candidate in candidates {
-        if let Some(incoming_dir) = INCOMING_CANDIDATES
-            .iter()
-            .map(|d| candidate.join(d))
-            .find(|p| p.is_dir())
-        {
-            return Ok(LibraryRoot {
-                root: candidate.to_string_lossy().to_string(),
-                incoming_dir_name: incoming_dir
-                    .file_name()
-                    .map(|v| v.to_string_lossy().to_string())
-                    .unwrap_or_else(|| "00 New".to_string()),
-            });
-        }
-    }
+    candidates.iter().find_map(|c| library_root_at(c)).ok_or_else(|| {
+        "No library root detected. Set the root in the header or place the app inside your music library."
+            .to_string()
+    })
+}
 
-    Err(
-        "No library root detected. Place the app inside your music library or choose a valid root."
-            .to_string(),
-    )
+fn library_root_at(candidate: &Path) -> Option<LibraryRoot> {
+    let incoming_dir = INCOMING_CANDIDATES
+        .iter()
+        .map(|d| candidate.join(d))
+        .find(|p| p.is_dir())?;
+    Some(LibraryRoot {
+        root: candidate.to_string_lossy().to_string(),
+        incoming_dir_name: incoming_dir
+            .file_name()
+            .map(|v| v.to_string_lossy().to_string())
+            .unwrap_or_else(|| "00 New".to_string()),
+    })
 }
 
 #[tauri::command]
@@ -484,47 +507,19 @@ fn export_rekordbox_xml(request: ExportXmlRequest) -> Result<ExportXmlResult, St
     let mut known_tracks: Vec<TrackInfo> = Vec::new();
     let mut playlists: Vec<(String, String, Vec<usize>)> = Vec::new();
 
-    for genre in &genres {
-        let genre_path = root.join(genre);
-        if !genre_path.is_dir() {
-            continue;
+    for (genre, year, paths) in genre_year_tracks(&root, &genres)? {
+        let mut track_ids = Vec::new();
+        for path in paths {
+            let track = track_info_from_path(&path);
+            let id = if let Some(pos) = known_tracks.iter().position(|v| v.path == track.path) {
+                pos + 1
+            } else {
+                known_tracks.push(track);
+                known_tracks.len()
+            };
+            track_ids.push(id);
         }
-
-        let year_dirs = fs::read_dir(&genre_path)
-            .map_err(|e| e.to_string())?
-            .filter_map(Result::ok)
-            .filter(|e| e.path().is_dir())
-            .filter_map(|e| {
-                let name = e.file_name().to_string_lossy().to_string();
-                if name.len() == 4 && name.chars().all(|ch| ch.is_ascii_digit()) {
-                    Some((name, e.path()))
-                } else {
-                    None
-                }
-            })
-            .collect::<Vec<_>>();
-
-        for (year, year_path) in year_dirs {
-            let mut track_ids = Vec::new();
-            for entry in WalkDir::new(year_path)
-                .into_iter()
-                .filter_map(Result::ok)
-                .filter(|entry| entry.file_type().is_file())
-                .filter(|entry| is_supported_media(entry.path()))
-            {
-                let track = track_info_from_path(entry.path());
-                let id = if let Some(pos) = known_tracks.iter().position(|v| v.path == track.path) {
-                    pos + 1
-                } else {
-                    known_tracks.push(track);
-                    known_tracks.len()
-                };
-                track_ids.push(id);
-            }
-            if !track_ids.is_empty() {
-                playlists.push((genre.clone(), year, track_ids));
-            }
-        }
+        playlists.push((genre, year, track_ids));
     }
 
     let xml = build_rekordbox_xml(&known_tracks, &playlists);
@@ -542,6 +537,102 @@ fn export_rekordbox_xml(request: ExportXmlRequest) -> Result<ExportXmlResult, St
         track_count: known_tracks.len(),
         output_path: request.output_path,
     })
+}
+
+/// Every non-empty `Genre/Year` folder with its media files, years ascending.
+fn genre_year_tracks(root: &Path, genres: &[String]) -> Result<Vec<GenreYearTracks>, String> {
+    let mut groups = Vec::new();
+    for genre in genres {
+        let genre_path = root.join(genre);
+        if !genre_path.is_dir() {
+            continue;
+        }
+
+        let mut year_dirs = fs::read_dir(&genre_path)
+            .map_err(|e| e.to_string())?
+            .filter_map(Result::ok)
+            .filter(|e| e.path().is_dir())
+            .map(|e| (e.file_name().to_string_lossy().to_string(), e.path()))
+            .filter(|(name, _)| is_valid_year(name))
+            .collect::<Vec<_>>();
+        year_dirs.sort();
+
+        for (year, year_path) in year_dirs {
+            let paths = WalkDir::new(year_path)
+                .sort_by_file_name()
+                .into_iter()
+                .filter_map(Result::ok)
+                .filter(|entry| entry.file_type().is_file())
+                .filter(|entry| is_supported_media(entry.path()))
+                .map(|entry| entry.into_path())
+                .collect::<Vec<_>>();
+            if !paths.is_empty() {
+                groups.push((genre.clone(), year, paths));
+            }
+        }
+    }
+    Ok(groups)
+}
+
+#[tauri::command]
+fn export_rekordbox_db(request: ExportDbRequest) -> Result<ExportDbResult, String> {
+    let root = PathBuf::from(&request.root);
+    let mut genres = discover_genres(&root)?;
+    genres.sort();
+    let groups = genre_year_tracks(&root, &genres)?;
+    let location = rbl_db::detect().map_err(|e| e.to_string())?;
+    write_rekordbox_db(location, &root.join("_BACKUP_ORGANIZE").join("rekordbox-db"), groups)
+}
+
+/// Imports the tracks into master.db and files them under Genre folder / Year playlist.
+/// Safe to rerun: known files, folders, playlists and memberships are reused.
+fn write_rekordbox_db(
+    location: rbl_db::LibraryLocation,
+    backup_dir: &Path,
+    groups: Vec<GenreYearTracks>,
+) -> Result<ExportDbResult, String> {
+    use rbl_db::write::{ImportOutcome, Writer, ROOT};
+    let err = |e: rbl_db::DbError| e.to_string();
+
+    // Refuses while rekordbox runs; backs master.db up before the first write.
+    let mut writer = Writer::open(location, backup_dir).map_err(err)?;
+    let mut result = ExportDbResult::default();
+
+    for (genre, year, paths) in groups {
+        let mut ids = Vec::new();
+        for (path, outcome) in paths.iter().zip(writer.import_files(&paths).map_err(err)?) {
+            match outcome {
+                ImportOutcome::Added(id) => {
+                    result.added_count += 1;
+                    ids.push(id);
+                }
+                ImportOutcome::Existing(id) => {
+                    result.existing_count += 1;
+                    ids.push(id);
+                }
+                ImportOutcome::Refused(reason) => {
+                    result.refused.push(format!("{}: {reason}", path.display()))
+                }
+            }
+        }
+        if ids.is_empty() {
+            continue;
+        }
+
+        // shortcut: matches by name only, so a root *playlist* named like the genre makes create_playlist fail; rename it in rekordbox if that happens.
+        let folder = match writer.child_named(ROOT, &genre).map_err(err)? {
+            Some(id) => id,
+            None => writer.create_folder(&genre, ROOT).map_err(err)?,
+        };
+        let playlist = match writer.child_named(&folder, &year).map_err(err)? {
+            Some(id) => id,
+            None => writer.create_playlist(&year, &folder).map_err(err)?,
+        };
+        writer.add_tracks(&playlist, &ids).map_err(err)?;
+        result.playlist_count += 1;
+    }
+
+    Ok(result)
 }
 
 fn build_rekordbox_xml(known_tracks: &[TrackInfo], playlists: &[Playlist]) -> String {
@@ -865,7 +956,8 @@ pub fn run() {
             execute_move,
             undo_move,
             delete_track,
-            export_rekordbox_xml
+            export_rekordbox_xml,
+            export_rekordbox_db
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -930,6 +1022,75 @@ mod tests {
         fs::create_dir_all(root.join("Techno")).unwrap();
 
         assert_eq!(discover_genres(&root).unwrap(), vec!["Techno"]);
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn rekordbox_db_export_files_tracks_and_reruns_cleanly() {
+        let dir = std::env::temp_dir().join(format!("genre-sorter-db-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("db")).unwrap();
+        let location = rbl_db::fixture::build(&dir.join("db"), Default::default()).unwrap();
+
+        // Minimal valid 16-bit mono PCM WAV with one second of silence.
+        let track = dir.join("House").join("2024").join("track.wav");
+        fs::create_dir_all(track.parent().unwrap()).unwrap();
+        let data_len: u32 = 44_100 * 2;
+        let mut wav = Vec::new();
+        wav.extend(b"RIFF");
+        wav.extend((36 + data_len).to_le_bytes());
+        wav.extend(b"WAVEfmt ");
+        wav.extend(16u32.to_le_bytes());
+        wav.extend(1u16.to_le_bytes());
+        wav.extend(1u16.to_le_bytes());
+        wav.extend(44_100u32.to_le_bytes());
+        wav.extend((44_100u32 * 2).to_le_bytes());
+        wav.extend(2u16.to_le_bytes());
+        wav.extend(16u16.to_le_bytes());
+        wav.extend(b"data");
+        wav.extend(data_len.to_le_bytes());
+        wav.resize(wav.len() + data_len as usize, 0);
+        fs::write(&track, wav).unwrap();
+
+        let groups = || genre_year_tracks(&dir, &["House".to_string()]).unwrap();
+        let backup = dir.join("backup");
+
+        let first = write_rekordbox_db(location.clone(), &backup, groups()).unwrap();
+        assert_eq!(first.refused, Vec::<String>::new());
+        assert_eq!((first.added_count, first.existing_count, first.playlist_count), (1, 0, 1));
+
+        let second = write_rekordbox_db(location.clone(), &backup, groups()).unwrap();
+        assert_eq!((second.added_count, second.existing_count), (0, 1));
+
+        let writer = rbl_db::write::Writer::open(location, &backup).unwrap();
+        let folder = writer.child_named(rbl_db::write::ROOT, "House").unwrap().unwrap();
+        let playlist = writer.child_named(&folder, "2024").unwrap().unwrap();
+        let members: i64 = writer
+            .library()
+            .connection()
+            .query_row(
+                "SELECT COUNT(*) FROM djmdSongPlaylist WHERE PlaylistID = ?1 AND rb_local_deleted = 0",
+                [&playlist],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(members, 1, "rerun must not add the track twice");
+
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn configured_root_is_used_or_refused_never_replaced() {
+        let root = std::env::temp_dir().join(format!("genre-sorter-root-{}", std::process::id()));
+        fs::create_dir_all(root.join("00 New")).unwrap();
+
+        let found = detect_library_root(Some(root.to_string_lossy().to_string())).unwrap();
+        assert_eq!(found.root, root.to_string_lossy());
+        assert_eq!(found.incoming_dir_name, "00 New");
+
+        let missing = root.join("nope").to_string_lossy().to_string();
+        assert!(detect_library_root(Some(missing)).is_err());
 
         fs::remove_dir_all(root).unwrap();
     }

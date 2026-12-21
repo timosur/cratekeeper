@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
-    "export:app": "tauri build --bundles app && rm -rf \"../Genre Sorter.app\" && ditto \"src-tauri/target/release/bundle/macos/Genre Sorter.app\" \"../Genre Sorter.app\""
+    "export:app": "tauri build --bundles app && rm -rf \"/Applications/Genre Sorter.app\" && ditto \"src-tauri/target/release/bundle/macos/Genre Sorter.app\" \"/Applications/Genre Sorter.app\""
   },
   "dependencies": {
     "@tauri-apps/api": "2.11.1",

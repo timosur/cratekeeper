@@ -60,6 +60,7 @@ type ActionEntry = {
 }
 
 const SLOT_COUNT = 9
+const ROOT_STORAGE_KEY = 'libraryRoot'
 
 function formatDuration(seconds?: number) {
   if (!seconds || seconds < 0) return '-'
@@ -71,6 +72,7 @@ function App() {
   const waveRef = useRef<HTMLDivElement | null>(null)
   const wsRef = useRef<WaveSurfer | null>(null)
   const [root, setRoot] = useState('')
+  const [rootDraft, setRootDraft] = useState('')
   const [incomingName, setIncomingName] = useState('00 New')
   const [tracks, setTracks] = useState<TrackInfo[]>([])
   const [genres, setGenres] = useState<string[]>([])
@@ -152,21 +154,28 @@ function App() {
     return () => window.clearTimeout(timer)
   }, [toast?.id])
 
-  useEffect(() => {
-    const load = async () => {
-      try {
-        setIsLoading(true)
-        const detected = await invoke<{ root: string; incoming_dir_name: string }>('detect_library_root')
-        setRoot(detected.root)
-        setIncomingName(detected.incoming_dir_name)
-        await refresh(detected.root)
-      } catch (error) {
-        setStatus(String(error))
-      } finally {
-        setIsLoading(false)
-      }
+  // Empty `configured` means: use the default root or auto-detect.
+  const loadRoot = async (configured: string) => {
+    try {
+      setIsLoading(true)
+      const detected = await invoke<{ root: string; incoming_dir_name: string }>('detect_library_root', {
+        root: configured || null,
+      })
+      if (configured) localStorage.setItem(ROOT_STORAGE_KEY, configured)
+      else localStorage.removeItem(ROOT_STORAGE_KEY)
+      setRoot(detected.root)
+      setRootDraft(detected.root)
+      setIncomingName(detected.incoming_dir_name)
+      await refresh(detected.root)
+    } catch (error) {
+      setStatus(String(error))
+    } finally {
+      setIsLoading(false)
     }
-    void load()
+  }
+
+  useEffect(() => {
+    void loadRoot(localStorage.getItem(ROOT_STORAGE_KEY) ?? '')
   }, [])
 
   useEffect(() => {
@@ -502,14 +511,46 @@ function App() {
     }
   }
 
+  const exportDb = async () => {
+    try {
+      const result = await invoke<{ playlist_count: number; added_count: number; existing_count: number; refused: string[] }>(
+        'export_rekordbox_db',
+        { request: { root } },
+      )
+      setStatus(
+        `rekordbox DB updated: ${result.added_count} added, ${result.existing_count} already there, ${result.playlist_count} playlists` +
+          (result.refused.length ? ` | refused: ${result.refused.join('; ')}` : ''),
+      )
+    } catch (error) {
+      setStatus(String(error))
+    }
+  }
+
   return (
     <main className="app-shell">
       <header className="topbar">
         <div>
           <h1>Genre Sorter</h1>
-          <p>
-            Root: <code>{root || '...'}</code> | Source: <code>{incomingName}</code>
-          </p>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault()
+              void loadRoot(rootDraft.trim())
+            }}
+          >
+            <label>
+              Root:{' '}
+              <input
+                value={rootDraft}
+                onChange={(event) => setRootDraft(event.target.value)}
+                placeholder="Empty = default (~/Music/Library/Electronic)"
+                size={48}
+              />
+            </label>{' '}
+            <button type="submit" disabled={isLoading}>
+              Use
+            </button>{' '}
+            | Source: <code>{incomingName}</code>
+          </form>
         </div>
         <div className="top-actions">
           <button type="button" onClick={() => void refresh()} disabled={isLoading}>
@@ -517,6 +558,9 @@ function App() {
           </button>
           <button type="button" onClick={() => void exportXml()}>
             Export Rekordbox XML
+          </button>
+          <button type="button" onClick={() => void exportDb()} title="Close rekordbox first; reload the library in rbxport afterwards">
+            Write to Rekordbox DB
           </button>
         </div>
       </header>
