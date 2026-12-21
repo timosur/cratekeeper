@@ -170,6 +170,7 @@ struct ExportDbResult {
     playlist_count: usize,
     added_count: usize,
     existing_count: usize,
+    deleted_count: usize,
     refused: Vec<String>,
 }
 
@@ -581,22 +582,26 @@ fn export_rekordbox_db(request: ExportDbRequest) -> Result<ExportDbResult, Strin
     genres.sort();
     let groups = genre_year_tracks(&root, &genres)?;
     let location = rbl_db::detect().map_err(|e| e.to_string())?;
-    write_rekordbox_db(location, &root.join("_BACKUP_ORGANIZE").join("rekordbox-db"), groups)
+    write_rekordbox_db(location, &root.join("_BACKUP_ORGANIZE").join("rekordbox-db"), &genres, groups)
 }
 
 /// Imports the tracks into master.db and files them under Genre folder / Year playlist.
 /// Safe to rerun: known files, folders, playlists and memberships are reused.
+/// Year playlists under a genre on disk whose Year folder is gone or empty are deleted.
 fn write_rekordbox_db(
     location: rbl_db::LibraryLocation,
     backup_dir: &Path,
+    genres: &[String],
     groups: Vec<GenreYearTracks>,
 ) -> Result<ExportDbResult, String> {
-    use rbl_db::write::{ImportOutcome, Writer, ROOT};
+    use rbl_db::write::{ImportOutcome, Writer, ATTRIBUTE_PLAYLIST, ROOT};
     let err = |e: rbl_db::DbError| e.to_string();
 
     // Refuses while rekordbox runs; backs master.db up before the first write.
     let mut writer = Writer::open(location, backup_dir).map_err(err)?;
     let mut result = ExportDbResult::default();
+    let on_disk: HashSet<(String, String)> =
+        groups.iter().map(|(genre, year, _)| (genre.clone(), year.clone())).collect();
 
     for (genre, year, paths) in groups {
         let mut ids = Vec::new();
@@ -635,6 +640,36 @@ fn write_rekordbox_db(
             .sort_children_with_undo(&folder, |a, b| a.cmp(b))
             .map_err(err)?;
         result.playlist_count += 1;
+    }
+
+    // Only plain playlists named like a year: hand-made playlists and smart lists stay.
+    for genre in genres {
+        let Some(folder) = writer.child_named(ROOT, genre).map_err(err)? else {
+            continue;
+        };
+        let stale = writer
+            .library()
+            .connection()
+            .prepare(
+                "SELECT ID, Name FROM djmdPlaylist
+                 WHERE ParentID = ?1 AND Attribute = ?2 AND rb_local_deleted = 0",
+            )
+            .and_then(|mut stmt| {
+                stmt.query_map((&folder, ATTRIBUTE_PLAYLIST), |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+                })?
+                .collect::<Result<Vec<_>, _>>()
+            })
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .filter(|(_, name)| {
+                is_valid_year(name) && !on_disk.contains(&(genre.clone(), name.clone()))
+            })
+            .collect::<Vec<_>>();
+        for (id, _) in stale {
+            writer.delete_playlist(&id).map_err(err)?;
+            result.deleted_count += 1;
+        }
     }
 
     Ok(result)
@@ -1061,14 +1096,15 @@ mod tests {
         };
         write_wav("2024");
 
-        let groups = || genre_year_tracks(&dir, &["House".to_string()]).unwrap();
+        let genres = ["House".to_string()];
+        let groups = || genre_year_tracks(&dir, &genres).unwrap();
         let backup = dir.join("backup");
 
-        let first = write_rekordbox_db(location.clone(), &backup, groups()).unwrap();
+        let first = write_rekordbox_db(location.clone(), &backup, &genres, groups()).unwrap();
         assert_eq!(first.refused, Vec::<String>::new());
         assert_eq!((first.added_count, first.existing_count, first.playlist_count), (1, 0, 1));
 
-        let second = write_rekordbox_db(location.clone(), &backup, groups()).unwrap();
+        let second = write_rekordbox_db(location.clone(), &backup, &genres, groups()).unwrap();
         assert_eq!((second.added_count, second.existing_count), (0, 1));
 
         let writer = rbl_db::write::Writer::open(location.clone(), &backup).unwrap();
@@ -1088,8 +1124,8 @@ mod tests {
 
         // An older year exported on a later run must still come first.
         write_wav("2019");
-        write_rekordbox_db(location.clone(), &backup, groups()).unwrap();
-        let writer = rbl_db::write::Writer::open(location, &backup).unwrap();
+        write_rekordbox_db(location.clone(), &backup, &genres, groups()).unwrap();
+        let mut writer = rbl_db::write::Writer::open(location.clone(), &backup).unwrap();
         let years: Vec<String> = writer
             .library()
             .connection()
@@ -1100,6 +1136,17 @@ mod tests {
             .collect::<Result<_, _>>()
             .unwrap();
         assert_eq!(years, ["2019", "2024"]);
+
+        // A Year folder gone from disk deletes its playlist; hand-made playlists stay.
+        writer.create_playlist("Favorites", &folder).unwrap();
+        drop(writer);
+        fs::remove_dir_all(dir.join("House").join("2019")).unwrap();
+        let third = write_rekordbox_db(location.clone(), &backup, &genres, groups()).unwrap();
+        assert_eq!(third.deleted_count, 1);
+        let writer = rbl_db::write::Writer::open(location, &backup).unwrap();
+        assert!(writer.child_named(&folder, "2019").unwrap().is_none());
+        assert!(writer.child_named(&folder, "2024").unwrap().is_some());
+        assert!(writer.child_named(&folder, "Favorites").unwrap().is_some());
 
         fs::remove_dir_all(dir).unwrap();
     }

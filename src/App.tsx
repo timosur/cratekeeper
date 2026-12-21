@@ -514,12 +514,15 @@ function App() {
 
   const exportDb = async () => {
     try {
-      const result = await invoke<{ playlist_count: number; added_count: number; existing_count: number; refused: string[] }>(
-        'export_rekordbox_db',
-        { request: { root } },
-      )
+      const result = await invoke<{
+        playlist_count: number
+        added_count: number
+        existing_count: number
+        deleted_count: number
+        refused: string[]
+      }>('export_rekordbox_db', { request: { root } })
       setStatus(
-        `rekordbox DB updated: ${result.added_count} added, ${result.existing_count} already there, ${result.playlist_count} playlists` +
+        `rekordbox DB updated: ${result.added_count} added, ${result.existing_count} already there, ${result.playlist_count} playlists, ${result.deleted_count} stale playlists deleted` +
           (result.refused.length ? ` | refused: ${result.refused.join('; ')}` : ''),
       )
     } catch (error) {
