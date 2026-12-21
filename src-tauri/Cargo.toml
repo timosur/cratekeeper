@@ -3,7 +3,7 @@ name = "app"
 version = "0.1.0"
 description = "A Tauri App"
 authors = ["you"]
-license = ""
+license = "GPL-3.0-or-later"
 repository = ""
 edition = "2021"
 rust-version = "1.77.2"
@@ -27,5 +27,5 @@ walkdir = "2.5"
 lofty = "=0.21.1"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 tauri-plugin-opener = "2"
-# GPL-2.0-or-later: linking makes genre-sorter GPL when distributed. Internal API, keep pinned.
+# GPL-2.0-or-later, used under GPL-3.0-or-later (see LICENSE). Internal API, keep pinned.
 rbl-db = { git = "https://github.com/chrisle/rbxport", rev = "e69b807757a543d9ee61ea1779e6a9070057d23f" }

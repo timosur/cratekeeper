@@ -1,0 +1,43 @@
+name: release
+
+# Push a tag like v0.2.0 to build the macOS app and publish it as a GitHub Release.
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  macos:
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [aarch64-apple-darwin, x86_64-apple-darwin]
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - run: npm ci
+
+      - uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: Genre Sorter ${{ github.ref_name }}
+          releaseBody: |
+            Download the `.dmg` for your Mac: `aarch64` for Apple Silicon (M1 and later), `x64` for Intel.
+            Installation steps are in the README.
+
+            Licensed under GPL-3.0-or-later. Source: https://github.com/${{ github.repository }}/tree/${{ github.ref_name }}
+          args: --target ${{ matrix.target }}
