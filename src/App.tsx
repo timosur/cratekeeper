@@ -169,6 +169,8 @@ function App() {
   const tagYear = selectedTrack?.year && /^\d{4}$/.test(selectedTrack.year) ? selectedTrack.year : undefined
   const overrideYear = manualMoveYear && /^\d{4}$/.test(manualMoveYear) ? manualMoveYear : undefined
   const moveYear = overrideYear || tagYear
+  // Only MP3s can store a rating, so other formats move without one.
+  const needsRating = selectedTrack?.extension === 'mp3' && !selectedTrack.rating
 
   const appendAction = (entry: Omit<ActionEntry, 'id' | 'at'>) => {
     setActionLog((current) => [{ ...entry, id: Date.now() + Math.random(), at: Date.now() }, ...current].slice(0, 80))
@@ -356,6 +358,10 @@ function App() {
     }
     if (!moveYear) {
       setStatus('A four-digit move year is required to move this track.')
+      return
+    }
+    if (needsRating) {
+      setStatus('Rate the track before moving it.')
       return
     }
 
@@ -760,7 +766,9 @@ function App() {
           {selectedTrack && (
             <div className="tag-strip">
               <div className="tag-field">
-                <span className="section-label">Rating</span>
+                <span className="section-label">
+                  Rating{needsRating && <em className="required"> · required</em>}
+                </span>
                 <div className="stars" role="group" aria-label="Rating">
                   {[1, 2, 3, 4, 5].map((stars) => (
                     <button
@@ -843,7 +851,7 @@ function App() {
                   className="pad"
                   style={{ '--cue': CUE_COLORS[idx] } as CSSProperties}
                   onClick={() => void moveSelected(slot)}
-                  disabled={!slot || !selectedTrack || !moveYear}
+                  disabled={!slot || !selectedTrack || !moveYear || needsRating}
                 >
                   <span className="pad-key">{idx + 1}</span>
                   <span className="pad-name">{slot || 'Empty'}</span>
@@ -851,7 +859,9 @@ function App() {
               ))}
             </div>
             <p className="move-hint">
-              {moveYear ? (
+              {moveYear && needsRating ? (
+                'Rate the track above to enable the pads.'
+              ) : moveYear ? (
                 <>
                   Moves to <strong>Genre/{moveYear}</strong>. <kbd>Enter</kbd> uses pad 1.
                 </>

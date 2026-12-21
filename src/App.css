@@ -586,6 +586,11 @@ kbd {
   margin: 0;
 }
 
+.tag-field .required {
+  font-style: normal;
+  color: var(--warn-amber);
+}
+
 .tag-strip button.star {
   width: 32px;
   height: 32px;
