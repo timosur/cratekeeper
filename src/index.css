@@ -1,10 +1,9 @@
 :root {
-  font-family: "Space Grotesk", "Avenir Next", "Segoe UI", sans-serif;
-  color: #f2f5f8;
-  background:
-    radial-gradient(circle at 8% 2%, rgba(255, 138, 91, 0.22) 0%, rgba(255, 138, 91, 0) 40%),
-    radial-gradient(circle at 88% 6%, rgba(111, 206, 255, 0.18) 0%, rgba(111, 206, 255, 0) 42%),
-    linear-gradient(165deg, #081220 0%, #0f1f33 50%, #12253d 100%);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+  color: #e6e9ee;
+  background: #0a0b0d;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -18,10 +17,7 @@ body,
   min-height: 100vh;
 }
 
-body {
-  background: transparent;
-}
-
-code {
-  font-family: "SF Mono", Menlo, monospace;
+code,
+kbd {
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
 }

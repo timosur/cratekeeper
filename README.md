@@ -2,6 +2,8 @@
 
 Keyboard-first macOS app that sorts new tracks from `00 New` (or `00_NEW_IN`) into `Genre/Year` folders and files them into your rekordbox library as a Genre folder with one playlist per year.
 
+![Genre Sorter: incoming tracks on the left, the loaded track with BPM, key, time and target year in the middle, colour-coded genre pads below, track info on the right](docs/screenshot.png)
+
 ## Install
 
 1. Open the [latest release](https://github.com/timosur/genre-sorter/releases/latest) and download the `.dmg` for your Mac:

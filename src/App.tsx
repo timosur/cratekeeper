@@ -1,6 +1,6 @@
 import { convertFileSrc, invoke } from '@tauri-apps/api/core'
 import { openUrl } from '@tauri-apps/plugin-opener'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import WaveSurfer from 'wavesurfer.js'
 import './App.css'
 
@@ -61,6 +61,21 @@ type ActionEntry = {
 }
 
 const SLOT_COUNT = 9
+// rekordbox hot-cue colours (pink, red, orange, yellow, green, aqua, blue, purple) plus white.
+const CUE_COLORS = ['#f870b6', '#ff4d5e', '#ff9a3c', '#f4d23c', '#45d483', '#2fd2d6', '#2f9bff', '#9a6bff', '#d9dde3']
+
+// Jog-wheel ring with level bars sorted low to high; the bars pump while a track plays.
+function Logo({ live }: { live: boolean }) {
+  return (
+    <svg className={`logo${live ? ' live' : ''}`} viewBox="0 0 64 64" width="26" height="26" aria-hidden="true">
+      <circle cx="32" cy="32" r="27" fill="none" stroke="#2a2f37" strokeWidth="5" />
+      <path d="M32 5 A27 27 0 0 1 59 32" fill="none" stroke="#2f9bff" strokeWidth="5" strokeLinecap="round" />
+      {[14, 20, 26, 32].map((height, idx) => (
+        <rect key={height} x={19 + idx * 7} y={45 - height} width="5" height={height} rx="1.5" fill="#2f9bff" />
+      ))}
+    </svg>
+  )
+}
 const ROOT_STORAGE_KEY = 'libraryRoot'
 
 function formatDuration(seconds?: number) {
@@ -194,10 +209,11 @@ function App() {
 
     const ws = WaveSurfer.create({
       container: waveRef.current,
-      height: 124,
-      waveColor: '#84a59d',
-      progressColor: '#f28482',
-      cursorColor: '#2f3e46',
+      height: 140,
+      waveColor: '#1f6fd1',
+      progressColor: '#9fd0ff',
+      cursorColor: '#ffffff',
+      cursorWidth: 2,
       url: src,
       normalize: true,
       barWidth: 2,
@@ -548,37 +564,44 @@ function App() {
   return (
     <main className="app-shell">
       <header className="topbar">
-        <div>
+        <div className="brand">
+          <Logo live={isPlaying} />
           <h1>Genre Sorter</h1>
-          <form
-            onSubmit={(event) => {
-              event.preventDefault()
-              void loadRoot(rootDraft.trim())
-            }}
-          >
-            <label>
-              Root:{' '}
-              <input
-                value={rootDraft}
-                onChange={(event) => setRootDraft(event.target.value)}
-                placeholder="Empty = default (~/Music/Library/Electronic)"
-                size={48}
-              />
-            </label>{' '}
-            <button type="submit" disabled={isLoading}>
-              Use
-            </button>{' '}
-            | Source: <code>{incomingName}</code>
-          </form>
         </div>
+        <form
+          className="root-form"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void loadRoot(rootDraft.trim())
+          }}
+        >
+          <label htmlFor="library-root">Root</label>
+          <input
+            id="library-root"
+            value={rootDraft}
+            onChange={(event) => setRootDraft(event.target.value)}
+            placeholder="Empty = default (~/Music/Library/Electronic)"
+          />
+          <button type="submit" disabled={isLoading}>
+            Use
+          </button>
+          <span className="source">
+            in <code>{incomingName}</code>
+          </span>
+        </form>
         <div className="top-actions">
-          <button type="button" onClick={() => void refresh()} disabled={isLoading}>
+          <button type="button" className="ghost" onClick={() => void refresh()} disabled={isLoading}>
             Rescan
           </button>
-          <button type="button" onClick={() => void exportXml()}>
-            Export Rekordbox XML
+          <button type="button" className="ghost" onClick={() => void exportXml()}>
+            Export XML
           </button>
-          <button type="button" onClick={() => void exportDb()} title="Close rekordbox first; reload the library in rbxport afterwards">
+          <button
+            type="button"
+            className="primary"
+            onClick={() => void exportDb()}
+            title="Close rekordbox first; reload the library in rbxport afterwards"
+          >
             Write to Rekordbox DB
           </button>
         </div>
@@ -586,7 +609,7 @@ function App() {
 
       <section className="grid">
         <aside className="panel list-panel">
-          <div className="row">
+          <div className="list-controls">
             <input
               value={search}
               onChange={(event) => {
@@ -596,13 +619,16 @@ function App() {
               placeholder="Filter tracks (name/tag)"
             />
             <select value={sortMode} onChange={(event) => setSortMode(event.target.value as typeof sortMode)}>
-              <option value="name">Sort: Name</option>
-              <option value="genre">Sort: Genre</option>
-              <option value="created">Sort: Created (newest)</option>
-              <option value="modified">Sort: Modified (newest)</option>
+              <option value="name">Name</option>
+              <option value="genre">Genre</option>
+              <option value="created">Newest added</option>
+              <option value="modified">Newest modified</option>
             </select>
           </div>
-          <div className="count">Queue: {filteredTracks.length}</div>
+          <div className="count">
+            <span>Incoming</span>
+            <strong>{filteredTracks.length}</strong>
+          </div>
           <ul className="track-list">
             {filteredTracks.map((track, idx) => (
               <li
@@ -610,70 +636,122 @@ function App() {
                 className={idx === selectedIndex ? 'selected' : ''}
                 onClick={() => setSelectedIndex(idx)}
               >
-                <div className="track-main">
+                <div className="track-text">
                   <strong>{track.title || track.file_name}</strong>
-                  {recentActionByTrack.get(track.path) && (
-                    <span className="action-badge">{recentActionByTrack.get(track.path)?.label}</span>
-                  )}
+                  <span>{track.artist || 'Unknown artist'}</span>
                 </div>
-                <span>{track.artist || 'Unknown Artist'}</span>
-                <span>{track.genre || '-'} · {formatDuration(track.duration_seconds)} · {track.bitrate_kbps ? `${track.bitrate_kbps} kbps` : '-'}</span>
+                <div className="track-readout">
+                  <span>{track.bpm ? Math.round(Number(track.bpm)) || track.bpm : '--'}</span>
+                  <span>{formatDuration(track.duration_seconds)}</span>
+                </div>
+                {recentActionByTrack.get(track.path) && (
+                  <span className="action-badge">{recentActionByTrack.get(track.path)?.label}</span>
+                )}
               </li>
             ))}
           </ul>
         </aside>
 
         <section className="panel player-panel">
-          <div className="track-header">
-            <h2>
-              {selectedTrack ? selectedTrack.file_name : 'No track selected'}
-              {selectedTrackBadge && <span className="action-badge">{selectedTrackBadge.label}</span>}
-            </h2>
-            <p>Hotkeys: Space play, N/P nav, 1-9 quick move, Enter move to slot 1, Del trash, Cmd/Ctrl+Z undo</p>
+          <div className="deck-head">
+            <div>
+              <h2>{selectedTrack ? selectedTrack.title || selectedTrack.file_name : 'No track loaded'}</h2>
+              <p>{selectedTrack ? selectedTrack.artist || 'Unknown artist' : 'Drop tracks into the incoming folder and rescan'}</p>
+            </div>
+            {selectedTrackBadge && <span className="action-badge">{selectedTrackBadge.label}</span>}
           </div>
+          <dl className="readout">
+            <div>
+              <dt>BPM</dt>
+              <dd className={selectedTrack?.bpm ? '' : 'empty'}>{selectedTrack?.bpm || '---'}</dd>
+            </div>
+            <div>
+              <dt>Key</dt>
+              <dd className={selectedTrack?.musical_key ? '' : 'empty'}>{selectedTrack?.musical_key || '--'}</dd>
+            </div>
+            <div>
+              <dt>Time</dt>
+              <dd className={selectedTrack?.duration_seconds ? '' : 'empty'}>{formatDuration(selectedTrack?.duration_seconds)}</dd>
+            </div>
+            <div>
+              <dt>Year</dt>
+              <dd className={moveYear ? 'accent' : 'empty'}>{moveYear || '----'}</dd>
+            </div>
+            <div>
+              <dt>Tag genre</dt>
+              <dd className={selectedTrack?.genre ? '' : 'empty'}>{selectedTrack?.genre || '--'}</dd>
+            </div>
+          </dl>
           <div ref={waveRef} className="wave" />
-          <div className="player-actions">
-            <button type="button" onClick={() => wsRef.current?.playPause()} disabled={!selectedTrack || !audioReady}>
-              {isPlaying ? 'Pause' : 'Play'}
+          <div className="transport">
+            <button
+              type="button"
+              className="primary play"
+              onClick={() => wsRef.current?.playPause()}
+              disabled={!selectedTrack || !audioReady}
+            >
+              {isPlaying ? '❚❚ Pause' : '▶ Play'}
             </button>
-            <button type="button" onClick={() => setSelectedIndex((idx) => Math.max(idx - 1, 0))}>
-              Prev (P)
+            <button type="button" aria-label="Previous track" onClick={() => setSelectedIndex((idx) => Math.max(idx - 1, 0))}>
+              ◀◀
             </button>
             <button
               type="button"
+              aria-label="Next track"
               onClick={() => setSelectedIndex((idx) => Math.min(idx + 1, Math.max(filteredTracks.length - 1, 0)))}
             >
-              Next (N)
+              ▶▶
             </button>
+            <div className="hotkeys">
+              <span><kbd>Space</kbd> play</span>
+              <span><kbd>N</kbd><kbd>P</kbd> next/prev</span>
+              <span><kbd>1</kbd>–<kbd>9</kbd> move</span>
+              <span><kbd>Del</kbd> trash</span>
+              <span><kbd>⌘Z</kbd> undo</span>
+            </div>
           </div>
 
           <div className="move-box">
-            <h3>Quick Move</h3>
-            <div className="move-actions">
-              <button type="button" onClick={() => void undoLastMove()}>
-                Undo (Cmd/Ctrl+Z)
-              </button>
-              <button type="button" onClick={() => void deleteSelected()} disabled={!selectedTrack}>
-                Trash (Del)
-              </button>
+            <div className="move-head">
+              <h3 className="section-label">Genre pads</h3>
+              <div className="move-actions">
+                <button type="button" className="ghost" onClick={() => void undoLastMove()}>
+                  Undo
+                </button>
+                <button type="button" className="ghost" onClick={() => void deleteSelected()} disabled={!selectedTrack}>
+                  Trash
+                </button>
+              </div>
             </div>
-            <div className="slot-help">Press 1-9 to move to that genre slot, or click a slot.</div>
-            <div className="slot-grid">
+            <div className="pad-grid">
               {Array.from({ length: SLOT_COUNT }, (_, idx) => quickSlots[idx] ?? '').map((slot, idx) => (
                 <button
                   key={`slot-${idx}`}
                   type="button"
-                  className="slot-pill"
+                  className="pad"
+                  style={{ '--cue': CUE_COLORS[idx] } as CSSProperties}
                   onClick={() => void moveSelected(slot)}
                   disabled={!slot || !selectedTrack || !moveYear}
                 >
-                  <span className="slot-key">{idx + 1}</span>
-                  <span>{slot || 'Unassigned'}</span>
+                  <span className="pad-key">{idx + 1}</span>
+                  <span className="pad-name">{slot || 'Empty'}</span>
                 </button>
               ))}
             </div>
-            <div className="new-genre-box">
-              <h4>Add New Genre</h4>
+            <p className="move-hint">
+              {moveYear ? (
+                <>
+                  Moves to <strong>Genre/{moveYear}</strong>. <kbd>Enter</kbd> uses pad 1.
+                </>
+              ) : (
+                'Set a year in the metadata panel to enable the pads.'
+              )}
+            </p>
+          </div>
+
+          <div className="side-by-side">
+            <div>
+              <h4 className="section-label">New genre</h4>
               <div className="new-genre-row">
                 <input
                   value={newGenreName}
@@ -685,9 +763,9 @@ function App() {
                 </button>
               </div>
             </div>
-            <div className="changelog-box">
-              <h4>Recent Actions</h4>
-              {actionLog.length === 0 && <p className="changelog-empty">No actions yet.</p>}
+            <div>
+              <h4 className="section-label">Recent actions</h4>
+              {actionLog.length === 0 && <p className="changelog-empty">Nothing moved yet.</p>}
               {actionLog.length > 0 && (
                 <ul className="changelog-list">
                   {actionLog.slice(0, 8).map((entry) => (
@@ -707,8 +785,8 @@ function App() {
         </section>
 
         <aside className="panel meta-panel">
-          <h3>Metadata</h3>
-          {!selectedTrack && <p>No track selected.</p>}
+          <h3 className="section-label">Track info</h3>
+          {!selectedTrack && <p className="meta-empty">No track loaded.</p>}
           {selectedTrack && (
             <>
               <div className="meta-grid">
@@ -729,7 +807,7 @@ function App() {
                 <div>Bitrate</div>
                 <div>{selectedTrack.bitrate_kbps ? `${selectedTrack.bitrate_kbps} kbps` : '-'}</div>
                 <div>Rating</div>
-                <div role="group" aria-label="Rating">
+                <div className="stars" role="group" aria-label="Rating">
                   {[1, 2, 3, 4, 5].map((stars) => (
                     <button
                       key={stars}
@@ -753,8 +831,8 @@ function App() {
                 </div>
                 <div>Tag Year</div>
                 <div>{selectedTrack.year || '-'}</div>
-                <div>Move Year</div>
-                <div>
+                <div>Move year</div>
+                <div className="year-controls">
                   <input
                     aria-label="Move year"
                     inputMode="numeric"
@@ -765,21 +843,23 @@ function App() {
                       const year = event.target.value
                       if (/^\d{0,4}$/.test(year)) setManualMoveYear(year || undefined)
                     }}
-                  />{' '}
+                  />
                   <button type="button" onClick={() => setManualMoveYear(String(new Date().getFullYear()))}>
                     Current year
-                  </button>{' '}
+                  </button>
                   {tagYear && manualMoveYear && (
-                    <>
-                      <button type="button" onClick={() => setManualMoveYear(undefined)}>
-                        Reset
-                      </button>{' '}
-                    </>
+                    <button type="button" className="ghost" onClick={() => setManualMoveYear(undefined)}>
+                      Reset
+                    </button>
                   )}
-                  {moveYear ? `→ ${moveYear} (${overrideYear ? 'override' : 'tag'})` : ''}
+                  {moveYear && (
+                    <span className="year-target">
+                      → <strong>{moveYear}</strong> ({overrideYear ? 'override' : 'tag'})
+                    </span>
+                  )}
                 </div>
                 <div>File</div>
-                <div>{selectedTrack.path}</div>
+                <div className="path">{selectedTrack.path}</div>
               </div>
               <div className="release-lookup">
                 <button type="button" onClick={() => void lookupReleaseYear()} disabled={isLookingUpRelease}>
@@ -795,7 +875,7 @@ function App() {
                   </button>
                 ))}
               </div>
-              <h4>All Tag Fields ({selectedTrack.tags.length})</h4>
+              <h4 className="section-label">All tags · {selectedTrack.tags.length}</h4>
               <ul className="tag-list">
                 {selectedTrack.tags.map((tag) => (
                   <li key={`${tag.key}-${tag.value}`}>
