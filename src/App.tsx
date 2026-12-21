@@ -728,6 +728,13 @@ function App() {
                   <button type="button" onClick={() => setManualMoveYear(String(new Date().getFullYear()))}>
                     Current year
                   </button>{' '}
+                  {tagYear && manualMoveYear && (
+                    <>
+                      <button type="button" onClick={() => setManualMoveYear(undefined)}>
+                        Reset
+                      </button>{' '}
+                    </>
+                  )}
                   {moveYear ? `→ ${moveYear} (${overrideYear ? 'override' : 'tag'})` : ''}
                 </div>
                 <div>File</div>
