@@ -136,7 +136,8 @@ function App() {
 
   const selectedTrackBadge = selectedTrack ? recentActionByTrack.get(selectedTrack.path) : undefined
   const tagYear = selectedTrack?.year && /^\d{4}$/.test(selectedTrack.year) ? selectedTrack.year : undefined
-  const moveYear = tagYear || (manualMoveYear && /^\d{4}$/.test(manualMoveYear) ? manualMoveYear : undefined)
+  const overrideYear = manualMoveYear && /^\d{4}$/.test(manualMoveYear) ? manualMoveYear : undefined
+  const moveYear = overrideYear || tagYear
 
   const appendAction = (entry: Omit<ActionEntry, 'id' | 'at'>) => {
     setActionLog((current) => [{ ...entry, id: Date.now() + Math.random(), at: Date.now() }, ...current].slice(0, 80))
@@ -712,40 +713,40 @@ function App() {
                 <div>Tag Year</div>
                 <div>{selectedTrack.year || '-'}</div>
                 <div>Move Year</div>
-                {tagYear ? (
-                  <div>{tagYear} (tag)</div>
-                ) : (
+                <div>
                   <input
                     aria-label="Move year"
                     inputMode="numeric"
                     maxLength={4}
-                    placeholder="YYYY"
+                    placeholder={tagYear ?? 'YYYY'}
                     value={manualMoveYear ?? ''}
                     onChange={(event) => {
                       const year = event.target.value
                       if (/^\d{0,4}$/.test(year)) setManualMoveYear(year || undefined)
                     }}
-                  />
-                )}
+                  />{' '}
+                  <button type="button" onClick={() => setManualMoveYear(String(new Date().getFullYear()))}>
+                    Current year
+                  </button>{' '}
+                  {moveYear ? `→ ${moveYear} (${overrideYear ? 'override' : 'tag'})` : ''}
+                </div>
                 <div>File</div>
                 <div>{selectedTrack.path}</div>
               </div>
-              {!tagYear && (
-                <div className="release-lookup">
-                  <button type="button" onClick={() => void lookupReleaseYear()} disabled={isLookingUpRelease}>
-                    {isLookingUpRelease ? 'Looking up…' : 'Find Release Year'}
+              <div className="release-lookup">
+                <button type="button" onClick={() => void lookupReleaseYear()} disabled={isLookingUpRelease}>
+                  {isLookingUpRelease ? 'Looking up…' : 'Find Release Year'}
+                </button>
+                {releaseMatches.map((match) => (
+                  <button
+                    key={`${match.year}-${match.artist}-${match.title}`}
+                    type="button"
+                    onClick={() => setManualMoveYear(match.year)}
+                  >
+                    {match.year} — {match.artist || 'Unknown artist'} — {match.title} {match.score && `(${match.score}%)`}
                   </button>
-                  {releaseMatches.map((match) => (
-                    <button
-                      key={`${match.year}-${match.artist}-${match.title}`}
-                      type="button"
-                      onClick={() => setManualMoveYear(match.year)}
-                    >
-                      {match.year} — {match.artist || 'Unknown artist'} — {match.title} {match.score && `(${match.score}%)`}
-                    </button>
-                  ))}
-                </div>
-              )}
+                ))}
+              </div>
               <h4>All Tag Fields ({selectedTrack.tags.length})</h4>
               <ul className="tag-list">
                 {selectedTrack.tags.map((tag) => (

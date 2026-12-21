@@ -629,6 +629,11 @@ fn write_rekordbox_db(
             None => writer.create_playlist(&year, &folder).map_err(err)?,
         };
         writer.add_tracks(&playlist, &ids).map_err(err)?;
+        // New playlists are appended; reorder so a year added on a later run lands in place.
+        // Four-digit names sort oldest first; other playlists in the folder sort by name too.
+        writer
+            .sort_children_with_undo(&folder, |a, b| a.cmp(b))
+            .map_err(err)?;
         result.playlist_count += 1;
     }
 
@@ -1034,24 +1039,27 @@ mod tests {
         let location = rbl_db::fixture::build(&dir.join("db"), Default::default()).unwrap();
 
         // Minimal valid 16-bit mono PCM WAV with one second of silence.
-        let track = dir.join("House").join("2024").join("track.wav");
-        fs::create_dir_all(track.parent().unwrap()).unwrap();
-        let data_len: u32 = 44_100 * 2;
-        let mut wav = Vec::new();
-        wav.extend(b"RIFF");
-        wav.extend((36 + data_len).to_le_bytes());
-        wav.extend(b"WAVEfmt ");
-        wav.extend(16u32.to_le_bytes());
-        wav.extend(1u16.to_le_bytes());
-        wav.extend(1u16.to_le_bytes());
-        wav.extend(44_100u32.to_le_bytes());
-        wav.extend((44_100u32 * 2).to_le_bytes());
-        wav.extend(2u16.to_le_bytes());
-        wav.extend(16u16.to_le_bytes());
-        wav.extend(b"data");
-        wav.extend(data_len.to_le_bytes());
-        wav.resize(wav.len() + data_len as usize, 0);
-        fs::write(&track, wav).unwrap();
+        let write_wav = |year: &str| {
+            let track = dir.join("House").join(year).join("track.wav");
+            fs::create_dir_all(track.parent().unwrap()).unwrap();
+            let data_len: u32 = 44_100 * 2;
+            let mut wav = Vec::new();
+            wav.extend(b"RIFF");
+            wav.extend((36 + data_len).to_le_bytes());
+            wav.extend(b"WAVEfmt ");
+            wav.extend(16u32.to_le_bytes());
+            wav.extend(1u16.to_le_bytes());
+            wav.extend(1u16.to_le_bytes());
+            wav.extend(44_100u32.to_le_bytes());
+            wav.extend((44_100u32 * 2).to_le_bytes());
+            wav.extend(2u16.to_le_bytes());
+            wav.extend(16u16.to_le_bytes());
+            wav.extend(b"data");
+            wav.extend(data_len.to_le_bytes());
+            wav.resize(wav.len() + data_len as usize, 0);
+            fs::write(&track, wav).unwrap();
+        };
+        write_wav("2024");
 
         let groups = || genre_year_tracks(&dir, &["House".to_string()]).unwrap();
         let backup = dir.join("backup");
@@ -1063,7 +1071,7 @@ mod tests {
         let second = write_rekordbox_db(location.clone(), &backup, groups()).unwrap();
         assert_eq!((second.added_count, second.existing_count), (0, 1));
 
-        let writer = rbl_db::write::Writer::open(location, &backup).unwrap();
+        let writer = rbl_db::write::Writer::open(location.clone(), &backup).unwrap();
         let folder = writer.child_named(rbl_db::write::ROOT, "House").unwrap().unwrap();
         let playlist = writer.child_named(&folder, "2024").unwrap().unwrap();
         let members: i64 = writer
@@ -1076,6 +1084,22 @@ mod tests {
             )
             .unwrap();
         assert_eq!(members, 1, "rerun must not add the track twice");
+        drop(writer);
+
+        // An older year exported on a later run must still come first.
+        write_wav("2019");
+        write_rekordbox_db(location.clone(), &backup, groups()).unwrap();
+        let writer = rbl_db::write::Writer::open(location, &backup).unwrap();
+        let years: Vec<String> = writer
+            .library()
+            .connection()
+            .prepare("SELECT Name FROM djmdPlaylist WHERE ParentID = ?1 AND rb_local_deleted = 0 ORDER BY Seq")
+            .unwrap()
+            .query_map([&folder], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(years, ["2019", "2024"]);
 
         fs::remove_dir_all(dir).unwrap();
     }
