@@ -299,8 +299,16 @@ fn plan_move(request: MovePlanRequest) -> Result<MovePlan, String> {
     })
 }
 
-#[tauri::command]
-fn lookup_release_year(request: ReleaseLookupRequest) -> Result<Vec<ReleaseMatch>, String> {
+// async: runs off the main thread, so the window stays live and progress events arrive during retries.
+#[tauri::command(async)]
+fn lookup_release_year(
+    app: tauri::AppHandle,
+    request: ReleaseLookupRequest,
+) -> Result<Vec<ReleaseMatch>, String> {
+    use tauri::Emitter;
+    let progress = |message: String| {
+        let _ = app.emit("release-lookup-progress", message);
+    };
     let artist = request.artist.trim();
     let title = request.title.trim();
     if artist.is_empty() || title.is_empty() {
@@ -317,7 +325,8 @@ fn lookup_release_year(request: ReleaseLookupRequest) -> Result<Vec<ReleaseMatch
         .user_agent(concat!("GenreSorter/", env!("CARGO_PKG_VERSION"), " ( https://github.com/timosur/genre-sorter )"))
         .build()
         .map_err(|e| e.to_string())?;
-    let mut response = musicbrainz_search(&client, query)?;
+    progress(format!("Searching MusicBrainz for \"{title}\" by {artist}…"));
+    let mut response = musicbrainz_search(&client, query, &progress)?;
 
     let base_title = title.split('(').next().unwrap_or(title).trim();
     if base_title != title
@@ -326,6 +335,7 @@ fn lookup_release_year(request: ReleaseLookupRequest) -> Result<Vec<ReleaseMatch
             .map(|recordings| recordings.is_empty())
             .unwrap_or(true)
     {
+        progress(format!("No match for the full title, trying \"{base_title}\"…"));
         thread::sleep(std::time::Duration::from_secs(1));
         response = musicbrainz_search(
             &client,
@@ -334,6 +344,7 @@ fn lookup_release_year(request: ReleaseLookupRequest) -> Result<Vec<ReleaseMatch
                 escape_lucene(base_title),
                 escape_lucene(artist)
             ),
+            &progress,
         )?;
     }
 
@@ -358,7 +369,11 @@ fn lookup_release_year(request: ReleaseLookupRequest) -> Result<Vec<ReleaseMatch
         .collect())
 }
 
-fn musicbrainz_search(client: &reqwest::blocking::Client, query: String) -> Result<Value, String> {
+fn musicbrainz_search(
+    client: &reqwest::blocking::Client,
+    query: String,
+    progress: &dyn Fn(String),
+) -> Result<Value, String> {
     // MusicBrainz often answers 502/503 under load; those clear up within seconds.
     const ATTEMPTS: u32 = 4;
     for attempt in 1..=ATTEMPTS {
@@ -378,7 +393,16 @@ fn musicbrainz_search(client: &reqwest::blocking::Client, query: String) -> Resu
             Err(e) => e.is_timeout() || e.is_connect(),
         };
         if transient && attempt < ATTEMPTS {
-            thread::sleep(std::time::Duration::from_secs(1 << (attempt - 1)));
+            let wait = 1u64 << (attempt - 1);
+            let why = match &sent {
+                Ok(response) => format!("busy ({})", response.status()),
+                Err(_) => "not reachable".to_string(),
+            };
+            progress(format!(
+                "MusicBrainz {why}, retrying in {wait}s (attempt {} of {ATTEMPTS})…",
+                attempt + 1
+            ));
+            thread::sleep(std::time::Duration::from_secs(wait));
             continue;
         }
         let failed = |e: reqwest::Error| format!("MusicBrainz request failed after {attempt} attempt(s): {e}");

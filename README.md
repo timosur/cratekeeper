@@ -40,7 +40,7 @@ Folders starting with `_` or `.` are never treated as genres.
 - Queue from the incoming folder, with filtering and sorting
 - Read-only track info panel with the core fields and every tag found in the file
 - Genre target via fuzzy search, genre tag suggestion and quick slots `1`–`9`
-- Move into `Genre/Year`. The year comes from the track's year tag; you can override it by typing a year, clicking **Current year**, or clicking **Find** and picking a MusicBrainz result (it searches by the title and artist tags, retrying if MusicBrainz is busy). **Reset** goes back to the tag year.
+- Move into `Genre/Year`. The year comes from the track's year tag; you can override it by typing a year, clicking **Current year**, or clicking **Find** and picking a MusicBrainz result (it searches by the title and artist tags, retrying if MusicBrainz is busy, and opens a Google search when tags are missing or nothing is found). **Reset** goes back to the tag year.
 - Star rating (0–5) saved into the file's tags (MP3 only). Click the current star count again to clear it.
 - Conflict handling per track: skip, rename or overwrite
 - Undo the last move

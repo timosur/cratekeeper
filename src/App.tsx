@@ -1,4 +1,5 @@
 import { convertFileSrc, invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 import { open } from '@tauri-apps/plugin-dialog'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
@@ -427,21 +428,30 @@ function App() {
 
   const lookupReleaseYear = async () => {
     if (!selectedTrack) return
+    const artist = selectedTrack.artist?.trim() || ''
+    const title = selectedTrack.title?.trim() || ''
+    const googleFallback = async (reason: string) => {
+      const name = [artist, title || selectedTrack.file_name.replace(/\.[^.]+$/, '')].filter(Boolean).join(' - ')
+      await openUrl(`https://www.google.com/search?q=${encodeURIComponent(`${name} release year`)}`)
+      setStatus(`${reason} Opened Google search.`)
+    }
+    setReleaseMatches([])
+    // MusicBrainz needs both tags; without them Google is the only useful search.
+    if (!artist || !title) {
+      await googleFallback('No artist or title tag for MusicBrainz.')
+      return
+    }
+    setIsLookingUpRelease(true)
+    const unlisten = await listen<string>('release-lookup-progress', (event) => setStatus(event.payload))
     try {
-      setIsLookingUpRelease(true)
-      setReleaseMatches([])
-      const matches = await invoke<ReleaseMatch[]>('lookup_release_year', {
-        request: { artist: selectedTrack.artist || '', title: selectedTrack.title || '' },
-      })
+      const matches = await invoke<ReleaseMatch[]>('lookup_release_year', { request: { artist, title } })
       setReleaseMatches(matches)
-      if (!matches.length) {
-        const query = `${selectedTrack.artist || 'Unknown artist'} - ${selectedTrack.title || selectedTrack.file_name} release year`
-        await openUrl(`https://www.google.com/search?q=${encodeURIComponent(query)}`)
-      }
-      setStatus(matches.length ? `Found ${matches.length} MusicBrainz matches. Choose one.` : 'No dated MusicBrainz matches found. Opened Google search.')
+      if (matches.length) setStatus(`Found ${matches.length} MusicBrainz matches. Choose one.`)
+      else await googleFallback('No dated MusicBrainz matches found.')
     } catch (error) {
-      setStatus(`Release lookup failed: ${String(error)}`)
+      await googleFallback(`MusicBrainz lookup failed (${String(error)}).`)
     } finally {
+      unlisten()
       setIsLookingUpRelease(false)
     }
   }
@@ -792,7 +802,7 @@ function App() {
                     type="button"
                     onClick={() => void lookupReleaseYear()}
                     disabled={isLookingUpRelease}
-                    title="Searches MusicBrainz by the title and artist tags and lists first-release years. No match opens a Google search."
+                    title="Searches MusicBrainz by the title and artist tags and lists first-release years. Missing tags or no match open a Google search."
                   >
                     {isLookingUpRelease ? 'Finding…' : 'Find'}
                   </button>
