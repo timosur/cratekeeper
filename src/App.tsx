@@ -766,9 +766,7 @@ function App() {
           {selectedTrack && (
             <div className="tag-strip">
               <div className="tag-field">
-                <span className="section-label">
-                  Rating{needsRating && <em className="required"> · required</em>}
-                </span>
+                <span className="section-label">Rating</span>
                 <div className="stars" role="group" aria-label="Rating">
                   {[1, 2, 3, 4, 5].map((stars) => (
                     <button
