@@ -1,4 +1,5 @@
 import { convertFileSrc, invoke } from '@tauri-apps/api/core'
+import { open } from '@tauri-apps/plugin-dialog'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import WaveSurfer from 'wavesurfer.js'
@@ -62,16 +63,29 @@ type ActionEntry = {
 
 const SLOT_COUNT = 9
 // rekordbox hot-cue colours (pink, red, orange, yellow, green, aqua, blue, purple) plus white.
+const cssVar = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+
+type Theme = 'auto' | 'light' | 'dark'
+const THEME_STORAGE_KEY = 'theme'
+const THEME_LABELS: Record<Theme, string> = { auto: '◐ Auto', light: '☀ Light', dark: '☾ Dark' }
+const NEXT_THEME: Record<Theme, Theme> = { auto: 'light', light: 'dark', dark: 'auto' }
+const systemDark = window.matchMedia('(prefers-color-scheme: dark)')
+const applyTheme = (theme: Theme) => {
+  document.documentElement.dataset.theme = theme === 'auto' ? (systemDark.matches ? 'dark' : 'light') : theme
+}
+const storedTheme = (localStorage.getItem(THEME_STORAGE_KEY) as Theme | null) ?? 'auto'
+applyTheme(storedTheme) // before first paint, so light mode never flashes dark
+
 const CUE_COLORS = ['#f870b6', '#ff4d5e', '#ff9a3c', '#f4d23c', '#45d483', '#2fd2d6', '#2f9bff', '#9a6bff', '#d9dde3']
 
 // Jog-wheel ring with level bars sorted low to high; the bars pump while a track plays.
 function Logo({ live }: { live: boolean }) {
   return (
     <svg className={`logo${live ? ' live' : ''}`} viewBox="0 0 64 64" width="26" height="26" aria-hidden="true">
-      <circle cx="32" cy="32" r="27" fill="none" stroke="#2a2f37" strokeWidth="5" />
-      <path d="M32 5 A27 27 0 0 1 59 32" fill="none" stroke="#2f9bff" strokeWidth="5" strokeLinecap="round" />
+      <circle cx="32" cy="32" r="27" fill="none" style={{ stroke: 'var(--logo-ring)' }} strokeWidth="5" />
+      <path d="M32 5 A27 27 0 0 1 59 32" fill="none" style={{ stroke: 'var(--deck-blue)' }} strokeWidth="5" strokeLinecap="round" />
       {[14, 20, 26, 32].map((height, idx) => (
-        <rect key={height} x={19 + idx * 7} y={45 - height} width="5" height={height} rx="1.5" fill="#2f9bff" />
+        <rect key={height} x={19 + idx * 7} y={45 - height} width="5" height={height} rx="1.5" style={{ fill: 'var(--deck-blue)' }} />
       ))}
     </svg>
   )
@@ -88,7 +102,7 @@ function App() {
   const waveRef = useRef<HTMLDivElement | null>(null)
   const wsRef = useRef<WaveSurfer | null>(null)
   const [root, setRoot] = useState('')
-  const [rootDraft, setRootDraft] = useState('')
+  const [theme, setTheme] = useState<Theme>(storedTheme)
   const [incomingName, setIncomingName] = useState('00 New')
   const [tracks, setTracks] = useState<TrackInfo[]>([])
   const [genres, setGenres] = useState<string[]>([])
@@ -181,7 +195,6 @@ function App() {
       if (configured) localStorage.setItem(ROOT_STORAGE_KEY, configured)
       else localStorage.removeItem(ROOT_STORAGE_KEY)
       setRoot(detected.root)
-      setRootDraft(detected.root)
       setIncomingName(detected.incoming_dir_name)
       await refresh(detected.root)
     } catch (error) {
@@ -194,6 +207,26 @@ function App() {
   useEffect(() => {
     void loadRoot(localStorage.getItem(ROOT_STORAGE_KEY) ?? '')
   }, [])
+
+  useEffect(() => {
+    localStorage.setItem(THEME_STORAGE_KEY, theme)
+    const update = () => {
+      applyTheme(theme)
+      wsRef.current?.setOptions({
+        waveColor: cssVar('--wave'),
+        progressColor: cssVar('--wave-progress'),
+        cursorColor: cssVar('--wave-cursor'),
+      })
+    }
+    update()
+    systemDark.addEventListener('change', update)
+    return () => systemDark.removeEventListener('change', update)
+  }, [theme])
+
+  const pickRoot = async () => {
+    const dir = await open({ directory: true, defaultPath: root || undefined, title: 'Choose library root' })
+    if (typeof dir === 'string') await loadRoot(dir)
+  }
 
   useEffect(() => {
     if (!waveRef.current || !selectedTrack) {
@@ -210,9 +243,9 @@ function App() {
     const ws = WaveSurfer.create({
       container: waveRef.current,
       height: 140,
-      waveColor: '#1f6fd1',
-      progressColor: '#9fd0ff',
-      cursorColor: '#ffffff',
+      waveColor: cssVar('--wave'),
+      progressColor: cssVar('--wave-progress'),
+      cursorColor: cssVar('--wave-cursor'),
       cursorWidth: 2,
       url: src,
       normalize: true,
@@ -568,28 +601,31 @@ function App() {
           <Logo live={isPlaying} />
           <h1>Genre Sorter</h1>
         </div>
-        <form
-          className="root-form"
-          onSubmit={(event) => {
-            event.preventDefault()
-            void loadRoot(rootDraft.trim())
-          }}
-        >
-          <label htmlFor="library-root">Root</label>
-          <input
-            id="library-root"
-            value={rootDraft}
-            onChange={(event) => setRootDraft(event.target.value)}
-            placeholder="Empty = default (~/Music/Library/Electronic)"
-          />
-          <button type="submit" disabled={isLoading}>
-            Use
+        <div className="root-form">
+          <span className="root-label">Root</span>
+          <button
+            type="button"
+            className="root-path"
+            onClick={() => void pickRoot()}
+            disabled={isLoading}
+            title="Choose the library folder (it must contain 00 New or 00_NEW_IN)"
+          >
+            {root || 'Choose folder…'}
           </button>
           <span className="source">
             in <code>{incomingName}</code>
           </span>
-        </form>
+        </div>
         <div className="top-actions">
+          <button
+            type="button"
+            className="ghost"
+            onClick={() => setTheme(NEXT_THEME[theme])}
+            title="Appearance: Auto follows macOS"
+            aria-label={`Appearance: ${theme}`}
+          >
+            {THEME_LABELS[theme]}
+          </button>
           <button type="button" className="ghost" onClick={() => void refresh()} disabled={isLoading}>
             Rescan
           </button>
@@ -706,23 +742,89 @@ function App() {
               <span><kbd>Space</kbd> play</span>
               <span><kbd>N</kbd><kbd>P</kbd> next/prev</span>
               <span><kbd>1</kbd>–<kbd>9</kbd> move</span>
-              <span><kbd>Del</kbd> trash</span>
+              <span><kbd>Del</kbd> delete</span>
               <span><kbd>⌘Z</kbd> undo</span>
             </div>
           </div>
 
-          <div className="move-box">
-            <div className="move-head">
-              <h3 className="section-label">Genre pads</h3>
-              <div className="move-actions">
-                <button type="button" className="ghost" onClick={() => void undoLastMove()}>
-                  Undo
-                </button>
-                <button type="button" className="ghost" onClick={() => void deleteSelected()} disabled={!selectedTrack}>
-                  Trash
-                </button>
+          {selectedTrack && (
+            <div className="tag-strip">
+              <div className="tag-field">
+                <span className="section-label">Rating</span>
+                <div className="stars" role="group" aria-label="Rating">
+                  {[1, 2, 3, 4, 5].map((stars) => (
+                    <button
+                      key={stars}
+                      type="button"
+                      className="star"
+                      aria-label={`${stars} star${stars > 1 ? 's' : ''}`}
+                      aria-pressed={selectedTrack.rating >= stars}
+                      disabled={selectedTrack.extension !== 'mp3'}
+                      title={
+                        selectedTrack.extension !== 'mp3'
+                          ? 'Ratings can only be saved to MP3 files'
+                          : stars === 5
+                            ? '5 stars: goes into Alltime Favs on rekordbox export'
+                            : undefined
+                      }
+                      onClick={() => void rateSelected(selectedTrack.rating === stars ? 0 : stars)}
+                    >
+                      {selectedTrack.rating >= stars ? '★' : '☆'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="tag-field">
+                <span className="section-label">Move year</span>
+                <div className="year-controls">
+                  <input
+                    aria-label="Move year"
+                    inputMode="numeric"
+                    maxLength={4}
+                    placeholder={tagYear ?? 'YYYY'}
+                    value={manualMoveYear ?? ''}
+                    onChange={(event) => {
+                      const year = event.target.value
+                      if (/^\d{0,4}$/.test(year)) setManualMoveYear(year || undefined)
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void lookupReleaseYear()}
+                    disabled={isLookingUpRelease}
+                    title="Searches MusicBrainz by the title and artist tags and lists first-release years. No match opens a Google search."
+                  >
+                    {isLookingUpRelease ? 'Finding…' : 'Find'}
+                  </button>
+                  <button type="button" onClick={() => setManualMoveYear(String(new Date().getFullYear()))}>
+                    Current year
+                  </button>
+                  {tagYear && manualMoveYear && (
+                    <button type="button" className="ghost" onClick={() => setManualMoveYear(undefined)}>
+                      Reset
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
+          )}
+          {releaseMatches.length > 0 && (
+            <div className="release-lookup">
+              {releaseMatches.map((match) => (
+                <button
+                  key={`${match.year}-${match.artist}-${match.title}`}
+                  type="button"
+                  onClick={() => setManualMoveYear(match.year)}
+                >
+                  <strong>{match.year}</strong> {match.artist || 'Unknown artist'} — {match.title}{' '}
+                  {match.score && `(${match.score}%)`}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="move-box">
+            <h3 className="section-label">Genre</h3>
             <div className="pad-grid">
               {Array.from({ length: SLOT_COUNT }, (_, idx) => quickSlots[idx] ?? '').map((slot, idx) => (
                 <button
@@ -744,43 +846,63 @@ function App() {
                   Moves to <strong>Genre/{moveYear}</strong>. <kbd>Enter</kbd> uses pad 1.
                 </>
               ) : (
-                'Set a year in the metadata panel to enable the pads.'
+                'Set a move year above to enable the pads.'
               )}
             </p>
+            <div className="new-genre-row">
+              <input
+                aria-label="New genre"
+                value={newGenreName}
+                onChange={(event) => setNewGenreName(event.target.value)}
+                placeholder="New genre name"
+              />
+              <button type="button" onClick={() => void createGenreFromInput()} disabled={!newGenreName.trim()}>
+                Create
+              </button>
+            </div>
           </div>
 
-          <div className="side-by-side">
-            <div>
-              <h4 className="section-label">New genre</h4>
-              <div className="new-genre-row">
-                <input
-                  value={newGenreName}
-                  onChange={(event) => setNewGenreName(event.target.value)}
-                  placeholder="Type new genre name"
-                />
-                <button type="button" onClick={() => void createGenreFromInput()} disabled={!newGenreName.trim()}>
-                  Create
-                </button>
-              </div>
+          <div className="move-box">
+            <h3 className="section-label">Actions</h3>
+            <div className="move-actions">
+              <button type="button" onClick={() => void undoLastMove()} disabled={undoStack.length === 0}>
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M6 3 2.5 6.5 6 10M3 6.5h6.5a4 4 0 0 1 0 8H7" />
+                </svg>
+                Undo <kbd>⌘Z</kbd>
+              </button>
+              <button
+                type="button"
+                className="danger"
+                onClick={() => void deleteSelected()}
+                disabled={!selectedTrack}
+                title="Deletes the file for good (falls back to _BACKUP_ORGANIZE/_TRASH if it cannot be deleted)"
+              >
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.8 6.5v4.5M9.2 6.5v4.5" />
+                </svg>
+                Delete <kbd>Del</kbd>
+              </button>
             </div>
-            <div>
-              <h4 className="section-label">Recent actions</h4>
-              {actionLog.length === 0 && <p className="changelog-empty">Nothing moved yet.</p>}
-              {actionLog.length > 0 && (
-                <ul className="changelog-list">
-                  {actionLog.slice(0, 8).map((entry) => (
-                    <li key={entry.id}>
-                      <span className="log-label">{entry.label}</span>
-                      <span className="log-main">
-                        {entry.trackName && entry.detail
-                          ? `${entry.trackName} (${entry.detail})`
-                          : entry.trackName || entry.detail || '-'}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
+          </div>
+
+          <div className="move-box">
+            <h3 className="section-label">Recent actions</h3>
+            {actionLog.length === 0 && <p className="changelog-empty">Nothing moved yet.</p>}
+            {actionLog.length > 0 && (
+              <ul className="changelog-list">
+                {actionLog.slice(0, 8).map((entry) => (
+                  <li key={entry.id}>
+                    <span className="log-label">{entry.label}</span>
+                    <span className="log-main">
+                      {entry.trackName && entry.detail
+                        ? `${entry.trackName} (${entry.detail})`
+                        : entry.trackName || entry.detail || '-'}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         </section>
 
@@ -807,73 +929,14 @@ function App() {
                 <div>Bitrate</div>
                 <div>{selectedTrack.bitrate_kbps ? `${selectedTrack.bitrate_kbps} kbps` : '-'}</div>
                 <div>Rating</div>
-                <div className="stars" role="group" aria-label="Rating">
-                  {[1, 2, 3, 4, 5].map((stars) => (
-                    <button
-                      key={stars}
-                      type="button"
-                      className="star"
-                      aria-label={`${stars} star${stars > 1 ? 's' : ''}`}
-                      aria-pressed={selectedTrack.rating >= stars}
-                      disabled={selectedTrack.extension !== 'mp3'}
-                      title={
-                        selectedTrack.extension !== 'mp3'
-                          ? 'Ratings can only be saved to MP3 files'
-                          : stars === 5
-                            ? '5 stars: goes into Alltime Favs on rekordbox export'
-                            : undefined
-                      }
-                      onClick={() => void rateSelected(selectedTrack.rating === stars ? 0 : stars)}
-                    >
-                      {selectedTrack.rating >= stars ? '★' : '☆'}
-                    </button>
-                  ))}
+                <div className="stars-readonly" aria-label={`${selectedTrack.rating} of 5 stars`}>
+                  {'★'.repeat(selectedTrack.rating)}
+                  <span>{'★'.repeat(5 - selectedTrack.rating)}</span>
                 </div>
                 <div>Tag Year</div>
                 <div>{selectedTrack.year || '-'}</div>
-                <div>Move year</div>
-                <div className="year-controls">
-                  <input
-                    aria-label="Move year"
-                    inputMode="numeric"
-                    maxLength={4}
-                    placeholder={tagYear ?? 'YYYY'}
-                    value={manualMoveYear ?? ''}
-                    onChange={(event) => {
-                      const year = event.target.value
-                      if (/^\d{0,4}$/.test(year)) setManualMoveYear(year || undefined)
-                    }}
-                  />
-                  <button type="button" onClick={() => setManualMoveYear(String(new Date().getFullYear()))}>
-                    Current year
-                  </button>
-                  {tagYear && manualMoveYear && (
-                    <button type="button" className="ghost" onClick={() => setManualMoveYear(undefined)}>
-                      Reset
-                    </button>
-                  )}
-                  {moveYear && (
-                    <span className="year-target">
-                      → <strong>{moveYear}</strong> ({overrideYear ? 'override' : 'tag'})
-                    </span>
-                  )}
-                </div>
                 <div>File</div>
                 <div className="path">{selectedTrack.path}</div>
-              </div>
-              <div className="release-lookup">
-                <button type="button" onClick={() => void lookupReleaseYear()} disabled={isLookingUpRelease}>
-                  {isLookingUpRelease ? 'Looking up…' : 'Find Release Year'}
-                </button>
-                {releaseMatches.map((match) => (
-                  <button
-                    key={`${match.year}-${match.artist}-${match.title}`}
-                    type="button"
-                    onClick={() => setManualMoveYear(match.year)}
-                  >
-                    {match.year} — {match.artist || 'Unknown artist'} — {match.title} {match.score && `(${match.score}%)`}
-                  </button>
-                ))}
               </div>
               <h4 className="section-label">All tags · {selectedTrack.tags.length}</h4>
               <ul className="tag-list">

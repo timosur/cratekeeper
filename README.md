@@ -30,7 +30,7 @@ Keyboard-first macOS app that sorts new tracks from `00 New` (or `00_NEW_IN`) in
     └── 2023/
 ```
 
-The library root defaults to `~/Music/Library/Electronic`. To use another folder, type its path into the **Root** field at the top and press **Use**; the app remembers it. Clear the field and press **Use** to go back to the default. If neither has a `00 New` folder, the app looks in the folders above where it was started.
+The library root defaults to `~/Music/Library/Electronic`. To use another folder, click the **Root** path at the top and pick it; the app remembers it. If neither has a `00 New` folder, the app looks in the folders above where it was started.
 
 Folders starting with `_` or `.` are never treated as genres.
 
@@ -38,12 +38,13 @@ Folders starting with `_` or `.` are never treated as genres.
 
 - Waveform preview with play/pause
 - Queue from the incoming folder, with filtering and sorting
-- Metadata panel with the core fields and every tag found in the file
+- Read-only track info panel with the core fields and every tag found in the file
 - Genre target via fuzzy search, genre tag suggestion and quick slots `1`–`9`
-- Move into `Genre/Year`. The year comes from the track's year tag; you can override it by typing a year, clicking **Current year**, or picking a **Find Release Year** (MusicBrainz) result. **Reset** goes back to the tag year.
+- Move into `Genre/Year`. The year comes from the track's year tag; you can override it by typing a year, clicking **Current year**, or clicking **Find** and picking a MusicBrainz result (it searches by the title and artist tags, retrying if MusicBrainz is busy). **Reset** goes back to the tag year.
 - Star rating (0–5) saved into the file's tags (MP3 only). Click the current star count again to clear it.
 - Conflict handling per track: skip, rename or overwrite
 - Undo the last move
+- Light and dark mode: **Auto** follows macOS, or switch to **Light** / **Dark** in the header
 - **Write to Rekordbox DB**: see below
 - **Export Rekordbox XML**: writes `<library root>/rekordbox.xml` for rekordbox's XML import
 

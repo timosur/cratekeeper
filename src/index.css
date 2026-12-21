@@ -2,8 +2,8 @@
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
   font-size: 14px;
   line-height: 1.45;
-  color: #e6e9ee;
-  background: #0a0b0d;
+  color: var(--ink);
+  background: var(--booth);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;

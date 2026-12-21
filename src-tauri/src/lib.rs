@@ -314,7 +314,7 @@ fn lookup_release_year(request: ReleaseLookupRequest) -> Result<Vec<ReleaseMatch
     );
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(15))
-        .user_agent("GenreSorter/0.1.0 (personal music library organizer)")
+        .user_agent(concat!("GenreSorter/", env!("CARGO_PKG_VERSION"), " ( https://github.com/timosur/genre-sorter )"))
         .build()
         .map_err(|e| e.to_string())?;
     let mut response = musicbrainz_search(&client, query)?;
@@ -359,28 +359,33 @@ fn lookup_release_year(request: ReleaseLookupRequest) -> Result<Vec<ReleaseMatch
 }
 
 fn musicbrainz_search(client: &reqwest::blocking::Client, query: String) -> Result<Value, String> {
-    for attempt in 0..2 {
-        let response = client
+    // MusicBrainz often answers 502/503 under load; those clear up within seconds.
+    const ATTEMPTS: u32 = 4;
+    for attempt in 1..=ATTEMPTS {
+        let sent = client
             .get("https://musicbrainz.org/ws/2/recording")
             .query(&[
                 ("query", query.clone()),
                 ("fmt", "json".to_string()),
                 ("limit", "5".to_string()),
             ])
-            .send()
-            .map_err(|e| format!("MusicBrainz request failed: {e}"))?;
-
-        if attempt == 0
-            && (response.status() == reqwest::StatusCode::TOO_MANY_REQUESTS
-                || response.status() == reqwest::StatusCode::SERVICE_UNAVAILABLE)
-        {
-            thread::sleep(std::time::Duration::from_secs(2));
+            .send();
+        let transient = match &sent {
+            Ok(response) => {
+                response.status().is_server_error()
+                    || response.status() == reqwest::StatusCode::TOO_MANY_REQUESTS
+            }
+            Err(e) => e.is_timeout() || e.is_connect(),
+        };
+        if transient && attempt < ATTEMPTS {
+            thread::sleep(std::time::Duration::from_secs(1 << (attempt - 1)));
             continue;
         }
-
-        return response
+        let failed = |e: reqwest::Error| format!("MusicBrainz request failed after {attempt} attempt(s): {e}");
+        return sent
+            .map_err(failed)?
             .error_for_status()
-            .map_err(|e| format!("MusicBrainz request failed: {e}"))?
+            .map_err(failed)?
             .json()
             .map_err(|e| format!("Could not read MusicBrainz response: {e}"));
     }
@@ -1152,6 +1157,7 @@ fn systemtime_to_epoch(ts: SystemTime) -> Option<i64> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             if cfg!(debug_assertions) {
