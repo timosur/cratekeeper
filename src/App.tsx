@@ -299,6 +299,11 @@ function App() {
         wsRef.current?.playPause()
       }
 
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        event.preventDefault()
+        wsRef.current?.skip(event.key === 'ArrowLeft' ? -10 : 10)
+      }
+
       if (event.key.toLowerCase() === 'n') {
         event.preventDefault()
         setSelectedIndex((idx) => Math.min(idx + 1, Math.max(filteredTracks.length - 1, 0)))
@@ -693,7 +698,7 @@ function App() {
                   <span>{track.artist || 'Unknown artist'}</span>
                 </div>
                 <div className="track-readout">
-                  <span>{track.bpm ? Math.round(Number(track.bpm)) || track.bpm : '--'}</span>
+                  {track.year && /^\d{4}$/.test(track.year) && <span>{track.year}</span>}
                   <span>{formatDuration(track.duration_seconds)}</span>
                 </div>
                 {recentActionByTrack.get(track.path) && (
@@ -756,6 +761,7 @@ function App() {
             </button>
             <div className="hotkeys">
               <span><kbd>Space</kbd> play</span>
+              <span><kbd>←</kbd><kbd>→</kbd> seek</span>
               <span><kbd>N</kbd><kbd>P</kbd> next/prev</span>
               <span><kbd>1</kbd>–<kbd>9</kbd> move</span>
               <span><kbd>Del</kbd> delete</span>
@@ -839,6 +845,12 @@ function App() {
             </div>
           )}
 
+          {selectedTrack && (!moveYear || needsRating) && (
+            <p className="move-warning" role="alert">
+              {!moveYear ? 'Set a move year above to enable the pads.' : 'Rate the track above to enable the pads.'}
+            </p>
+          )}
+
           <div className="move-box">
             <h3 className="section-label">Genre</h3>
             <div className="pad-grid">
@@ -856,17 +868,11 @@ function App() {
                 </button>
               ))}
             </div>
-            <p className="move-hint">
-              {moveYear && needsRating ? (
-                'Rate the track above to enable the pads.'
-              ) : moveYear ? (
-                <>
-                  Moves to <strong>Genre/{moveYear}</strong>. <kbd>Enter</kbd> uses pad 1.
-                </>
-              ) : (
-                'Set a move year above to enable the pads.'
-              )}
-            </p>
+            {moveYear && !needsRating && (
+              <p className="move-hint">
+                Moves to <strong>Genre/{moveYear}</strong>. <kbd>Enter</kbd> uses pad 1.
+              </p>
+            )}
             <div className="new-genre-row">
               <input
                 aria-label="New genre"

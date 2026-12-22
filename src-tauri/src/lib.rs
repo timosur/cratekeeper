@@ -986,7 +986,11 @@ fn track_info_from_path(path: &Path) -> TrackInfo {
             }
 
             if info.bpm.is_none() {
-                info.bpm = tag.get_string(&ItemKey::Bpm).map(|v| v.to_string());
+                // lofty maps ID3 TBPM / MP4 tmpo to IntegerBpm, not Bpm
+                info.bpm = tag
+                    .get_string(&ItemKey::Bpm)
+                    .or_else(|| tag.get_string(&ItemKey::IntegerBpm))
+                    .map(|v| v.to_string());
             }
             if info.musical_key.is_none() {
                 info.musical_key = tag.get_string(&ItemKey::InitialKey).map(|v| v.to_string());

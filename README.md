@@ -69,6 +69,7 @@ Before you click it:
 ## Hotkeys
 
 - `Space`: play/pause selected track
+- `←` / `→`: seek back/forward 10 seconds
 - `N` / `P`: next/previous track
 - `Enter`: move selected track into the first quick slot genre
 - `1`–`9`: move selected track into that quick slot genre

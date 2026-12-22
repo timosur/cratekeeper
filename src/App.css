@@ -713,6 +713,18 @@ button.danger:hover:not(:disabled) {
   color: var(--ink-faint);
 }
 
+.move-warning {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--warn-amber);
+  border-left-width: 3px;
+  border-radius: var(--radius-s);
+  background: color-mix(in srgb, var(--warn-amber) 12%, transparent);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
 .move-hint strong {
   color: var(--ink-dim);
   font-family: var(--mono);
