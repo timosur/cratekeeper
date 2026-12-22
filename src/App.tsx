@@ -104,6 +104,7 @@ function App() {
   const wsRef = useRef<WaveSurfer | null>(null)
   const [root, setRoot] = useState('')
   const [theme, setTheme] = useState<Theme>(storedTheme)
+  const [hoverRating, setHoverRating] = useState(0)
   const [incomingName, setIncomingName] = useState('00 New')
   const [tracks, setTracks] = useState<TrackInfo[]>([])
   const [genres, setGenres] = useState<string[]>([])
@@ -773,12 +774,12 @@ function App() {
             <div className="tag-strip">
               <div className="tag-field">
                 <span className="section-label">Rating</span>
-                <div className="stars" role="group" aria-label="Rating">
+                <div className="stars" role="group" aria-label="Rating" onMouseLeave={() => setHoverRating(0)}>
                   {[1, 2, 3, 4, 5].map((stars) => (
                     <button
                       key={stars}
                       type="button"
-                      className="star"
+                      className={(hoverRating || selectedTrack.rating) >= stars ? 'star lit' : 'star'}
                       aria-label={`${stars} star${stars > 1 ? 's' : ''}`}
                       aria-pressed={selectedTrack.rating >= stars}
                       disabled={selectedTrack.extension !== 'mp3'}
@@ -789,9 +790,10 @@ function App() {
                             ? '5 stars: goes into Alltime Favs on rekordbox export'
                             : undefined
                       }
+                      onMouseEnter={() => setHoverRating(stars)}
                       onClick={() => void rateSelected(selectedTrack.rating === stars ? 0 : stars)}
                     >
-                      {selectedTrack.rating >= stars ? '★' : '☆'}
+                      {(hoverRating || selectedTrack.rating) >= stars ? '★' : '☆'}
                     </button>
                   ))}
                 </div>
@@ -847,7 +849,11 @@ function App() {
 
           {selectedTrack && (!moveYear || needsRating) && (
             <p className="move-warning" role="alert">
-              {!moveYear ? 'Set a move year above to enable the pads.' : 'Rate the track above to enable the pads.'}
+              {!moveYear && needsRating
+                ? 'Set a move year and rate the track above to enable genre selection.'
+                : !moveYear
+                  ? 'Set a move year above to enable genre selection.'
+                  : 'Rate the track above to enable genre selection.'}
             </p>
           )}
 

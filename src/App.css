@@ -826,13 +826,12 @@ button.star {
   color: var(--ink-ghost);
 }
 
-button.star[aria-pressed="true"] {
+button.star.lit {
   color: var(--warn-amber);
 }
 
 button.star:hover:not(:disabled) {
   background: none;
-  color: var(--warn-amber);
 }
 
 .year-controls {
