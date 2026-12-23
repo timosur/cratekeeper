@@ -382,6 +382,21 @@ kbd {
   gap: 4px 12px;
 }
 
+.dupe-other {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--hairline);
+  color: var(--ink-dim);
+  font-size: 13px;
+}
+
+.dupe-other select {
+  width: 180px;
+}
+
 .dupe-keep {
   width: 100%;
   overflow: hidden;

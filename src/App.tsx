@@ -440,11 +440,6 @@ function App() {
           void moveSelected(genre)
         }
       }
-
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
-        event.preventDefault()
-        void undoLastMove()
-      }
     }
 
     window.addEventListener('keydown', onKeyDown)
@@ -467,13 +462,19 @@ function App() {
         document.querySelectorAll('audio').forEach((audio) => audio.pause())
         return
       }
-      if (!(event.metaKey || event.ctrlKey) || (event.key !== '1' && event.key !== '2')) return
+      if (!(event.metaKey || event.ctrlKey)) return
+      if (event.key.toLowerCase() === 'z' && tag !== 'INPUT' && tag !== 'TEXTAREA') {
+        event.preventDefault()
+        void undoLastMove()
+        return
+      }
+      if (event.key !== '1' && event.key !== '2') return
       event.preventDefault()
       goTo(event.key === '1' ? 'sort' : 'duplicates')
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [page])
+  }, [page, undoStack])
 
   const refresh = async (rootPath = root) => {
     const result = await invoke<ScanResult>('scan_library', { request: { root: rootPath } })
@@ -510,7 +511,8 @@ function App() {
     return `${root}/_BACKUP_ORGANIZE/_TRASH/${uniqueName}`
   }
 
-  const keepDuplicate = async (group: DuplicateCopy[], keep: DuplicateCopy) => {
+  // Keeps one copy and trashes the rest; with targetGenre the kept copy then moves to targetGenre/year.
+  const keepDuplicate = async (group: DuplicateCopy[], keep: DuplicateCopy, targetGenre?: string) => {
     document.querySelectorAll('audio').forEach((audio) => audio.pause())
     try {
       for (const copy of group) {
@@ -524,10 +526,29 @@ function App() {
       }
       const name = keep.track.title || keep.track.file_name
       const trashed = group.length - 1
-      appendAction({ label: 'Duplicate resolved', detail: `kept ${keep.genre}/${keep.year}`, trackPath: keep.track.path, trackName: name })
+      let keptIn = `${keep.genre}/${keep.year}`
+      if (targetGenre) {
+        const plan = await invoke<MovePlan>('plan_move', {
+          request: { root, source_path: keep.track.path, target_genre: targetGenre, year: keep.year },
+        })
+        const result = await invoke<{ status: string; moved_to?: string }>('execute_move', {
+          request: {
+            source_path: keep.track.path,
+            target_path: plan.target_path,
+            rename_candidate: plan.rename_candidate,
+            conflict: plan.conflict,
+            // Never overwrite: a same-named file there is a different case spelling, keep both.
+            decision: plan.conflict ? 'rename' : undefined,
+          },
+        })
+        const movedTo = result.moved_to
+        if (movedTo) setUndoStack((stack) => [{ from_path: movedTo, to_path: keep.track.path }, ...stack].slice(0, 100))
+        keptIn = `${targetGenre}/${keep.year}`
+      }
+      appendAction({ label: 'Duplicate resolved', detail: `kept ${keptIn}`, trackPath: keep.track.path, trackName: name })
       const left = (await loadDuplicates())?.length
       const message =
-        `Resolved: ${name} kept in ${keep.genre}/${keep.year}, ${trashed} cop${trashed > 1 ? 'ies' : 'y'} moved to trash` +
+        `Resolved: ${name} ${targetGenre ? 'moved to' : 'kept in'} ${keptIn}, ${trashed} cop${trashed > 1 ? 'ies' : 'y'} moved to trash` +
         (left === undefined ? '' : left ? ` · ${left} left` : ' · all duplicates resolved')
       showToast(message)
       setStatus(message)
@@ -886,7 +907,7 @@ function App() {
             <h2>Duplicates</h2>
             <p>
               {duplicates.length
-                ? `${duplicates.length} track${duplicates.length > 1 ? 's are' : ' is'} in more than one Genre/Year folder. Listen and keep the right one; the other copies go to _BACKUP_ORGANIZE/_TRASH (⌘Z on the Sort screen restores).`
+                ? `${duplicates.length} track${duplicates.length > 1 ? 's are' : ' is'} in more than one Genre/Year folder. Listen and keep the right one; the other copies go to _BACKUP_ORGANIZE/_TRASH (⌘Z restores).`
                 : 'No duplicates. Every file name exists in only one Genre/Year folder.'}
             </p>
           </div>
@@ -946,6 +967,27 @@ function App() {
                   />
                 ))}
               </ul>
+              <footer className="dupe-other">
+                <span>None of these genres?</span>
+                <select
+                  aria-label="Move to another genre"
+                  title="Keeps the highest-bitrate copy, moves it to this genre (same year) and trashes the others"
+                  value=""
+                  onChange={(event) => {
+                    const best = [...dupeGroup].sort((a, b) => (b.track.bitrate_kbps ?? 0) - (a.track.bitrate_kbps ?? 0))[0]
+                    if (event.target.value) void keepDuplicate(dupeGroup, best, event.target.value)
+                  }}
+                >
+                  <option value="">Move to…</option>
+                  {genres
+                    .filter((genre) => !dupeGroup.some((copy) => copy.genre === genre))
+                    .map((genre) => (
+                      <option key={genre} value={genre}>
+                        {genre}
+                      </option>
+                    ))}
+                </select>
+              </footer>
             </article>
           )}
         </section>
