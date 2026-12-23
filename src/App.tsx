@@ -2,8 +2,9 @@ import { convertFileSrc, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { open } from '@tauri-apps/plugin-dialog'
 import { openUrl } from '@tauri-apps/plugin-opener'
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import WaveSurfer from 'wavesurfer.js'
+import { drawBands } from './waveform'
 import './App.css'
 
 type TagField = { key: string; value: string }
@@ -53,6 +54,8 @@ type MoveAction = {
   to_path: string
 }
 
+type DuplicateCopy = { genre: string; year: string; track: TrackInfo }
+
 type ActionEntry = {
   id: number
   label: string
@@ -64,7 +67,6 @@ type ActionEntry = {
 
 const SLOT_COUNT = 9
 // rekordbox hot-cue colours (pink, red, orange, yellow, green, aqua, blue, purple) plus white.
-const cssVar = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
 
 type Theme = 'auto' | 'light' | 'dark'
 const THEME_STORAGE_KEY = 'theme'
@@ -91,6 +93,82 @@ function Logo({ live }: { live: boolean }) {
     </svg>
   )
 }
+// One duplicate copy: play/pause, its details, and a 3-band overview to click-seek.
+function DupeCopyRow({ path, label, info, action }: { path: string; label: string; info: ReactNode; action: ReactNode }) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const audioRef = useRef<HTMLAudioElement | null>(null)
+  const playedRef = useRef<HTMLDivElement | null>(null)
+  const [bands, setBands] = useState<Uint8Array | null>(null)
+  const [playing, setPlaying] = useState(false)
+
+  useEffect(() => {
+    let current = true
+    setBands(null)
+    invoke<number[]>('track_waveform', { path })
+      .then((data) => current && setBands(Uint8Array.from(data)))
+      .catch(() => current && setBands(new Uint8Array()))
+    return () => {
+      current = false
+    }
+  }, [path])
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const draw = () => drawBands(canvas, bands ?? new Uint8Array())
+    draw()
+    const observer = new ResizeObserver(draw)
+    observer.observe(canvas)
+    return () => observer.disconnect()
+  }, [bands])
+
+  return (
+    <li>
+      <button
+        type="button"
+        className="primary dupe-play"
+        aria-label={`${playing ? 'Pause' : 'Play'} ${label}`}
+        onClick={() => {
+          const audio = audioRef.current
+          if (audio) void (audio.paused ? audio.play() : audio.pause())
+        }}
+      >
+        {playing ? '❚❚' : '▶'}
+      </button>
+      {info}
+      <div
+        className="wave dupe-wave"
+        onClick={(event) => {
+          const audio = audioRef.current
+          if (!audio || !audio.duration) return
+          const box = event.currentTarget.getBoundingClientRect()
+          audio.currentTime = ((event.clientX - box.left) / box.width) * audio.duration
+          void audio.play()
+        }}
+      >
+        <canvas ref={canvasRef} />
+        <div ref={playedRef} className="wave-played" />
+      </div>
+      {action}
+      <audio
+        ref={audioRef}
+        preload="metadata"
+        src={convertFileSrc(path)}
+        onTimeUpdate={(event) => {
+          const audio = event.currentTarget
+          if (playedRef.current) playedRef.current.style.width = audio.duration ? `${(audio.currentTime / audio.duration) * 100}%` : '0'
+        }}
+        onPlay={(event) => {
+          setPlaying(true)
+          document.querySelectorAll('audio').forEach((audio) => audio !== event.currentTarget && audio.pause())
+        }}
+        onPause={() => setPlaying(false)}
+        onEnded={() => setPlaying(false)}
+      />
+    </li>
+  )
+}
+
 const ROOT_STORAGE_KEY = 'libraryRoot'
 
 function formatDuration(seconds?: number) {
@@ -102,6 +180,9 @@ function formatDuration(seconds?: number) {
 function App() {
   const waveRef = useRef<HTMLDivElement | null>(null)
   const wsRef = useRef<WaveSurfer | null>(null)
+  const bandsCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const playedRef = useRef<HTMLDivElement | null>(null)
+  const [bands, setBands] = useState<Uint8Array | null>(null)
   const [root, setRoot] = useState('')
   const [theme, setTheme] = useState<Theme>(storedTheme)
   const [hoverRating, setHoverRating] = useState(0)
@@ -122,6 +203,10 @@ function App() {
   const [releaseMatches, setReleaseMatches] = useState<ReleaseMatch[]>([])
   const [manualMoveYear, setManualMoveYear] = useState<string | undefined>()
   const [isLookingUpRelease, setIsLookingUpRelease] = useState(false)
+  const [page, setPage] = useState<'sort' | 'duplicates'>('sort')
+  const [duplicates, setDuplicates] = useState<DuplicateCopy[][]>([])
+  const [dupeIndex, setDupeIndex] = useState(0)
+  const dupeGroup = duplicates[Math.min(dupeIndex, duplicates.length - 1)]
 
   const filteredTracks = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -214,14 +299,7 @@ function App() {
 
   useEffect(() => {
     localStorage.setItem(THEME_STORAGE_KEY, theme)
-    const update = () => {
-      applyTheme(theme)
-      wsRef.current?.setOptions({
-        waveColor: cssVar('--wave'),
-        progressColor: cssVar('--wave-progress'),
-        cursorColor: cssVar('--wave-cursor'),
-      })
-    }
+    const update = () => applyTheme(theme)
     update()
     systemDark.addEventListener('change', update)
     return () => systemDark.removeEventListener('change', update)
@@ -247,15 +325,17 @@ function App() {
     const ws = WaveSurfer.create({
       container: waveRef.current,
       height: 140,
-      waveColor: cssVar('--wave'),
-      progressColor: cssVar('--wave-progress'),
-      cursorColor: cssVar('--wave-cursor'),
+      // The 3-band canvas underneath draws the waveform; wavesurfer only plays, seeks and shows the cursor.
+      waveColor: 'transparent',
+      progressColor: 'transparent',
+      cursorColor: '#ffffff',
       cursorWidth: 2,
       url: src,
-      normalize: true,
-      barWidth: 2,
-      barGap: 1,
-      barRadius: 3,
+    })
+
+    ws.on('timeupdate', (time) => {
+      const duration = ws.getDuration()
+      if (playedRef.current) playedRef.current.style.width = duration ? `${(time / duration) * 100}%` : '0'
     })
 
     ws.on('play', () => setIsPlaying(true))
@@ -286,6 +366,29 @@ function App() {
   }, [selectedTrack?.path])
 
   useEffect(() => {
+    setBands(null)
+    if (playedRef.current) playedRef.current.style.width = '0'
+    if (!selectedTrack) return
+    let current = true
+    invoke<number[]>('track_waveform', { path: selectedTrack.path })
+      .then((data) => current && setBands(Uint8Array.from(data)))
+      .catch((error) => current && setStatus(String(error)))
+    return () => {
+      current = false
+    }
+  }, [selectedTrack?.path])
+
+  useEffect(() => {
+    const canvas = bandsCanvasRef.current
+    if (!canvas) return
+    const draw = () => drawBands(canvas, bands ?? new Uint8Array())
+    draw()
+    const observer = new ResizeObserver(draw)
+    observer.observe(canvas)
+    return () => observer.disconnect()
+  }, [bands])
+
+  useEffect(() => {
     setReleaseMatches([])
     setManualMoveYear(undefined)
   }, [selectedTrack?.path])
@@ -294,6 +397,7 @@ function App() {
     const onKeyDown = (event: KeyboardEvent) => {
       const tag = (event.target as HTMLElement)?.tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA') return
+      if (page !== 'sort') return
 
       if (event.key === ' ') {
         event.preventDefault()
@@ -329,7 +433,7 @@ function App() {
       }
 
       const parsed = Number(event.key)
-      if (!Number.isNaN(parsed) && parsed >= 1 && parsed <= 9) {
+      if (!event.metaKey && !event.ctrlKey && !Number.isNaN(parsed) && parsed >= 1 && parsed <= 9) {
         event.preventDefault()
         const genre = quickSlots[parsed - 1]
         if (genre) {
@@ -345,7 +449,31 @@ function App() {
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [filteredTracks.length, quickSlots, selectedTrack, undoStack, moveYear])
+  }, [filteredTracks.length, quickSlots, selectedTrack, undoStack, moveYear, page])
+
+  const goTo = (next: 'sort' | 'duplicates') => {
+    // Only one thing plays at a time, whichever screen is showing.
+    wsRef.current?.pause()
+    document.querySelectorAll('audio').forEach((audio) => audio.pause())
+    setPage(next)
+  }
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const tag = (event.target as HTMLElement)?.tagName
+      // The Sort screen's own handler toggles its player; elsewhere Space only stops playback.
+      if (event.key === ' ' && page !== 'sort' && tag !== 'INPUT' && tag !== 'TEXTAREA') {
+        event.preventDefault()
+        document.querySelectorAll('audio').forEach((audio) => audio.pause())
+        return
+      }
+      if (!(event.metaKey || event.ctrlKey) || (event.key !== '1' && event.key !== '2')) return
+      event.preventDefault()
+      goTo(event.key === '1' ? 'sort' : 'duplicates')
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [page])
 
   const refresh = async (rootPath = root) => {
     const result = await invoke<ScanResult>('scan_library', { request: { root: rootPath } })
@@ -353,6 +481,62 @@ function App() {
     setGenres(result.genres)
     setSelectedIndex(0)
     setStatus(`Loaded ${result.tracks.length} tracks from ${result.incoming_path}`)
+    await loadDuplicates(rootPath)
+  }
+
+  const loadDuplicates = async (rootPath = root) => {
+    try {
+      const groups = await invoke<DuplicateCopy[][]>('find_duplicates', { request: { root: rootPath } })
+      setDuplicates(groups)
+      return groups
+    } catch (error) {
+      setStatus(`Duplicate check failed: ${String(error)}`)
+      return undefined
+    }
+  }
+
+  // Exports copy duplicates into rekordbox as they are, so that is when to point at them.
+  const warnDuplicates = () => {
+    if (duplicates.length)
+      showToast(`${duplicates.length} duplicate track${duplicates.length > 1 ? 's' : ''} were exported as is. Resolve them under Duplicates (⌘2).`)
+  }
+
+  // Unique name in _BACKUP_ORGANIZE/_TRASH so the move never conflicts and undo can restore it.
+  const trashPathFor = (path: string) => {
+    const name = fileNameFromPath(path)
+    const dotIndex = name.lastIndexOf('.')
+    const uniqueName =
+      dotIndex > 0 ? `${name.slice(0, dotIndex)} (${Date.now()})${name.slice(dotIndex)}` : `${name} (${Date.now()})`
+    return `${root}/_BACKUP_ORGANIZE/_TRASH/${uniqueName}`
+  }
+
+  const keepDuplicate = async (group: DuplicateCopy[], keep: DuplicateCopy) => {
+    document.querySelectorAll('audio').forEach((audio) => audio.pause())
+    try {
+      for (const copy of group) {
+        if (copy === keep) continue
+        const trashTarget = trashPathFor(copy.track.path)
+        const result = await invoke<{ status: string; moved_to?: string }>('execute_move', {
+          request: { source_path: copy.track.path, target_path: trashTarget, rename_candidate: trashTarget, conflict: false },
+        })
+        const movedTo = result.moved_to
+        if (movedTo) setUndoStack((stack) => [{ from_path: movedTo, to_path: copy.track.path }, ...stack].slice(0, 100))
+      }
+      const name = keep.track.title || keep.track.file_name
+      const trashed = group.length - 1
+      appendAction({ label: 'Duplicate resolved', detail: `kept ${keep.genre}/${keep.year}`, trackPath: keep.track.path, trackName: name })
+      const left = (await loadDuplicates())?.length
+      const message =
+        `Resolved: ${name} kept in ${keep.genre}/${keep.year}, ${trashed} cop${trashed > 1 ? 'ies' : 'y'} moved to trash` +
+        (left === undefined ? '' : left ? ` · ${left} left` : ' · all duplicates resolved')
+      showToast(message)
+      setStatus(message)
+    } catch (error) {
+      const message = `Resolving duplicate failed: ${String(error)}`
+      showToast(message)
+      setStatus(message)
+      await loadDuplicates()
+    }
   }
 
   const moveSelected = async (targetGenre: string) => {
@@ -433,6 +617,8 @@ function App() {
       showToast(`Moved: ${selectedTrack.file_name} -> ${genre}`)
       setTracks((current) => current.filter((track) => track.path !== selectedTrack.path))
       setStatus(`Moved: ${selectedTrack.file_name} -> ${genre}`)
+      // The file may now sit next to a same-named copy in another genre.
+      void loadDuplicates()
     } catch (error) {
       setStatus(String(error))
     }
@@ -502,12 +688,7 @@ function App() {
       setIsPlaying(false)
       setAudioReady(false)
 
-      const dotIndex = selectedTrack.file_name.lastIndexOf('.')
-      const uniqueName =
-        dotIndex > 0
-          ? `${selectedTrack.file_name.slice(0, dotIndex)} (${Date.now()})${selectedTrack.file_name.slice(dotIndex)}`
-          : `${selectedTrack.file_name} (${Date.now()})`
-      const trashTarget = `${root}/_BACKUP_ORGANIZE/_TRASH/${uniqueName}`
+      const trashTarget = trashPathFor(selectedTrack.path)
 
       showToast(`Moving to trash: ${selectedTrack.file_name}`)
       const result = await invoke<{ status: string; moved_to?: string }>('execute_move', {
@@ -579,6 +760,7 @@ function App() {
       setStatus(
         `XML exported: ${result.output_path} (${result.folder_count} folders, ${result.playlist_count} playlists, ${result.track_count} tracks)`,
       )
+      warnDuplicates()
     } catch (error) {
       setStatus(String(error))
     }
@@ -604,13 +786,16 @@ function App() {
         added_count: number
         existing_count: number
         deleted_count: number
+        relocated_count: number
+        removed_count: number
         favorite_count: number
         refused: string[]
       }>('export_rekordbox_db', { request: { root } })
       setStatus(
-        `rekordbox DB updated: ${result.added_count} added, ${result.existing_count} already there, ${result.playlist_count} playlists, ${result.favorite_count} alltime favs, ${result.deleted_count} stale playlists deleted` +
+        `rekordbox DB updated: ${result.added_count} added, ${result.existing_count} already there, ${result.playlist_count} playlists, ${result.favorite_count} alltime favs, ${result.deleted_count} stale playlists deleted, ${result.relocated_count} moved tracks relocated, ${result.removed_count} missing tracks removed` +
           (result.refused.length ? ` | refused: ${result.refused.join('; ')}` : ''),
       )
+      warnDuplicates()
     } catch (error) {
       setStatus(String(error))
     }
@@ -665,7 +850,107 @@ function App() {
         </div>
       </header>
 
-      <section className="grid">
+      <div className="workspace">
+      <nav className="side-nav" aria-label="Screens">
+        <button
+          type="button"
+          className={page === 'sort' ? 'active' : ''}
+          aria-current={page === 'sort' ? 'page' : undefined}
+          title="Sort (⌘1)"
+          onClick={() => goTo('sort')}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M2.5 3.5h11M2.5 8h7M2.5 12.5h4M12 7v6.5M9.8 11.3 12 13.5l2.2-2.2" />
+          </svg>
+          <span>Sort</span>
+          <kbd>⌘1</kbd>
+        </button>
+        <button
+          type="button"
+          className={page === 'duplicates' ? 'active' : ''}
+          aria-current={page === 'duplicates' ? 'page' : undefined}
+          title="Duplicates (⌘2)"
+          onClick={() => goTo('duplicates')}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M5.5 5.5h8v8h-8zM10.5 5.5v-3h-8v8h3" />
+          </svg>
+          <span>Duplicates</span>
+          <kbd>⌘2</kbd>
+          {duplicates.length > 0 && <span className="nav-badge" aria-label={`${duplicates.length} to resolve`}>{duplicates.length}</span>}
+        </button>
+      </nav>
+      {page === 'duplicates' && (
+        <section className="dupes-page">
+          <div className="dupes-head">
+            <h2>Duplicates</h2>
+            <p>
+              {duplicates.length
+                ? `${duplicates.length} track${duplicates.length > 1 ? 's are' : ' is'} in more than one Genre/Year folder. Listen and keep the right one; the other copies go to _BACKUP_ORGANIZE/_TRASH (⌘Z on the Sort screen restores).`
+                : 'No duplicates. Every file name exists in only one Genre/Year folder.'}
+            </p>
+          </div>
+          {dupeGroup && (
+            <article className="dupe-card">
+              <header>
+                <div>
+                  <h3>{dupeGroup[0].track.title || dupeGroup[0].track.file_name}</h3>
+                  <p>{dupeGroup[0].track.artist || 'Unknown artist'}</p>
+                </div>
+                <nav className="dupe-pager" aria-label="Duplicates">
+                  <button type="button" aria-label="Previous duplicate" disabled={dupeIndex <= 0} onClick={() => setDupeIndex((idx) => Math.max(idx - 1, 0))}>
+                    ◀
+                  </button>
+                  <span>
+                    {Math.min(dupeIndex, duplicates.length - 1) + 1} / {duplicates.length}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Next duplicate"
+                    disabled={dupeIndex >= duplicates.length - 1}
+                    onClick={() => setDupeIndex((idx) => Math.min(idx + 1, duplicates.length - 1))}
+                  >
+                    ▶
+                  </button>
+                </nav>
+              </header>
+              <ul>
+                {dupeGroup.map((copy) => (
+                  <DupeCopyRow
+                    key={copy.track.path}
+                    path={copy.track.path}
+                    label={`${copy.genre} ${copy.year}`}
+                    info={
+                    <div className="dupe-info">
+                      <div className="dupe-where">
+                        <strong>{copy.genre}</strong>
+                        <span>{copy.year}</span>
+                      </div>
+                      <div className="dupe-facts">
+                        <span>{copy.track.bpm || '---'} BPM</span>
+                        <span>{copy.track.musical_key || '--'}</span>
+                        <span>{formatDuration(copy.track.duration_seconds)}</span>
+                        <span>{copy.track.bitrate_kbps ? `${copy.track.bitrate_kbps} kbps` : '-'}</span>
+                        <span className="stars-readonly" aria-label={`${copy.track.rating} of 5 stars`}>
+                          {'★'.repeat(copy.track.rating)}
+                          <span>{'★'.repeat(5 - copy.track.rating)}</span>
+                        </span>
+                      </div>
+                    </div>
+                    }
+                    action={
+                      <button type="button" className="primary dupe-keep" title={`Keep ${copy.genre}/${copy.year}`} onClick={() => void keepDuplicate(dupeGroup, copy)}>
+                        Keep {copy.genre}
+                      </button>
+                    }
+                  />
+                ))}
+              </ul>
+            </article>
+          )}
+        </section>
+      )}
+      <section className="grid" hidden={page !== 'sort'}>
         <aside className="panel list-panel">
           <div className="list-controls">
             <input
@@ -740,7 +1025,11 @@ function App() {
               <dd className={selectedTrack?.genre ? '' : 'empty'}>{selectedTrack?.genre || '--'}</dd>
             </div>
           </dl>
-          <div ref={waveRef} className="wave" />
+          <div className="wave">
+            <canvas ref={bandsCanvasRef} className="wave-bands" />
+            <div ref={playedRef} className="wave-played" />
+            <div ref={waveRef} className="wave-player" />
+          </div>
           <div className="transport">
             <button
               type="button"
@@ -980,6 +1269,7 @@ function App() {
           )}
         </aside>
       </section>
+      </div>
       <footer className="status">{status}</footer>
       {toast && <div className="toast">{toast.message}</div>}
     </main>

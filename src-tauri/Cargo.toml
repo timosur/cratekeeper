@@ -29,4 +29,14 @@ reqwest = { version = "0.12", default-features = false, features = ["blocking", 
 tauri-plugin-opener = "2"
 # GPL-2.0-or-later, used under GPL-3.0-or-later (see LICENSE). Internal API, keep pinned.
 rbl-db = { git = "https://github.com/chrisle/rbxport", rev = "e69b807757a543d9ee61ea1779e6a9070057d23f" }
+rbl-analysis = { git = "https://github.com/chrisle/rbxport", rev = "e69b807757a543d9ee61ea1779e6a9070057d23f" }
+symphonia = { version = "0.5", default-features = false, features = ["mp3", "aac", "isomp4", "alac", "flac", "wav", "aiff", "pcm", "ogg", "vorbis"] }
 tauri-plugin-dialog = "2"
+
+# Waveform decoding and analysis take ~40 s per track unoptimized; optimize just those in dev builds.
+[profile.dev.package.rbl-analysis]
+opt-level = 3
+[profile.dev.package.symphonia-bundle-mp3]
+opt-level = 3
+[profile.dev.package.symphonia-core]
+opt-level = 3
