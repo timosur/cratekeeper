@@ -41,8 +41,8 @@ pub fn backup_library(app: tauri::AppHandle, root: String, destination: String) 
     }
     let date = Command::new("/bin/date").arg("+%Y-%m-%d %H-%M-%S").output().map_err(|e| e.to_string())?;
     let date = String::from_utf8_lossy(&date.stdout).trim().to_string();
-    mirror(root, &destination.join(BACKUP_DIR), &date, |done, total| {
-        let _ = app.emit("backup-progress", (done, total));
+    mirror(root, &destination.join(BACKUP_DIR), &date, |step, done, total| {
+        let _ = app.emit("backup-progress", format!("{step} {done}/{total}"));
     })
 }
 
@@ -71,7 +71,7 @@ fn files_below(base: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(files)
 }
 
-fn mirror(root: &Path, backup: &Path, date: &str, progress: impl Fn(usize, usize)) -> Result<BackupResult, String> {
+fn mirror(root: &Path, backup: &Path, date: &str, progress: impl Fn(&str, usize, usize)) -> Result<BackupResult, String> {
     // An empty or wrong root must not clear out the backup.
     crate::find_incoming_dir(root)?;
     let library = backup.join("Library");
@@ -105,11 +105,21 @@ fn mirror(root: &Path, backup: &Path, date: &str, progress: impl Fn(usize, usize
         }
     }
 
+    let mut changed = Vec::new();
     for (index, path) in sources.iter().enumerate() {
-        progress(index, sources.len());
+        progress("Checking", index + 1, sources.len());
+        // A file that can't be compared is copied, which reports what is wrong with it.
+        if is_backed_up(&root.join(path), &library.join(path)).unwrap_or(false) {
+            result.unchanged += 1;
+        } else {
+            changed.push(path);
+        }
+    }
+
+    for (index, path) in changed.iter().enumerate() {
+        progress("Copying", index + 1, changed.len());
         match back_up_file(&root.join(path), &library.join(path), &removed.join(path), &backup.join(".partial")) {
-            Ok(true) => result.copied += 1,
-            Ok(false) => result.unchanged += 1,
+            Ok(()) => result.copied += 1,
             // Sorted or deleted in the app meanwhile; the next backup picks it up.
             Err(_) if !root.join(path).exists() && root.is_dir() => {}
             Err(e) if !library.is_dir() => {
@@ -121,37 +131,33 @@ fn mirror(root: &Path, backup: &Path, date: &str, progress: impl Fn(usize, usize
     Ok(result)
 }
 
-/// False when the backup already has this version.
-fn back_up_file(source: &Path, target: &Path, removed: &Path, partial: &Path) -> io::Result<bool> {
-    let meta = fs::metadata(source)?;
-    let modified = meta.modified()?;
-    let existing = match fs::metadata(target) {
-        Ok(existing) => Some(existing),
-        Err(e) if e.kind() == ErrorKind::NotFound => None,
-        Err(e) => return Err(e),
-    };
-    if let Some(existing) = &existing {
-        let time = existing.modified()?;
-        let apart = time.duration_since(modified).unwrap_or_else(|e| e.duration());
-        if existing.len() == meta.len() && apart <= TIME_TOLERANCE {
-            return Ok(false);
-        }
-    }
+/// Same size and not older than the source. A newer date is fine: some shares stamp files with
+/// the time of the copy, and asking for equal dates would copy everything again on every run.
+fn is_backed_up(source: &Path, target: &Path) -> io::Result<bool> {
+    let (source, target) = (fs::metadata(source)?, fs::metadata(target)?);
+    Ok(source.len() == target.len() && target.modified()? + TIME_TOLERANCE >= source.modified()?)
+}
 
+fn back_up_file(source: &Path, target: &Path, removed: &Path, partial: &Path) -> io::Result<()> {
+    let modified = fs::metadata(source)?.modified()?;
     // Copied under another name first, so an interrupted copy never passes for a finished one.
     // Plain io::copy: fs::copy also copies macOS attributes, which some shares refuse.
     let mut output = File::create(partial)?;
     let written = io::copy(&mut File::open(source)?, &mut output)?;
-    output.set_modified(modified)?;
     drop(output);
+    // Reopened, because closing a file after writing can reset its date on a share. A share that
+    // refuses the date keeps the time of the copy, which is_backed_up accepts.
+    let _ = File::options().write(true).open(partial).and_then(|file| file.set_modified(modified));
+    if fs::metadata(source)?.modified()? != modified {
+        return Err(io::Error::other("changed while it was copied, run the backup again"));
+    }
     if fs::metadata(partial)?.len() != written {
         return Err(io::Error::other("the copy is incomplete"));
     }
-    if existing.is_some() {
+    if target.try_exists()? {
         move_file(target, removed)?;
     }
-    move_file(partial, target)?;
-    Ok(true)
+    move_file(partial, target)
 }
 
 fn move_file(from: &Path, to: &Path) -> io::Result<()> {
@@ -178,7 +184,7 @@ mod tests {
         write(root.join("House/2024/Für.mp3"), "one");
         write(root.join("House/2024/rated.mp3"), "old");
         write(root.join("_BACKUP_ORGANIZE/_TRASH/gone.mp3"), "trash");
-        let run = |date: &str| mirror(&root, &backup, date, |_, _| {}).unwrap();
+        let run = |date: &str| mirror(&root, &backup, date, |_, _, _| {}).unwrap();
         let counts = |copied, unchanged, removed| BackupResult { copied, unchanged, removed, failed: vec![] };
 
         assert_eq!(run("1"), counts(3, 0, 0));
@@ -197,11 +203,25 @@ mod tests {
         assert_eq!(read("Removed/3/00 New/new.mp3"), "new");
         assert!(!backup.join("Library/00 New").exists());
 
+        // A share that stamps files with the time of the copy instead of the source's date.
+        let set_date = |path: PathBuf, age: u64| {
+            let date = std::time::SystemTime::now() - Duration::from_secs(age);
+            File::options().write(true).open(path).unwrap().set_modified(date).unwrap();
+        };
+        let rated = "House/2024/rated.mp3";
+        set_date(root.join(rated), 600);
+        set_date(backup.join("Library").join(rated), 300);
+        assert_eq!(run("5"), counts(0, 3, 0));
+        // Edited after that copy, with the size unchanged.
+        write(root.join(rated), "RATED");
+        assert_eq!(run("6"), counts(1, 2, 0));
+        assert_eq!(read("Library/House/2024/rated.mp3"), "RATED");
+
         // A root that is not a library leaves the backup alone.
         fs::remove_dir_all(&root).unwrap();
         fs::create_dir_all(&root).unwrap();
-        assert!(mirror(&root, &backup, "4", |_, _| {}).is_err());
-        assert_eq!(read("Library/House/2024/rated.mp3"), "rated");
+        assert!(mirror(&root, &backup, "4", |_, _, _| {}).is_err());
+        assert_eq!(read("Library/House/2024/rated.mp3"), "RATED");
         fs::remove_dir_all(base).unwrap();
     }
 }

@@ -149,7 +149,7 @@ function App() {
   const [bands, setBands] = useState<Uint8Array | null>(null)
   const [root, setRoot] = useState('')
   const [backupFolder, setBackupFolder] = useState(() => localStorage.getItem(BACKUP_STORAGE_KEY) ?? '')
-  // Label of the running backup, null when none is running.
+  // Step of the running backup, e.g. "Copying 3/12"; null when none is running.
   const [backupProgress, setBackupProgress] = useState<string | null>(null)
   const [theme, setTheme] = useState<Theme>(storedTheme)
   const [incomingName, setIncomingName] = useState('00 New')
@@ -920,10 +920,8 @@ function App() {
   const backUp = async () => {
     const destination = backupFolder || (await pickBackupFolder())
     if (!destination) return
-    setBackupProgress('Backing up…')
-    const unlisten = await listen<[number, number]>('backup-progress', ({ payload: [done, total] }) =>
-      setBackupProgress(`Backing up ${done}/${total}`),
-    )
+    setBackupProgress('Starting…')
+    const unlisten = await listen<string>('backup-progress', (event) => setBackupProgress(event.payload))
     let message: string
     try {
       const result = await invoke<{ copied: number; unchanged: number; removed: number; failed: string[] }>('backup_library', {
@@ -992,9 +990,9 @@ function App() {
             title={backupFolder ? `Copy new and changed files to ${backupFolder}` : 'Choose a backup folder and copy the library to it'}
           >
             <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M8 10V2.5M5 5.5l3-3 3 3M2.5 9.5v4h11v-4" />
+              <path d={backupProgress === null ? 'M8 10V2.5M5 5.5l3-3 3 3M2.5 9.5v4h11v-4' : 'M8 2.5A5.5 5.5 0 1 1 2.5 8'} />
             </svg>
-            {backupProgress ?? 'Back up'}
+            {backupProgress === null ? 'Back up' : 'Backing up…'}
           </button>
           <button
             type="button"
@@ -1599,7 +1597,10 @@ function App() {
         </aside>
       </section>
       </div>
-      <footer className="status">{statuses[page] || statusSummary()}</footer>
+      <footer className="status">
+        <span className="status-event">{statuses[page] || statusSummary()}</span>
+        {backupProgress !== null && <span className="status-backup">Backup: {backupProgress}</span>}
+      </footer>
       {toast && <div className="toast">{toast.message}</div>}
     </main>
   )

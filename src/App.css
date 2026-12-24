@@ -479,12 +479,22 @@ kbd {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-variant-numeric: tabular-nums;
 }
 
-/* Disabled while running, but its progress must stay readable. */
+/* Disabled while running, but it must stay readable. */
 .backup-button[aria-busy='true'] {
   opacity: 1;
+  cursor: progress;
+}
+
+.backup-button[aria-busy='true'] svg {
+  animation: spin 900ms linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .backup-button svg {
@@ -1137,9 +1147,19 @@ button.star:hover:not(:disabled) {
   font-family: var(--mono);
   font-size: 11px;
   color: var(--ink-dim);
-  overflow: hidden;
   white-space: nowrap;
+}
+
+.status-event {
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.status-backup {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--ink);
 }
 
 .status::before {
@@ -1184,7 +1204,8 @@ code {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .logo.live rect {
+  .logo.live rect,
+  .backup-button[aria-busy='true'] svg {
     animation: none;
   }
 
