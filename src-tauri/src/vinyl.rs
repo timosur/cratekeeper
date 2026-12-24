@@ -1072,7 +1072,7 @@ pub fn vinyl_record_stop() -> Result<String, String> {
     }
 }
 
-/// Cuts start–end of a source in the draft folder into the track's snippet and returns the updated draft.
+/// Cuts start–end (no end: up to the end of the audio) of a file in the draft folder into the track's snippet and returns the updated draft.
 #[tauri::command(async)]
 pub fn vinyl_cut(
     root: String,
@@ -1080,37 +1080,42 @@ pub fn vinyl_cut(
     track: usize,
     source: String,
     start: f64,
-    end: f64,
+    end: Option<f64>,
 ) -> Result<Draft, String> {
-    if !(start.is_finite() && end.is_finite() && start >= 0.0 && end > start) {
+    let bad_end = end.is_some_and(|end| !end.is_finite() || end <= start);
+    if !start.is_finite() || start < 0.0 || bad_end {
         return Err("Select a part of the audio first.".to_string());
     }
     let root = PathBuf::from(root);
     let source = file_in_draft(&root, &id, &source)?;
-    let mut draft = load_draft(&root, &id)?;
-    let name = format!("snippet-{}.mp3", millis());
-    let target = draft_dir(&root, &id)?.join(&name);
+    let dir = draft_dir(&root, &id)?;
+    let stamp = millis();
+    // Not named snippet-* until the draft points to it: saving an edit meanwhile would delete it.
+    let target = dir.join(format!("cut-{stamp}.mp3"));
     let output = Command::new(tool("ffmpeg")?)
-        .args([
-            "-hide_banner",
-            "-y",
-            "-ss",
-            &format!("{start:.3}"),
-            "-to",
-            &format!("{end:.3}"),
-            "-i",
-        ])
+        .args(["-hide_banner", "-y", "-ss", &format!("{start:.3}")])
+        .args(
+            end.map(|end| ["-to".to_string(), format!("{end:.3}")])
+                .into_iter()
+                .flatten(),
+        )
+        .arg("-i")
         .arg(&source)
         .args(["-vn", "-codec:a", "libmp3lame", "-b:a", "320k"])
         .arg(&target)
         .output()
         .map_err(|e| format!("Could not run ffmpeg: {e}"))?;
     if !output.status.success() {
+        let _ = fs::remove_file(&target);
         return Err(format!(
-            "Cutting failed: {}",
+            "Saving the snippet failed: {}",
             last_error_line(&output.stderr)
         ));
     }
+    // Loaded only now, so edits saved while ffmpeg ran are kept.
+    let mut draft = load_draft(&root, &id)?;
+    let name = format!("snippet-{stamp}.mp3");
+    fs::rename(&target, dir.join(&name)).map_err(|e| format!("Could not save the snippet: {e}"))?;
     draft
         .tracks
         .get_mut(track)
@@ -1436,13 +1441,27 @@ mod tests {
 
         let src = source.to_string_lossy().to_string();
         let root_s = root.to_string_lossy().to_string();
-        vinyl_cut(root_s.clone(), "000016".into(), 0, src.clone(), 0.5, 2.5).unwrap();
-        draft = vinyl_cut(root_s.clone(), "000016".into(), 1, src, 0.0, 1.0).unwrap();
+        vinyl_cut(
+            root_s.clone(),
+            "000016".into(),
+            0,
+            src.clone(),
+            0.5,
+            Some(2.5),
+        )
+        .unwrap();
+        draft = vinyl_cut(root_s.clone(), "000016".into(), 1, src, 0.0, None).unwrap();
         let a1 = dir.join(draft.tracks[0].snippet.as_ref().unwrap());
         let seconds = super::super::track_info_from_path(&a1)
             .duration_seconds
             .unwrap();
         assert!((1.9..=2.1).contains(&seconds), "cut is {seconds}s");
+        // Without an end the whole 3 s source is kept.
+        let whole = dir.join(draft.tracks[1].snippet.as_ref().unwrap());
+        let seconds = super::super::track_info_from_path(&whole)
+            .duration_seconds
+            .unwrap();
+        assert!((2.9..=3.1).contains(&seconds), "whole is {seconds}s");
 
         // A taken name writes nothing and keeps the draft.
         let taken = root.join("00 New/[VINYL 000016-B1] Definition - Odyssee.mp3");

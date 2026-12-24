@@ -59,6 +59,7 @@ Folders starting with `_` or `.` are never treated as genres.
 - Undo the last move; each library has its own undo history while the app is running
 - Light and dark mode: **Auto** follows macOS, or switch to **Light** / **Dark** in the header
 - **Vinyls** (`⌘5`) lists every vinyl record in the library; **Add vinyl** (`⌘6`): see [Add vinyl](#add-vinyl). **Print stickers** on the Vinyls screen: see [Print stickers](#print-stickers).
+- Counters on the screen icons show what is left to do: tracks to sort, duplicates, unrated tracks and vinyl drafts
 - **Write to Rekordbox DB**: see below
 - **Export Rekordbox XML**: writes the active library to `<library root>/rekordbox.xml` for rekordbox's XML import, with the same folders and playlists as below but without `★ Alltime Favs`
 - **Back up**: copies the active library to a NAS file share, see [Back up to a NAS](#back-up-to-a-nas)
@@ -115,7 +116,7 @@ How it works:
 
 1. Search Discogs by artist, title, catalog number or barcode, or paste a Discogs release URL, and pick the release. If its label and catalog number are already in either library, the screen asks before adding another copy.
 2. The release becomes a **draft** with the next free record ID (`000001`, `000002`, …) and the Discogs tracklist, which you can edit.
-3. For each track, **Record** it from an audio input. A live waveform shows the input while recording. Then **Save snippet**: a found video is kept whole unless you drag a shorter part on the waveform; for a recording, select the part to keep.
+3. For each track, **Record** it from an audio input. A live waveform shows the input while recording. The whole video or recording is saved as the track's snippet and its waveform appears under the track, where you can play it. To keep only a part, click **Cut**, drag over the part on the waveform and click **Save snippet**; the rest is dropped.
 4. When every track has a snippet, **Finish** writes `[VINYL 000123-A1] Artist - Title.mp3` per track into the incoming folder and removes the draft. The title tag is `[VINYL 000123-A1] Title`, so the record ID shows on the CDJ. Genre and rating are left for you to set while sorting.
 
 Finished vinyls are just these MP3 files; there is no separate database. The **Vinyls** screen (`⌘5`) reads them from the library, groups them by record ID and shows where each track is sorted. **Delete record** moves all of a record's tracks to `_BACKUP_ORGANIZE/_TRASH`, like Delete in Sort. Trashed tracks no longer count as "already added", but their record ID is never handed out again, since it may already be on a sticker.
@@ -153,7 +154,7 @@ Printed record IDs are kept in `<library root>/_VINYL/printed.json`.
 
 ## Hotkeys
 
-- `Space`: play/pause selected track
+- `Space`: play/pause selected track, or the vinyl track or snippet you are playing
 - `←` / `→`: seek back/forward 10 seconds
 - `N` / `P`: next/previous track
 - `Enter`: move selected track into the first quick slot genre

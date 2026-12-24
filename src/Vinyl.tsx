@@ -1,10 +1,11 @@
 import { convertFileSrc, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { openUrl } from '@tauri-apps/plugin-opener'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import WaveSurfer from 'wavesurfer.js'
 import RegionsPlugin, { type Region } from 'wavesurfer.js/dist/plugins/regions.esm.js'
 import type { StickerRecord, StickerTrack } from './sticker'
+import { TrackRow, type SetStatus } from './TrackRow'
 import { drawLevels } from './waveform'
 
 type Video = { url: string; title: string; channel: string; duration_seconds?: number | null }
@@ -40,20 +41,60 @@ const clock = (seconds?: number | null) => {
 }
 const missingCount = (draft: Draft) => draft.tracks.filter((track) => !track.snippet).length
 
+/** Space plays/pauses while the calling component is mounted and `enabled`. */
+function useSpaceToggle(toggle: () => void, enabled = true) {
+  const toggleRef = useRef(toggle)
+  useEffect(() => {
+    toggleRef.current = toggle
+  })
+
+  useEffect(() => {
+    if (!enabled) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      const tag = (event.target as HTMLElement | null)?.tagName
+      if (event.key !== ' ' || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+      // Capture phase + stop: the app's own Space handler would pause it again on this screen.
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      if (!event.repeat) toggleRef.current()
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [enabled])
+}
+
+/** Table row under a track: starts playing at once, with the same waveform and controls as the Library rows. */
+function PlayerRow({ path, label, setStatus }: { path: string; label: string; setStatus: SetStatus }) {
+  const listRef = useRef<HTMLUListElement>(null)
+  useSpaceToggle(() => {
+    const audio = listRef.current?.querySelector('audio')
+    if (audio) void (audio.paused ? audio.play() : audio.pause())
+  })
+  return (
+    <tr>
+      <td colSpan={5}>
+        <ul ref={listRef} className="vinyl-player">
+          <TrackRow onDemand opened path={path} label={label} setStatus={setStatus} />
+        </ul>
+      </td>
+    </tr>
+  )
+}
+
 interface VinylRecord extends StickerRecord {
   catno: string
   year: string
   tracks: (StickerTrack & { location: string })[]
 }
 
-type CollectionProps = { root: string; setStatus: (message: string) => void; onAdd: () => void; onPrint: () => void; onChanged: () => void }
+type CollectionProps = { root: string; setStatus: SetStatus; onAdd: () => void; onPrint: () => void; onChanged: () => void }
 
 /** Finished vinyls: the [VINYL …] MP3s in the library, grouped by record ID. */
 export function VinylCollection({ root, setStatus, onAdd, onPrint, onChanged }: CollectionProps) {
   const [records, setRecords] = useState<VinylRecord[] | null>(null)
   const [filter, setFilter] = useState('')
   const [confirmId, setConfirmId] = useState<string | null>(null)
-  const audioRef = useRef<HTMLAudioElement | null>(null)
+  const [playing, setPlaying] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -65,17 +106,11 @@ export function VinylCollection({ root, setStatus, onAdd, onPrint, onChanged }: 
 
   useEffect(() => {
     if (root) void load()
-    return () => audioRef.current?.pause()
+    return () => setPlaying(null)
   }, [root, load])
 
-  const play = (path: string) => {
-    audioRef.current?.pause()
-    audioRef.current = new Audio(convertFileSrc(path))
-    void audioRef.current.play()
-  }
-
   const remove = async (record: VinylRecord) => {
-    audioRef.current?.pause()
+    setPlaying(null)
     try {
       const moved = await invoke<number>('vinyl_delete_record', { root, id: record.id })
       setStatus(`${record.id} deleted: ${moved} track${moved === 1 ? '' : 's'} moved to _BACKUP_ORGANIZE/_TRASH.`)
@@ -118,7 +153,7 @@ export function VinylCollection({ root, setStatus, onAdd, onPrint, onChanged }: 
           </button>
         </div>
       </div>
-      <input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Filter by ID, release, label, catalog number, artist or title" aria-label="Filter vinyls" />
+      <input value={filter} onChange={(event) => (setFilter(event.target.value), setPlaying(null))} placeholder="Filter by ID, release, label, catalog number, artist or title" aria-label="Filter vinyls" />
       {records && shown.length === 0 && <p className="vinyl-empty">{records.length ? 'No record matches the filter.' : 'No vinyls yet. Add one with Add vinyl.'}</p>}
       {shown.map((record) => (
         <article key={record.id} className="vinyl-draft">
@@ -151,19 +186,22 @@ export function VinylCollection({ root, setStatus, onAdd, onPrint, onChanged }: 
           <table className="vinyl-tracks">
             <tbody>
               {record.tracks.map((track) => (
-                <tr key={track.path}>
-                  <td>{track.position}</td>
-                  <td>
-                    {track.artist} - {track.title}
-                  </td>
-                  <td className="vinyl-location">{track.location}</td>
-                  <td aria-label={`${track.stars} stars`}>{'★'.repeat(track.stars)}</td>
-                  <td>
-                    <button type="button" className="ghost" onClick={() => play(track.path)}>
-                      ▶ Play
-                    </button>
-                  </td>
-                </tr>
+                <Fragment key={track.path}>
+                  <tr>
+                    <td>{track.position}</td>
+                    <td>
+                      {track.artist} - {track.title}
+                    </td>
+                    <td className="vinyl-location">{track.location}</td>
+                    <td aria-label={`${track.stars} stars`}>{'★'.repeat(track.stars)}</td>
+                    <td>
+                      <button type="button" className="ghost" onClick={() => setPlaying(playing === track.path ? null : track.path)}>
+                        {playing === track.path ? 'Close' : '▶ Play'}
+                      </button>
+                    </td>
+                  </tr>
+                  {playing === track.path && <PlayerRow path={track.path} label={`${track.artist} - ${track.title}`} setStatus={setStatus} />}
+                </Fragment>
               ))}
             </tbody>
           </table>
@@ -173,10 +211,10 @@ export function VinylCollection({ root, setStatus, onAdd, onPrint, onChanged }: 
   )
 }
 
-type Props = { libraryId: string; otherRootKey: string; root: string; setStatus: (message: string) => void; onFinished: () => void; onFinishFailed: (message: string) => void }
+type Props = { libraryId: string; otherRootKey: string; root: string; setStatus: SetStatus; onDraftCount: (count: number) => void; onFinished: () => void; onFinishFailed: (message: string) => void }
 
 // oxlint-disable-next-line max-lines-per-function -- to be split up; do not add to it
-export function VinylPage({ libraryId, otherRootKey, root, setStatus, onFinished, onFinishFailed }: Props) {
+export function VinylPage({ libraryId, otherRootKey, root, setStatus, onDraftCount, onFinished, onFinishFailed }: Props) {
   const [tools, setTools] = useState<Tools | null>(null)
   const [hasToken, setHasToken] = useState<boolean | null>(null)
   const [tokenInput, setTokenInput] = useState('')
@@ -196,11 +234,13 @@ export function VinylPage({ libraryId, otherRootKey, root, setStatus, onFinished
 
   const loadDrafts = useCallback(async () => {
     try {
-      setDrafts(await invoke<Draft[]>('vinyl_list_drafts', { root }))
+      const found = await invoke<Draft[]>('vinyl_list_drafts', { root })
+      setDrafts(found)
+      onDraftCount(found.length)
     } catch (error) {
       fail(error)
     }
-  }, [root, fail])
+  }, [root, fail, onDraftCount])
 
   useEffect(() => {
     void invoke<Tools>('vinyl_tools').then(setTools)
@@ -413,26 +453,74 @@ type EditorProps = {
   root: string
   initial: Draft
   tools: Tools | null
-  setStatus: (message: string) => void
+  setStatus: SetStatus
   fail: (error: unknown) => void
   onChanged: (draft: Draft) => void
   onFinishFailed: (message: string) => void
   onClosed: (finished: boolean) => void | Promise<void>
 }
 
-type Panel = { track: number; mode: 'find' | 'record' | 'cut'; source?: string; whole?: boolean }
+type Panel = { track: number; mode: 'find' | 'record' | 'cut'; source?: string }
+
+function SnippetCell({ hasSnippet, saving, canCut, onCut }: { hasSnippet: boolean; saving: boolean; canCut: boolean; onCut: () => void }) {
+  if (saving) return <span className="vinyl-times">Saving…</span>
+  if (!hasSnippet) return <span className="vinyl-missing">missing</span>
+  return (
+    <button type="button" className="ghost" title="Keep only a part of this audio" disabled={!canCut} onClick={onCut}>
+      Cut
+    </button>
+  )
+}
+
+type FooterProps = { draft: Draft; busy: string; saving: boolean; onDelete: () => void; onFinish: () => void }
+
+function DraftFooter({ draft, busy, saving, onDelete, onFinish }: FooterProps) {
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const missing = missingCount(draft)
+  return (
+    <footer className="vinyl-draft-actions">
+      {confirmDelete ? (
+        <>
+          <span>Delete draft {draft.id} and its snippets?</span>
+          <button type="button" onClick={() => onDelete()}>
+            Delete
+          </button>
+          <button type="button" className="ghost" onClick={() => setConfirmDelete(false)}>
+            Keep
+          </button>
+        </>
+      ) : (
+        <button type="button" className="ghost" onClick={() => setConfirmDelete(true)}>
+          Delete draft
+        </button>
+      )}
+      <span className="vinyl-spacer" />
+      {missing > 0 && <span className="vinyl-missing">{missing} track{missing === 1 ? '' : 's'} still need a snippet</span>}
+      <button type="button" className="primary" disabled={missing > 0 || draft.tracks.length === 0 || !!busy || saving} onClick={() => onFinish()}>
+        {busy === 'Writing MP3s…' ? busy : 'Finish'}
+      </button>
+    </footer>
+  )
+}
 
 // oxlint-disable-next-line max-lines-per-function -- to be split up; do not add to it
 function DraftEditor({ root, initial, tools, setStatus, fail, onChanged, onFinishFailed, onClosed }: EditorProps) {
   const [draft, setDraft] = useState(initial)
   const [panel, setPanel] = useState<Panel | null>(null)
   const [busy, setBusy] = useState('')
-  const [confirmDelete, setConfirmDelete] = useState(false)
-  const previewRef = useRef<HTMLAudioElement | null>(null)
+  const [saving, setSaving] = useState<number | null>(null)
+  const tableRef = useRef<HTMLTableElement>(null)
+  const lastPlayedRef = useRef<HTMLAudioElement | null>(null)
   const dir = `${root}/_VINYL/drafts/${draft.id}`
   const canSnippet = !!tools?.ffmpeg
+  const panelHasAudio = panel?.mode === 'record' || panel?.mode === 'cut'
 
-  useEffect(() => () => previewRef.current?.pause(), [])
+  // Space continues the snippet played last, or starts the first one.
+  useSpaceToggle(() => {
+    const last = lastPlayedRef.current
+    const audio = last?.isConnected ? last : tableRef.current?.querySelector('audio')
+    if (audio) void (audio.paused ? audio.play() : audio.pause())
+  }, !panelHasAudio)
 
   const persist = async (next: Draft) => {
     setDraft(next)
@@ -447,27 +535,31 @@ function DraftEditor({ root, initial, tools, setStatus, fail, onChanged, onFinis
   const editTrack = (index: number, field: 'position' | 'artist' | 'title', value: string) =>
     setDraft((d) => ({ ...d, tracks: d.tracks.map((t, i) => (i === index ? { ...t, [field]: value } : t)) }))
 
-  const preview = (snippet: string) => {
-    previewRef.current?.pause()
-    const audio = new Audio(convertFileSrc(`${dir}/${snippet}`))
-    previewRef.current = audio
-    void audio.play()
+  const openPanel = (next: Panel) => {
+    lastPlayedRef.current?.pause()
+    setPanel(next)
   }
 
-  const cut = async (start: number, end: number) => {
-    if (!panel?.source) return
-    setBusy('Cutting…')
+  // Without an end the whole audio is kept.
+  const save = async (track: number, source: string, start = 0, end: number | null = null) => {
+    setSaving(track)
     try {
-      const saved = await invoke<Draft>('vinyl_cut', { root, id: draft.id, track: panel.track, source: panel.source, start, end })
-      setDraft(saved)
+      const saved = await invoke<Draft>('vinyl_cut', { root, id: draft.id, track, source, start, end })
+      // Only the snippet: the user may be typing in another field while a long track is saved.
+      setDraft((d) => ({ ...d, tracks: d.tracks.map((t, i) => (i === track ? { ...t, snippet: saved.tracks[track]?.snippet } : t)) }))
       onChanged(saved)
-      setStatus(`Snippet saved for ${saved.tracks[panel.track]?.position}: ${clock(end - start)} long.`)
+      setStatus(`Snippet saved for ${saved.tracks[track]?.position}${end === null ? '' : `: ${clock(end - start)} long`}.`)
       setPanel(null)
     } catch (error) {
-      fail(error)
+      fail(end === null ? `${String(error)} The audio is still in ${source}` : error)
     } finally {
-      setBusy('')
+      setSaving(null)
     }
+  }
+
+  const saveWhole = (track: number, source: string) => {
+    setPanel(null)
+    void save(track, source)
   }
 
   const finish = async () => {
@@ -494,8 +586,6 @@ function DraftEditor({ root, initial, tools, setStatus, fail, onChanged, onFinis
     }
   }
 
-  const missing = missingCount(draft)
-
   return (
     <article className="vinyl-draft">
       <header>
@@ -508,7 +598,7 @@ function DraftEditor({ root, initial, tools, setStatus, fail, onChanged, onFinis
         </div>
       </header>
 
-      <table className="vinyl-tracks">
+      <table ref={tableRef} className="vinyl-tracks" onPlayCapture={(event) => (lastPlayedRef.current = event.target as HTMLAudioElement)}>
         <thead>
           <tr>
             <th>Pos.</th>
@@ -520,42 +610,55 @@ function DraftEditor({ root, initial, tools, setStatus, fail, onChanged, onFinis
         </thead>
         <tbody>
           {draft.tracks.map((track, index) => (
-            <tr key={index} className={!track.snippet ? 'missing' : undefined}>
-              {(['position', 'artist', 'title'] as const).map((field) => (
-                <td key={field}>
-                  <input
-                    value={track[field]}
-                    aria-label={`${field} of track ${index + 1}`}
-                    onChange={(event) => editTrack(index, field, event.target.value)}
-                    onBlur={() => void persist(draft)}
+            <Fragment key={index}>
+              <tr className={!track.snippet ? 'missing' : undefined}>
+                {(['position', 'artist', 'title'] as const).map((field) => (
+                  <td key={field}>
+                    <input
+                      value={track[field]}
+                      aria-label={`${field} of track ${index + 1}`}
+                      onChange={(event) => editTrack(index, field, event.target.value)}
+                      onBlur={() => void persist(draft)}
+                    />
+                  </td>
+                ))}
+                <td>
+                  <SnippetCell
+                    hasSnippet={!!track.snippet}
+                    saving={saving === index}
+                    canCut={canSnippet && saving === null}
+                    onCut={() => openPanel({ track: index, mode: 'cut', source: `${dir}/${track.snippet}` })}
                   />
                 </td>
-              ))}
-              <td>
-                {track.snippet ? (
-                  <button type="button" className="ghost" onClick={() => preview(track.snippet!)}>
-                    ▶ Play
+                <td className="vinyl-actions">
+                    Find
                   </button>
-                ) : (
-                  <span className="vinyl-missing">missing</span>
-                )}
-              </td>
-              <td className="vinyl-actions">
-                  Find
-                </button>
-                <button type="button" disabled={!canSnippet} onClick={() => setPanel({ track: index, mode: 'record' })}>
-                  Record
-                </button>
-                <button
-                  type="button"
-                  className="ghost"
-                  aria-label={`Remove track ${track.position}`}
-                  onClick={() => void persist({ ...draft, tracks: draft.tracks.filter((_, i) => i !== index) })}
-                >
-                  ✕
-                </button>
-              </td>
-            </tr>
+                  <button type="button" disabled={!canSnippet || saving !== null} onClick={() => openPanel({ track: index, mode: 'record' })}>
+                    Record
+                  </button>
+                  <button
+                    type="button"
+                    className="ghost"
+                    aria-label={`Remove track ${track.position}`}
+                    // Panels and saves refer to tracks by index.
+                    disabled={!!panel || saving !== null}
+                    onClick={() => void persist({ ...draft, tracks: draft.tracks.filter((_, i) => i !== index) })}
+                  >
+                    ✕
+                  </button>
+                </td>
+              </tr>
+              {track.snippet && (
+                <tr key={track.snippet}>
+                  <td colSpan={5}>
+                    {/* Recording and cutting have their own audio; nothing else may play over it. */}
+                    <ul className="vinyl-player" inert={panelHasAudio}>
+                      <TrackRow path={`${dir}/${track.snippet}`} label={`${track.artist} - ${track.title}`} setStatus={setStatus} />
+                    </ul>
+                  </td>
+                </tr>
+              )}
+            </Fragment>
           ))}
         </tbody>
       </table>
@@ -568,13 +671,13 @@ function DraftEditor({ root, initial, tools, setStatus, fail, onChanged, onFinis
       </button>
 
       {panel?.mode === 'find' && (
+          key={panel.track}
           root={root}
           draft={draft}
           track={panel.track}
           fail={fail}
-          setStatus={setStatus}
-          onLoaded={(source) => setPanel({ ...panel, mode: 'cut', source, whole: true })}
-          onRecord={() => setPanel({ ...panel, mode: 'record' })}
+          onLoaded={(source) => saveWhole(panel.track, source)}
+          onRecord={() => openPanel({ ...panel, mode: 'record' })}
           onClose={() => setPanel(null)}
         />
       )}
@@ -584,43 +687,21 @@ function DraftEditor({ root, initial, tools, setStatus, fail, onChanged, onFinis
           draft={draft}
           track={panel.track}
           fail={fail}
-          onRecorded={(source) => setPanel({ ...panel, mode: 'cut', source })}
+          onRecorded={(source) => saveWhole(panel.track, source)}
           onClose={() => setPanel(null)}
         />
       )}
       {panel?.mode === 'cut' && panel.source && (
         <CutPanel
           source={panel.source}
-          whole={!!panel.whole}
           label={`${draft.tracks[panel.track]?.position} ${draft.tracks[panel.track]?.title}`}
-          busy={busy}
-          onSave={(start, end) => void cut(start, end)}
+          busy={saving === null ? '' : 'Cutting…'}
+          onSave={(start, end) => void save(panel.track, panel.source!, start, end)}
           onClose={() => setPanel(null)}
         />
       )}
 
-      <footer className="vinyl-draft-actions">
-        {confirmDelete ? (
-          <>
-            <span>Delete draft {draft.id} and its snippets?</span>
-            <button type="button" onClick={() => void remove()}>
-              Delete
-            </button>
-            <button type="button" className="ghost" onClick={() => setConfirmDelete(false)}>
-              Keep
-            </button>
-          </>
-        ) : (
-          <button type="button" className="ghost" onClick={() => setConfirmDelete(true)}>
-            Delete draft
-          </button>
-        )}
-        <span className="vinyl-spacer" />
-        {missing > 0 && <span className="vinyl-missing">{missing} track{missing === 1 ? '' : 's'} still need a snippet</span>}
-        <button type="button" className="primary" disabled={missing > 0 || draft.tracks.length === 0 || !!busy} onClick={() => void finish()}>
-          {busy === 'Writing MP3s…' ? busy : 'Finish'}
-        </button>
-      </footer>
+      <DraftFooter draft={draft} busy={busy} saving={saving !== null} onDelete={() => void remove()} onFinish={() => void finish()} />
     </article>
   )
 }
@@ -630,7 +711,6 @@ type FindProps = {
   draft: Draft
   track: number
   fail: (error: unknown) => void
-  setStatus: (message: string) => void
   onLoaded: (source: string) => void
   onRecord: () => void
   onClose: () => void
@@ -732,14 +812,14 @@ function RecordPanel({ root, draft, track, fail, onRecorded, onClose }: RecordPr
         )}
       </div>
       {recording && <canvas ref={waveRef} className="vinyl-live" aria-hidden="true" />}
-      <p className="vinyl-empty">Play the record, stop when you have enough, then select the part to keep.</p>
+      <p className="vinyl-empty">Play the record, stop when you have enough, and the whole recording is saved. You can cut it afterwards.</p>
     </section>
   )
 }
 
-type CutProps = { source: string; whole: boolean; label: string; busy: string; onSave: (start: number, end: number) => void; onClose: () => void }
+type CutProps = { source: string; label: string; busy: string; onSave: (start: number, end: number) => void; onClose: () => void }
 
-function CutPanel({ source, whole, label, busy, onSave, onClose }: CutProps) {
+function CutPanel({ source, label, busy, onSave, onClose }: CutProps) {
   const waveRef = useRef<HTMLDivElement>(null)
   const wsRef = useRef<WaveSurfer | null>(null)
   const regionRef = useRef<Region | null>(null)
@@ -769,21 +849,13 @@ function CutPanel({ source, whole, label, busy, onSave, onClose }: CutProps) {
       track(region)
     })
     regions.on('region-updated', track)
-    // A starting selection to move and resize; nothing is cut until Save.
-    ws.on('ready', (duration) => {
-      const region = regions.addRegion({ start: 0, end: whole ? duration : Math.min(30, duration), color: REGION_COLOUR })
-      if (!whole || !region.element) return
-      // A region swallows drags inside it; let them through so a shorter part can be drawn, but keep the edge handles.
-      region.element.style.pointerEvents = 'none'
-      region.element.querySelectorAll<HTMLElement>('[part*="region-handle"]').forEach((handle) => (handle.style.pointerEvents = 'auto'))
-    })
     ws.on('play', () => setPlaying(true))
     ws.on('pause', () => setPlaying(false))
     wsRef.current = ws
     return () => ws.destroy()
-  }, [source, whole])
+  }, [source])
 
-  // Play always starts at the selection, wherever it was moved to, and stops at its end.
+  // With a selection, play always starts there, wherever it was moved to, and stops at its end.
   const toggle = () => {
     const ws = wsRef.current
     if (!ws) return
@@ -792,18 +864,7 @@ function CutPanel({ source, whole, label, busy, onSave, onClose }: CutProps) {
     else void ws.play()
   }
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      const tag = (event.target as HTMLElement | null)?.tagName
-      if (event.key !== ' ' || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
-      // Capture phase + stop: the app's own Space handler would pause it again on this screen.
-      event.preventDefault()
-      event.stopImmediatePropagation()
-      toggle()
-    }
-    window.addEventListener('keydown', onKeyDown, true)
-    return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [])
+  useSpaceToggle(toggle)
 
   return (
     <section className="vinyl-panel" aria-label={`Cut ${label}`}>
@@ -815,7 +876,7 @@ function CutPanel({ source, whole, label, busy, onSave, onClose }: CutProps) {
       </header>
       <div ref={waveRef} className="vinyl-wave" />
       <div className="vinyl-record">
-        <button type="button" title="Plays the selection (Space)" onClick={toggle}>
+        <button type="button" title="Plays the selection, or everything without one (Space)" onClick={toggle}>
           {playing ? 'Pause' : 'Play'}
         </button>
         <span className="vinyl-times">

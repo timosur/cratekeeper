@@ -23,11 +23,12 @@ export type SetStatus = (message: string | ((current: string) => string)) => voi
 
 // One library track (Library, Duplicates, Unrated): play/pause, its details, and a 3-band overview to click-seek.
 // With `onDemand` the player and waveform only exist once the user asks for a preview, for lists with many rows.
-type Props = { path: string; label: string; info: ReactNode; action: ReactNode; setStatus: SetStatus; onDemand?: boolean }
+// `opened` starts that preview right away.
+type Props = { path: string; label: string; info?: ReactNode; action?: ReactNode; setStatus: SetStatus; onDemand?: boolean; opened?: boolean }
 
-export function TrackRow({ path, label, info, action, setStatus, onDemand = false }: Props) {
+export function TrackRow({ path, label, info, action, setStatus, onDemand = false, opened = false }: Props) {
   const rowRef = useRef<HTMLLIElement | null>(null)
-  const [seen, setSeen] = useState(false)
+  const [seen, setSeen] = useState(opened)
   const active = seen || !onDemand
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)

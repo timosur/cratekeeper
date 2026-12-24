@@ -204,6 +204,7 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
   const [theme, setTheme] = useState(storedTheme)
   const [incomingName, setIncomingName] = useState('00 New')
   const [tracks, setTracks] = useState<TrackInfo[]>([])
+  const [draftCount, setDraftCount] = useState(0)
   const [genres, setGenres] = useState<string[]>([])
   const [selectedIndex, setSelectedIndex] = useState(0)
   const [search, setSearch] = useState('')
@@ -223,9 +224,9 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
   const setStatus = useCallback<SetStatus>((message, on = pageRef.current) => {
     setStatuses((all) => ({ ...all, [on]: typeof message === 'string' ? message : message(all[on] ?? '') }))
   }, [])
-  const setVinylsStatus = useCallback((message: string) => setStatus(message, 'vinyls'), [setStatus])
+  const setVinylsStatus = useCallback<RowSetStatus>((message) => setStatus(message, 'vinyls'), [setStatus])
   const setStickersStatus = useCallback((message: string) => setStatus(message, 'stickers'), [setStatus])
-  const setVinylStatus = useCallback((message: string) => setStatus(message, 'vinyl'), [setStatus])
+  const setVinylStatus = useCallback<RowSetStatus>((message) => setStatus(message, 'vinyl'), [setStatus])
   const [library, setLibrary] = useState<LibraryTrack[] | null>(null)
   const libraryLoadRef = useRef(0)
   const [duplicates, setDuplicates] = useState<DuplicateCopy[][]>([])
@@ -575,6 +576,7 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
     setSelectedIndex(0)
     void loadLibrary(rootPath)
     void loadUnrated(rootPath)
+    void loadDraftCount(rootPath)
     await loadDuplicates(rootPath)
   }
 
@@ -586,6 +588,14 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
       setStatus('')
     } catch (error) {
       setStatus(String(error))
+    }
+  }
+
+  const loadDraftCount = async (rootPath: string) => {
+    try {
+      setDraftCount((await invoke<unknown[]>('vinyl_list_drafts', { root: rootPath })).length)
+    } catch (error) {
+      setStatus(String(error), 'vinyl')
     }
   }
 
@@ -1187,6 +1197,7 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
           </svg>
           <span>Sort</span>
           <kbd>⌘2</kbd>
+          {tracks.length > 0 && <span className="nav-badge" aria-label={`${tracks.length} to sort`}>{tracks.length}</span>}
         </button>
         <button
           type="button"
@@ -1243,6 +1254,7 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
           </svg>
           <span>Add vinyl</span>
           <kbd>⌘6</kbd>
+          {draftCount > 0 && <span className="nav-badge" aria-label={`${draftCount} in draft`}>{draftCount}</span>}
         </button>
         <button
           type="button"
@@ -1275,7 +1287,7 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
         <VinylCollection root={root} setStatus={setVinylsStatus} onAdd={() => goTo('vinyl')} onPrint={() => goTo('stickers')} onChanged={onVinylChanged} />
       )}
       {shownPage === 'stickers' && <PrintStickers root={root} setStatus={setStickersStatus} askPrinted={askPrinted} setAskPrinted={setAskPrinted} />}
-      {shownPage === 'vinyl' && <VinylPage libraryId={libraryId} otherRootKey={LIBRARIES[other].rootKey} root={root} setStatus={setVinylStatus} onFinished={onVinylChanged} onFinishFailed={(message) => !mountedRef.current && onToast(`Finishing the vinyl in ${label} failed: ${message}`)} />}
+      {shownPage === 'vinyl' && <VinylPage libraryId={libraryId} otherRootKey={LIBRARIES[other].rootKey} root={root} setStatus={setVinylStatus} onDraftCount={setDraftCount} onFinished={onVinylChanged} onFinishFailed={(message) => !mountedRef.current && onToast(`Finishing the vinyl in ${label} failed: ${message}`)} />}
       {page === 'settings' && (
         <section className="dupes-page">
           <div className="dupes-head">

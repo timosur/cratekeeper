@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Gets the audio for each track of a vinyl draft, from a recording, and lets the user keep all of it or cut the part that becomes the track's MP3.
+Gets the audio for each track of a vinyl draft, from a recording, and keeps all of it as the track's MP3 unless the user cuts a part.
 
 ## Requirements
 
@@ -21,15 +21,24 @@ The user SHALL be able to record a track's audio from a chosen audio input, with
 - **WHEN** macOS denies the app access to audio input
 - **THEN** the screen says so and how to allow it in System Settings
 
+### Requirement: Save the whole audio
+
+### Requirement: Play snippets in the draft
+Every draft track with a snippet SHALL show the snippet's waveform and a play/pause button under the track. Space SHALL play and pause the snippet played last.
+
+#### Scenario: Snippet saved
+- **WHEN** a track gets a snippet
+- **THEN** its waveform appears under the track without starting playback
+
 ### Requirement: Cut the snippet by hand
-Loaded audio SHALL be shown as a waveform the user can play, select a start and end on, and listen to before saving. The saved selection becomes the track's snippet. Nothing is saved until the user saves.
+The user SHALL be able to cut an existing snippet later: its waveform is shown with nothing selected, and the user can select a start and end and listen to the selection before saving. The saved selection replaces the track's snippet. Nothing changes until the user saves.
 
 #### Scenario: Cut and save
-- **WHEN** the user selects 0:45–1:15 on the waveform and saves
-- **THEN** the track's snippet is exactly that 30-second part and the track no longer counts as missing a snippet
+- **WHEN** the user opens Cut on a track's snippet, selects 0:45–1:15 and saves
+- **THEN** the track's snippet is exactly that 30-second part
 
 #### Scenario: Replace a snippet
-- **WHEN** the user loads other audio for a track that already has a snippet and saves a new cut
+- **WHEN** the user loads other audio for a track that already has a snippet
 - **THEN** the new snippet replaces the old one
 
 ### Requirement: Required tools
