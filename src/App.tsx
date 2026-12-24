@@ -5,10 +5,10 @@ import { openUrl } from '@tauri-apps/plugin-opener'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import WaveSurfer from 'wavesurfer.js'
 import { drawBands } from './waveform'
-import { VinylPage } from './Vinyl'
+import { VinylCollection, VinylPage } from './Vinyl'
 import './App.css'
 
-type Page = 'sort' | 'duplicates' | 'vinyl'
+type Page = 'sort' | 'duplicates' | 'vinyls' | 'vinyl' | 'unrated'
 
 type TagField = { key: string; value: string }
 
@@ -59,6 +59,8 @@ type MoveAction = {
 
 type DuplicateCopy = { genre: string; year: string; track: TrackInfo }
 
+type RatingAction = { rated: DuplicateCopy; index: number }
+
 type ActionEntry = {
   id: number
   label: string
@@ -96,7 +98,37 @@ function Logo({ live }: { live: boolean }) {
     </svg>
   )
 }
-// One duplicate copy: play/pause, its details, and a 3-band overview to click-seek.
+// Clicking the current star count clears the rating.
+function RatingStars({ rating, disabled, onRate }: { rating: number; disabled?: boolean; onRate: (stars: number) => void }) {
+  const [hover, setHover] = useState(0)
+  return (
+    <div className="stars" role="group" aria-label="Rating" onMouseLeave={() => setHover(0)}>
+      {[1, 2, 3, 4, 5].map((stars) => (
+        <button
+          key={stars}
+          type="button"
+          className={(hover || rating) >= stars ? 'star lit' : 'star'}
+          aria-label={`${stars} star${stars > 1 ? 's' : ''}`}
+          aria-pressed={rating >= stars}
+          disabled={disabled}
+          title={
+            disabled
+              ? 'Ratings can only be saved to MP3 files'
+              : stars === 5
+                ? '5 stars: goes into Alltime Favs on rekordbox export'
+                : undefined
+          }
+          onMouseEnter={() => setHover(stars)}
+          onClick={() => onRate(rating === stars ? 0 : stars)}
+        >
+          {(hover || rating) >= stars ? '★' : '☆'}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+// One library track (duplicate copy or unrated track): play/pause, its details, and a 3-band overview to click-seek.
 function DupeCopyRow({ path, label, info, action }: { path: string; label: string; info: ReactNode; action: ReactNode }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
@@ -188,7 +220,6 @@ function App() {
   const [bands, setBands] = useState<Uint8Array | null>(null)
   const [root, setRoot] = useState('')
   const [theme, setTheme] = useState<Theme>(storedTheme)
-  const [hoverRating, setHoverRating] = useState(0)
   const [incomingName, setIncomingName] = useState('00 New')
   const [tracks, setTracks] = useState<TrackInfo[]>([])
   const [genres, setGenres] = useState<string[]>([])
@@ -200,7 +231,7 @@ function App() {
   const [isLoading, setIsLoading] = useState(true)
   const [isPlaying, setIsPlaying] = useState(false)
   const [audioReady, setAudioReady] = useState(false)
-  const [undoStack, setUndoStack] = useState<MoveAction[]>([])
+  const [undoStack, setUndoStack] = useState<(MoveAction | RatingAction)[]>([])
   const [actionLog, setActionLog] = useState<ActionEntry[]>([])
   const [toast, setToast] = useState<{ id: number; message: string } | null>(null)
   const [releaseMatches, setReleaseMatches] = useState<ReleaseMatch[]>([])
@@ -210,6 +241,11 @@ function App() {
   const [duplicates, setDuplicates] = useState<DuplicateCopy[][]>([])
   const [dupeIndex, setDupeIndex] = useState(0)
   const dupeGroup = duplicates[Math.min(dupeIndex, duplicates.length - 1)]
+  const [unrated, setUnrated] = useState<DuplicateCopy[]>([])
+  const [unratedIndex, setUnratedIndex] = useState(0)
+  const unratedPos = Math.min(unratedIndex, unrated.length - 1)
+  const unratedCopy = unrated[unratedPos]
+  const ratingBusyRef = useRef(false)
 
   const filteredTracks = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -465,20 +501,26 @@ function App() {
         document.querySelectorAll('audio').forEach((audio) => audio.pause())
         return
       }
-      if (!(event.metaKey || event.ctrlKey)) return
+      if (!(event.metaKey || event.ctrlKey)) {
+        // Ignore key repeat: a held key would rate one track after the other.
+        if (page === 'unrated' && !event.repeat && /^[1-5]$/.test(event.key)) void rateUnrated(Number(event.key))
+        return
+      }
       if (event.key.toLowerCase() === 'z' && tag !== 'INPUT' && tag !== 'TEXTAREA') {
         event.preventDefault()
         void undoLastMove()
         return
       }
-      const target = ({ '1': 'sort', '2': 'duplicates', '3': 'vinyl' } as const)[event.key as '1' | '2' | '3']
+      const target = ({ '1': 'sort', '2': 'duplicates', '3': 'vinyls', '4': 'vinyl', '5': 'unrated' } as const)[
+        event.key as '1' | '2' | '3' | '4' | '5'
+      ]
       if (!target) return
       event.preventDefault()
       goTo(target)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [page, undoStack])
+  }, [page, undoStack, unratedCopy, unratedPos])
 
   const refresh = async (rootPath = root) => {
     const result = await invoke<ScanResult>('scan_library', { request: { root: rootPath } })
@@ -486,7 +528,35 @@ function App() {
     setGenres(result.genres)
     setSelectedIndex(0)
     setStatus(`Loaded ${result.tracks.length} tracks from ${result.incoming_path}`)
+    void loadUnrated(rootPath)
     await loadDuplicates(rootPath)
+  }
+
+  const loadUnrated = async (rootPath = root) => {
+    try {
+      setUnrated(await invoke<DuplicateCopy[]>('find_unrated', { request: { root: rootPath } }))
+    } catch (error) {
+      setStatus(`Missing rating check failed: ${String(error)}`)
+    }
+  }
+
+  // The rated track leaves the list, so the next one moves into its place.
+  const rateUnrated = async (stars: number) => {
+    if (!unratedCopy || ratingBusyRef.current) return
+    const { path, file_name, title } = unratedCopy.track
+    ratingBusyRef.current = true
+    try {
+      await invoke('set_track_rating', { request: { path, stars } })
+      setUnrated((current) => current.filter((copy) => copy.track.path !== path))
+      setUnratedIndex(unratedPos)
+      setUndoStack((stack) => [{ rated: unratedCopy, index: unratedPos }, ...stack].slice(0, 100))
+      setStatus(`Rated ${title || file_name}: ${stars} star${stars > 1 ? 's' : ''}`)
+    } catch (error) {
+      showToast(String(error))
+      setStatus(String(error))
+    } finally {
+      ratingBusyRef.current = false
+    }
   }
 
   const loadDuplicates = async (rootPath = root) => {
@@ -561,6 +631,9 @@ function App() {
       showToast(message)
       setStatus(message)
       await loadDuplicates()
+    } finally {
+      // The trashed or moved copies may have been listed as unrated.
+      void loadUnrated()
     }
   }
 
@@ -686,6 +759,18 @@ function App() {
       return
     }
     try {
+      if ('rated' in last) {
+        const { rated, index } = last
+        await invoke('set_track_rating', { request: { path: rated.track.path, stars: 0 } })
+        setUndoStack(rest)
+        setUnrated((current) => {
+          const others = current.filter((copy) => copy.track.path !== rated.track.path)
+          return [...others.slice(0, index), rated, ...others.slice(index)]
+        })
+        setUnratedIndex(index)
+        showToast(`Undo: rating of ${rated.track.title || rated.track.file_name} removed`)
+        return
+      }
       const restoredName = fileNameFromPath(last.to_path)
       await invoke('undo_move', { request: last })
       setUndoStack(rest)
@@ -791,7 +876,6 @@ function App() {
     }
   }
 
-  // Clicking the current star count clears the rating.
   const rateSelected = async (stars: number) => {
     if (!selectedTrack) return
     const path = selectedTrack.path
@@ -906,19 +990,50 @@ function App() {
         </button>
         <button
           type="button"
-          className={page === 'vinyl' ? 'active' : ''}
-          aria-current={page === 'vinyl' ? 'page' : undefined}
-          title="Add vinyl (⌘3)"
-          onClick={() => goTo('vinyl')}
+          className={page === 'vinyls' ? 'active' : ''}
+          aria-current={page === 'vinyls' ? 'page' : undefined}
+          title="Vinyls (⌘3)"
+          onClick={() => goTo('vinyls')}
         >
           <svg viewBox="0 0 16 16" aria-hidden="true">
             <circle cx="8" cy="8" r="5.5" />
             <circle cx="8" cy="8" r="1.5" />
           </svg>
-          <span>Add vinyl</span>
+          <span>Vinyls</span>
           <kbd>⌘3</kbd>
         </button>
+        <button
+          type="button"
+          className={page === 'vinyl' ? 'active' : ''}
+          aria-current={page === 'vinyl' ? 'page' : undefined}
+          title="Add vinyl (⌘4)"
+          onClick={() => goTo('vinyl')}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <circle cx="8" cy="8" r="5.5" />
+            <path d="M8 5.5v5M5.5 8h5" />
+          </svg>
+          <span>Add vinyl</span>
+          <kbd>⌘4</kbd>
+        </button>
+        <button
+          type="button"
+          className={page === 'unrated' ? 'active' : ''}
+          aria-current={page === 'unrated' ? 'page' : undefined}
+          title="Missing ratings (⌘5)"
+          onClick={() => goTo('unrated')}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M8 2.2l1.8 3.7 4 .6-2.9 2.8.7 4L8 11.4l-3.6 1.9.7-4L2.2 6.5l4-.6z" />
+          </svg>
+          <span>Unrated</span>
+          <kbd>⌘5</kbd>
+          {unrated.length > 0 && <span className="nav-badge" aria-label={`${unrated.length} to rate`}>{unrated.length}</span>}
+        </button>
       </nav>
+      {page === 'vinyls' && (
+        <VinylCollection root={root} setStatus={setStatus} onAdd={() => goTo('vinyl')} onChanged={() => void refresh()} />
+      )}
       {page === 'vinyl' && <VinylPage root={root} setStatus={setStatus} onFinished={() => void refresh()} />}
       {page === 'duplicates' && (
         <section className="dupes-page">
@@ -1007,6 +1122,65 @@ function App() {
                     ))}
                 </select>
               </footer>
+            </article>
+          )}
+        </section>
+      )}
+      {page === 'unrated' && (
+        <section className="dupes-page">
+          <div className="dupes-head">
+            <h2>Missing ratings</h2>
+            <p>
+              {unrated.length
+                ? `${unrated.length} sorted MP3${unrated.length > 1 ? 's have' : ' has'} no star rating. Listen and click the stars or press 1–5; the next track follows (⌘Z takes a rating back).`
+                : 'No missing ratings. Every sorted MP3 has stars.'}
+            </p>
+          </div>
+          {unratedCopy && (
+            <article className="dupe-card">
+              <header>
+                <div>
+                  <h3>{unratedCopy.track.title || unratedCopy.track.file_name}</h3>
+                  <p>{unratedCopy.track.artist || 'Unknown artist'}</p>
+                </div>
+                <nav className="dupe-pager" aria-label="Unrated tracks">
+                  <button type="button" aria-label="Previous unrated track" disabled={unratedPos <= 0} onClick={() => setUnratedIndex(unratedPos - 1)}>
+                    ◀
+                  </button>
+                  <span>
+                    {unratedPos + 1} / {unrated.length}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Next unrated track"
+                    disabled={unratedPos >= unrated.length - 1}
+                    onClick={() => setUnratedIndex(unratedPos + 1)}
+                  >
+                    ▶
+                  </button>
+                </nav>
+              </header>
+              <ul>
+                <DupeCopyRow
+                  key={unratedCopy.track.path}
+                  path={unratedCopy.track.path}
+                  label={unratedCopy.track.title || unratedCopy.track.file_name}
+                  info={
+                    <div className="dupe-info">
+                      <div className="dupe-where">
+                        <strong>{unratedCopy.genre}</strong>
+                        <span>{unratedCopy.year}</span>
+                      </div>
+                      <div className="dupe-facts">
+                        <span>{unratedCopy.track.bpm || '---'} BPM</span>
+                        <span>{unratedCopy.track.musical_key || '--'}</span>
+                        <span>{formatDuration(unratedCopy.track.duration_seconds)}</span>
+                      </div>
+                    </div>
+                  }
+                  action={<RatingStars rating={0} onRate={(stars) => void rateUnrated(stars)} />}
+                />
+              </ul>
             </article>
           )}
         </section>
@@ -1124,29 +1298,11 @@ function App() {
             <div className="tag-strip">
               <div className="tag-field">
                 <span className="section-label">Rating</span>
-                <div className="stars" role="group" aria-label="Rating" onMouseLeave={() => setHoverRating(0)}>
-                  {[1, 2, 3, 4, 5].map((stars) => (
-                    <button
-                      key={stars}
-                      type="button"
-                      className={(hoverRating || selectedTrack.rating) >= stars ? 'star lit' : 'star'}
-                      aria-label={`${stars} star${stars > 1 ? 's' : ''}`}
-                      aria-pressed={selectedTrack.rating >= stars}
-                      disabled={selectedTrack.extension !== 'mp3'}
-                      title={
-                        selectedTrack.extension !== 'mp3'
-                          ? 'Ratings can only be saved to MP3 files'
-                          : stars === 5
-                            ? '5 stars: goes into Alltime Favs on rekordbox export'
-                            : undefined
-                      }
-                      onMouseEnter={() => setHoverRating(stars)}
-                      onClick={() => void rateSelected(selectedTrack.rating === stars ? 0 : stars)}
-                    >
-                      {(hoverRating || selectedTrack.rating) >= stars ? '★' : '☆'}
-                    </button>
-                  ))}
-                </div>
+                <RatingStars
+                  rating={selectedTrack.rating}
+                  disabled={selectedTrack.extension !== 'mp3'}
+                  onRate={(stars) => void rateSelected(stars)}
+                />
               </div>
               <div className="tag-field">
                 <span className="section-label">Move year</span>

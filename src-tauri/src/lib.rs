@@ -666,6 +666,24 @@ fn find_duplicates(request: ScanRequest) -> Result<Vec<Vec<DuplicateCopy>>, Stri
         .collect())
 }
 
+/// MP3s under Genre/Year without a star rating; other formats can't store one.
+// async: reads the tags of every MP3 in the library, so it must not block the window.
+#[tauri::command(async)]
+fn find_unrated(request: ScanRequest) -> Result<Vec<DuplicateCopy>, String> {
+    let root = PathBuf::from(&request.root);
+    let mut genres = discover_genres(&root)?;
+    genres.sort();
+    let mut unrated = Vec::new();
+    for (genre, year, paths) in genre_year_tracks(&root, &genres)? {
+        for path in paths {
+            if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("mp3")) && file_stars(&path) == 0 {
+                unrated.push(DuplicateCopy { genre: genre.clone(), year: year.clone(), track: track_info_from_path(&path) });
+            }
+        }
+    }
+    Ok(unrated)
+}
+
 /// Playlist in each genre folder holding its 5-star tracks.
 const FAVS_PLAYLIST: &str = "★ Alltime Favs";
 
@@ -1366,6 +1384,7 @@ pub fn run() {
             export_rekordbox_xml,
             export_rekordbox_db,
             find_duplicates,
+            find_unrated,
             set_track_rating,
             track_waveform,
             vinyl::vinyl_tools,
@@ -1381,7 +1400,9 @@ pub fn run() {
             vinyl::vinyl_record_start,
             vinyl::vinyl_record_stop,
             vinyl::vinyl_cut,
-            vinyl::vinyl_finish
+            vinyl::vinyl_finish,
+            vinyl::vinyl_records,
+            vinyl::vinyl_delete_record
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -1643,6 +1664,24 @@ mod tests {
             .map(|g| g.iter().map(|c| (c.genre.clone(), c.year.clone())).collect())
             .collect();
         assert_eq!(found, [[("House".to_string(), "2024".to_string()), ("Techno".to_string(), "2023".to_string())]]);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn unrated_lists_only_sorted_mp3s_without_stars() {
+        let root = std::env::temp_dir().join(format!("cratekeeper-unrated-{}", std::process::id()));
+        let mut frame = vec![0xFF, 0xFB, 0x90, 0x64];
+        frame.resize(417, 0);
+        for file in ["House/2024/rated.mp3", "House/2024/unrated.MP3", "House/2024/other.wav", "00 New/new.mp3"] {
+            let path = root.join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, frame.repeat(20)).unwrap();
+        }
+        write_mp3_rating(&root.join("House/2024/rated.mp3"), 3).unwrap();
+
+        let found = find_unrated(ScanRequest { root: root.to_string_lossy().to_string() }).unwrap();
+        let names: Vec<_> = found.iter().map(|c| (c.genre.as_str(), c.year.as_str(), c.track.file_name.as_str())).collect();
+        assert_eq!(names, [("House", "2024", "unrated.MP3")]);
         fs::remove_dir_all(root).unwrap();
     }
 

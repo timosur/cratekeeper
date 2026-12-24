@@ -91,3 +91,21 @@ The year Find (MusicBrainz) SHALL search with the title stripped of a leading `[
 #### Scenario: Find for a vinyl track
 - **WHEN** the user clicks Find on `[VINYL 000123-A1] Raven`
 - **THEN** MusicBrainz is searched for the title "Raven"
+
+### Requirement: Vinyl collection view
+The Vinyls screen SHALL list every vinyl record in the library (genre folders and the incoming folder, not the trash), grouped by record ID, with release, label, catalog number, year and per track its position, artist, title, location and rating. It SHALL be filterable and let the user play a track.
+
+#### Scenario: Tracks in different places
+- **WHEN** record `000017` has A1 in `Deep House/2019` and B1 in `00 New`
+- **THEN** it is listed once with both tracks and their locations
+
+#### Scenario: Trashed tracks are not listed
+- **WHEN** a vinyl track was deleted in Sort and sits in `_BACKUP_ORGANIZE/_TRASH`
+- **THEN** it is not listed and does not count as "already in the library" when adding the release again
+
+### Requirement: Delete a vinyl record
+Delete record SHALL, after a confirmation, move all tracks of that record to `_BACKUP_ORGANIZE/_TRASH`. Its record ID SHALL NOT be given to a new release afterwards.
+
+#### Scenario: Delete
+- **WHEN** the user confirms Delete record on `000016`
+- **THEN** its tracks are in the trash folder, the record is gone from the list, and the next new release does not get `000016`

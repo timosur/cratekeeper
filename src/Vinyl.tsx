@@ -6,7 +6,8 @@ import WaveSurfer from 'wavesurfer.js'
 import RegionsPlugin, { type Region } from 'wavesurfer.js/dist/plugins/regions.esm.js'
 
 type Video = { url: string; title: string; channel: string; duration_seconds?: number | null }
-type DraftTrack = { position: string; artist: string; title: string; snippet?: string | null }
+// rating/bpm/key come from the vinyl-manager import and are written at Finish.
+type DraftTrack = { position: string; artist: string; title: string; snippet?: string | null; rating?: number | null; bpm?: number | null; key?: string | null }
 type Draft = {
   id: string
   discogs_id?: number | null
@@ -37,6 +38,131 @@ const clock = (seconds?: number | null) => {
 }
 const missingCount = (draft: Draft) => draft.tracks.filter((track) => !track.snippet).length
 
+type VinylTrack = { position: string; artist: string; title: string; path: string; location: string; stars: number }
+type VinylRecord = { id: string; release: string; label: string; catno: string; year: string; tracks: VinylTrack[] }
+
+type CollectionProps = { root: string; setStatus: (message: string) => void; onAdd: () => void; onChanged: () => void }
+
+/** Finished vinyls: the [VINYL …] MP3s in the library, grouped by record ID. */
+export function VinylCollection({ root, setStatus, onAdd, onChanged }: CollectionProps) {
+  const [records, setRecords] = useState<VinylRecord[] | null>(null)
+  const [filter, setFilter] = useState('')
+  const [confirmId, setConfirmId] = useState<string | null>(null)
+  const audioRef = useRef<HTMLAudioElement | null>(null)
+
+  const load = async () => {
+    try {
+      setRecords(await invoke<VinylRecord[]>('vinyl_records', { root }))
+    } catch (error) {
+      setStatus(String(error))
+    }
+  }
+
+  useEffect(() => {
+    if (root) void load()
+    return () => audioRef.current?.pause()
+  }, [root])
+
+  const play = (path: string) => {
+    audioRef.current?.pause()
+    audioRef.current = new Audio(convertFileSrc(path))
+    void audioRef.current.play()
+  }
+
+  const remove = async (record: VinylRecord) => {
+    audioRef.current?.pause()
+    try {
+      const moved = await invoke<number>('vinyl_delete_record', { root, id: record.id })
+      setStatus(`${record.id} deleted: ${moved} track${moved === 1 ? '' : 's'} moved to _BACKUP_ORGANIZE/_TRASH.`)
+      setConfirmId(null)
+      await load()
+      onChanged()
+    } catch (error) {
+      setStatus(String(error))
+    }
+  }
+
+  const query = filter.trim().toLowerCase()
+  const shown = (records ?? []).filter(
+    (record) =>
+      !query ||
+      [record.id, record.release, record.label, record.catno, record.year, ...record.tracks.flatMap((t) => [t.artist, t.title])]
+        .join(' ')
+        .toLowerCase()
+        .includes(query),
+  )
+  const trackCount = (records ?? []).reduce((sum, record) => sum + record.tracks.length, 0)
+
+  return (
+    <section className="vinyl-page">
+      <div className="vinyl-collection-head">
+        <div className="dupes-head">
+          <h2>Vinyls</h2>
+          <p>
+            {records === null
+              ? 'Reading the library…'
+              : `${records.length} record${records.length === 1 ? '' : 's'}, ${trackCount} track${trackCount === 1 ? '' : 's'}. Each record is its [VINYL …] MP3s in the library.`}
+          </p>
+        </div>
+        <button type="button" className="primary" onClick={onAdd}>
+          Add vinyl
+        </button>
+      </div>
+      <input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Filter by ID, release, label, catalog number, artist or title" aria-label="Filter vinyls" />
+      {records && shown.length === 0 && <p className="vinyl-empty">{records.length ? 'No record matches the filter.' : 'No vinyls yet. Add one with Add vinyl.'}</p>}
+      {shown.map((record) => (
+        <article key={record.id} className="vinyl-draft">
+          <header>
+            <div>
+              <h3>
+                <code>{record.id}</code> {record.release || 'Unknown release'}
+              </h3>
+              <p>{[record.label, record.catno, record.year].filter(Boolean).join(' · ')}</p>
+            </div>
+            <span className="vinyl-spacer" />
+            {confirmId === record.id ? (
+              <>
+                <span>
+                  Move {record.tracks.length} track{record.tracks.length === 1 ? '' : 's'} to the trash?
+                </span>
+                <button type="button" onClick={() => void remove(record)}>
+                  Delete
+                </button>
+                <button type="button" className="ghost" onClick={() => setConfirmId(null)}>
+                  Keep
+                </button>
+              </>
+            ) : (
+              <button type="button" className="ghost" onClick={() => setConfirmId(record.id)}>
+                Delete record
+              </button>
+            )}
+          </header>
+          <table className="vinyl-tracks">
+            <tbody>
+              {record.tracks.map((track) => (
+                <tr key={track.path}>
+                  <td>{track.position}</td>
+                  <td>
+                    {track.artist} - {track.title}
+                  </td>
+                  <td className="vinyl-location">{track.location}</td>
+                  <td aria-label={`${track.stars} stars`}>{'★'.repeat(track.stars)}</td>
+                  <td>
+                    <button type="button" className="ghost" onClick={() => play(track.path)}>
+                      ▶ Play
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </article>
+      ))}
+    </section>
+  )
+}
+
 type Props = { root: string; setStatus: (message: string) => void; onFinished: () => void }
 
 export function VinylPage({ root, setStatus, onFinished }: Props) {
@@ -49,6 +175,7 @@ export function VinylPage({ root, setStatus, onFinished }: Props) {
   const [duplicate, setDuplicate] = useState<{ discogsId: number; existingId: string } | null>(null)
   const [drafts, setDrafts] = useState<Draft[]>([])
   const [openId, setOpenId] = useState<string | null>(null)
+  const [draftFilter, setDraftFilter] = useState('')
 
   const fail = (error: unknown) => {
     const message = String(error)
@@ -125,7 +252,15 @@ export function VinylPage({ root, setStatus, onFinished }: Props) {
     }
   }
 
-  const openDraft = drafts.find((draft) => draft.id === openId)
+  const draftQuery = draftFilter.trim().toLowerCase()
+  const shownDrafts = drafts.filter(
+    (draft) =>
+      !draftQuery ||
+      [draft.id, draft.artist, draft.title, draft.label, draft.catno, ...draft.tracks.flatMap((t) => [t.artist, t.title])]
+        .join(' ')
+        .toLowerCase()
+        .includes(draftQuery),
+  )
 
   return (
     <section className="vinyl-page">
@@ -213,10 +348,19 @@ export function VinylPage({ root, setStatus, onFinished }: Props) {
       )}
 
       <div className="vinyl-drafts">
-        <h3>Drafts</h3>
+        <h3>Drafts{drafts.length > 0 && ` (${shownDrafts.length === drafts.length ? drafts.length : `${shownDrafts.length} of ${drafts.length}`})`}</h3>
+        {drafts.length > 0 && (
+          <input
+            value={draftFilter}
+            onChange={(event) => setDraftFilter(event.target.value)}
+            placeholder="Filter drafts by ID, artist, release, label, catalog number or track"
+            aria-label="Filter drafts"
+          />
+        )}
         {drafts.length === 0 && <p className="vinyl-empty">No drafts. A release stays here until every track has a snippet.</p>}
+        {drafts.length > 0 && shownDrafts.length === 0 && <p className="vinyl-empty">No draft matches the filter.</p>}
         <ul>
-          {drafts.map((draft) => (
+          {shownDrafts.map((draft) => (
             <li key={draft.id}>
               <button type="button" className={draft.id === openId ? 'active' : ''} onClick={() => setOpenId(draft.id === openId ? null : draft.id)}>
                 <code>{draft.id}</code>
@@ -225,27 +369,28 @@ export function VinylPage({ root, setStatus, onFinished }: Props) {
                 </span>
                 <em>{missingCount(draft) ? `${missingCount(draft)} of ${draft.tracks.length} need a snippet` : 'ready to finish'}</em>
               </button>
+              {/* Opens right under its row: with many drafts, an editor below the list is off screen. */}
+              {draft.id === openId && (
+                <DraftEditor
+                  key={draft.id}
+                  root={root}
+                  initial={draft}
+                  tools={tools}
+                  setStatus={setStatus}
+                  fail={fail}
+                  onChanged={(changed) => setDrafts((all) => all.map((d) => (d.id === changed.id ? changed : d)))}
+                  onClosed={async (finished) => {
+                    setOpenId(null)
+                    await loadDrafts()
+                    if (finished) onFinished()
+                  }}
+                />
+              )}
             </li>
           ))}
         </ul>
       </div>
 
-      {openDraft && (
-        <DraftEditor
-          key={openDraft.id}
-          root={root}
-          initial={openDraft}
-          tools={tools}
-          setStatus={setStatus}
-          fail={fail}
-          onChanged={(draft) => setDrafts((all) => all.map((d) => (d.id === draft.id ? draft : d)))}
-          onClosed={async (finished) => {
-            setOpenId(null)
-            await loadDrafts()
-            if (finished) onFinished()
-          }}
-        />
-      )}
     </section>
   )
 }
@@ -604,6 +749,28 @@ function CutPanel({ source, label, busy, onSave, onClose }: CutProps) {
     return () => ws.destroy()
   }, [source])
 
+  // Play always starts at the selection, wherever it was moved to, and stops at its end.
+  const toggle = () => {
+    const ws = wsRef.current
+    if (!ws) return
+    if (ws.isPlaying()) ws.pause()
+    else if (regionRef.current) regionRef.current.play(true)
+    else void ws.play()
+  }
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const tag = (event.target as HTMLElement | null)?.tagName
+      if (event.key !== ' ' || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+      // Capture phase + stop: the app's own Space handler would pause it again on this screen.
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      toggle()
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [])
+
   return (
     <section className="vinyl-panel" aria-label={`Cut ${label}`}>
       <header>
@@ -614,11 +781,8 @@ function CutPanel({ source, label, busy, onSave, onClose }: CutProps) {
       </header>
       <div ref={waveRef} className="vinyl-wave" />
       <div className="vinyl-record">
-        <button type="button" onClick={() => void wsRef.current?.playPause()}>
+        <button type="button" title="Plays the selection (Space)" onClick={toggle}>
           {playing ? 'Pause' : 'Play'}
-        </button>
-        <button type="button" disabled={!selection} onClick={() => regionRef.current?.play()}>
-          Play selection
         </button>
         <span className="vinyl-times">
           {selection ? `${clock(selection.start)} – ${clock(selection.end)} (${clock(selection.end - selection.start)})` : 'Drag on the waveform to select'}

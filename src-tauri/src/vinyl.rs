@@ -33,6 +33,10 @@ pub struct DraftTrack {
     pub title: String,
     /// File name of the cut snippet inside the draft folder.
     pub snippet: Option<String>,
+    /// Carried over from vinyl-manager; written into the MP3 at Finish.
+    pub rating: Option<u8>,
+    pub bpm: Option<u32>,
+    pub key: Option<String>,
 }
 
 /// Also the format the one-off vinyl-manager migration writes, so every field is optional.
@@ -103,6 +107,7 @@ fn draft_ids(root: &Path) -> Vec<String> {
 }
 
 fn next_id(root: &Path) -> String {
+    // Trash included on purpose: a deleted record's ID may already be on a sleeve sticker.
     let in_library = WalkDir::new(root)
         .into_iter()
         .filter_map(Result::ok)
@@ -335,7 +340,7 @@ fn draft_from_release(id: String, release: &Value) -> Draft {
                 position: text(&t["position"]),
                 artist: if own.is_empty() { artist.clone() } else { own },
                 title: text(&t["title"]),
-                snippet: None,
+                ..Default::default()
             }
         })
         .collect();
@@ -434,13 +439,12 @@ fn existing_release(root: &Path, label: &str, catno: &str) -> Option<String> {
         }
     }
     let mut seen = HashSet::new();
-    for entry in WalkDir::new(root).into_iter().filter_map(Result::ok) {
-        let Some(id) = vinyl_id_of(&entry.file_name().to_string_lossy()) else { continue };
+    for (id, path) in library_vinyl_files(root) {
         // One track per record is enough to know its label and catalog number.
         if !seen.insert(id) {
             continue;
         }
-        let Ok(file) = lofty::read_from_path(entry.path()) else { continue };
+        let Ok(file) = lofty::read_from_path(&path) else { continue };
         let Some(tag) = file.primary_tag().or(file.first_tag()) else { continue };
         let tag_label = tag.get_string(&ItemKey::Label).unwrap_or_default();
         let tag_catno = tag.get_string(&ItemKey::CatalogNumber).unwrap_or_default();
@@ -449,6 +453,118 @@ fn existing_release(root: &Path, label: &str, catno: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// Every vinyl file in the library with its record ID. Trashed tracks (`_BACKUP_ORGANIZE/_TRASH`)
+/// and other top-level `_`/`.` folders are not part of the library.
+fn library_vinyl_files(root: &Path) -> Vec<(u32, PathBuf)> {
+    let in_library = |entry: &walkdir::DirEntry| entry.depth() != 1 || !entry.file_name().to_string_lossy().starts_with(['_', '.']);
+    WalkDir::new(root)
+        .into_iter()
+        .filter_entry(in_library)
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_type().is_file())
+        .filter_map(|entry| Some((vinyl_id_of(&entry.file_name().to_string_lossy())?, entry.into_path())))
+        .collect()
+}
+
+#[derive(Serialize, Debug)]
+pub struct VinylTrack {
+    position: String,
+    artist: String,
+    title: String,
+    path: String,
+    /// "00 New" or "Genre/Year", wherever the file sits.
+    location: String,
+    stars: u8,
+}
+
+#[derive(Serialize, Debug)]
+pub struct VinylRecord {
+    id: String,
+    release: String,
+    label: String,
+    catno: String,
+    year: String,
+    tracks: Vec<VinylTrack>,
+}
+
+/// `A1` from `[VINYL 000123-A1] …`.
+fn position_of(name: &str) -> String {
+    name.get(14..).and_then(|rest| rest.split_once(']')).map(|(pos, _)| pos.to_string()).unwrap_or_default()
+}
+
+fn collect_records(root: &Path) -> Vec<VinylRecord> {
+    let mut records: std::collections::BTreeMap<u32, VinylRecord> = Default::default();
+    for (id, path) in library_vinyl_files(root) {
+        let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+        let file = lofty::read_from_path(&path).ok();
+        let tag = file.as_ref().and_then(|f| f.primary_tag().or(f.first_tag()));
+        let get = |key: ItemKey| tag.and_then(|t| t.get_string(&key)).unwrap_or_default().trim().to_string();
+        let record = records.entry(id).or_insert_with(|| VinylRecord {
+            id: format!("{id:06}"),
+            release: String::new(),
+            label: String::new(),
+            catno: String::new(),
+            year: String::new(),
+            tracks: Vec::new(),
+        });
+        // Any track can fill in release data another track is missing.
+        for (field, key) in [
+            (&mut record.release, ItemKey::AlbumTitle),
+            (&mut record.label, ItemKey::Label),
+            (&mut record.catno, ItemKey::CatalogNumber),
+            (&mut record.year, ItemKey::RecordingDate),
+        ] {
+            if field.is_empty() {
+                *field = get(key);
+            }
+        }
+        record.year.truncate(4);
+        let location = path
+            .parent()
+            .and_then(|dir| dir.strip_prefix(root).ok())
+            .map(|dir| dir.to_string_lossy().to_string())
+            .unwrap_or_default();
+        record.tracks.push(VinylTrack {
+            position: position_of(&name),
+            artist: get(ItemKey::TrackArtist),
+            title: strip_vinyl_prefix(&get(ItemKey::TrackTitle)).to_string(),
+            path: path.to_string_lossy().to_string(),
+            location,
+            stars: super::file_stars(&path),
+        });
+    }
+    let mut records: Vec<VinylRecord> = records.into_values().collect();
+    for record in &mut records {
+        record.tracks.sort_by(|a, b| a.position.cmp(&b.position));
+    }
+    records
+}
+
+#[tauri::command(async)]
+pub fn vinyl_records(root: String) -> Vec<VinylRecord> {
+    collect_records(Path::new(&root))
+}
+
+/// Moves every track of a record to `_BACKUP_ORGANIZE/_TRASH`, like Delete in Sort. Returns how many were moved.
+#[tauri::command(async)]
+pub fn vinyl_delete_record(root: String, id: String) -> Result<usize, String> {
+    valid_id(&id)?;
+    let root = PathBuf::from(root);
+    let id_number: u32 = id.parse().map_err(|_| format!("Invalid record ID \"{id}\"."))?;
+    // Paths come from the library walk, never from the caller, so only this record's files can move.
+    let files: Vec<PathBuf> = library_vinyl_files(&root).into_iter().filter(|(found, _)| *found == id_number).map(|(_, path)| path).collect();
+    if files.is_empty() {
+        return Err(format!("No tracks of record {id} found in the library."));
+    }
+    let trash = root.join("_BACKUP_ORGANIZE").join("_TRASH");
+    fs::create_dir_all(&trash).map_err(|e| format!("Could not create the trash folder: {e}"))?;
+    for (done, path) in files.iter().enumerate() {
+        let target = super::unique_candidate(&trash.join(path.file_name().unwrap_or_default()));
+        fs::rename(path, &target).map_err(|e| format!("Moved {done} of {} tracks, then failed on {}: {e}", files.len(), path.display()))?;
+    }
+    Ok(files.len())
 }
 
 #[derive(Serialize)]
@@ -608,11 +724,15 @@ fn write_vinyl_tags(path: &Path, draft: &Draft, track: &DraftTrack, cover: Optio
         .map(|s| s.trim())
         .collect::<Vec<_>>()
         .join("\n");
+    let bpm = track.bpm.filter(|b| *b > 0).map(|b| b.to_string()).unwrap_or_default();
+    let key = track.key.clone().unwrap_or_default();
     for (key, value) in [
         (ItemKey::RecordingDate, &draft.year),
         (ItemKey::Label, &draft.label),
         (ItemKey::CatalogNumber, &draft.catno),
         (ItemKey::Comment, &comment),
+        (ItemKey::IntegerBpm, &bpm),
+        (ItemKey::InitialKey, &key),
     ] {
         if !value.trim().is_empty() {
             tag.insert_text(key, value.trim().to_string());
@@ -624,7 +744,12 @@ fn write_vinyl_tags(path: &Path, draft: &Draft, track: &DraftTrack, cover: Optio
             tag.push_picture(picture);
         }
     }
-    tag.save_to_path(path, WriteOptions::default()).map_err(|e| format!("Could not tag {}: {e}", path.display()))
+    tag.save_to_path(path, WriteOptions::default()).map_err(|e| format!("Could not tag {}: {e}", path.display()))?;
+    // The generic tag has no POPM; the rating goes through the same writer as stars in Sort.
+    match track.rating.filter(|r| (1..=5).contains(r)) {
+        Some(stars) => super::write_mp3_rating(path, stars).map_err(|e| format!("Could not save rating for {}: {e}", path.display())),
+        None => Ok(()),
+    }
 }
 
 fn download_cover(url: &str) -> Option<Vec<u8>> {
@@ -752,8 +877,16 @@ mod tests {
             year: "2019".into(),
             discogs_url: "https://www.discogs.com/release/123".into(),
             tracks: vec![
-                DraftTrack { position: "A1".into(), artist: "Definition".into(), title: "Raven".into(), snippet: None },
-                DraftTrack { position: "B1".into(), artist: "Definition".into(), title: "Odyssee".into(), snippet: None },
+                DraftTrack { position: "A1".into(), artist: "Definition".into(), title: "Raven".into(), ..Default::default() },
+                DraftTrack {
+                    position: "B1".into(),
+                    artist: "Definition".into(),
+                    title: "Odyssee".into(),
+                    rating: Some(4),
+                    bpm: Some(122),
+                    key: Some("7A".into()),
+                    ..Default::default()
+                },
             ],
             ..Default::default()
         };
@@ -791,7 +924,26 @@ mod tests {
         assert_eq!(info.artist.as_deref(), Some("Definition"));
         assert_eq!(info.album.as_deref(), Some("Lux EP"));
         assert_eq!(info.year.as_deref(), Some("2019"));
+        assert_eq!(info.rating, 0);
+        let b1 = super::super::track_info_from_path(Path::new(&written[1]));
+        assert_eq!((b1.rating, b1.bpm.as_deref(), b1.musical_key.as_deref()), (4, Some("122"), Some("7A")));
         assert_eq!(existing_release(&root, "definition:music", "def016"), Some("000016".to_string()));
+
+        // The Vinyls view groups both tracks under one record, read from the tags.
+        let records = collect_records(&root);
+        assert_eq!(records.len(), 1);
+        let record = &records[0];
+        assert_eq!((record.id.as_str(), record.release.as_str(), record.catno.as_str(), record.year.as_str()), ("000016", "Lux EP", "DEF016", "2019"));
+        let tracks: Vec<_> = record.tracks.iter().map(|t| (t.position.as_str(), t.title.as_str(), t.location.as_str())).collect();
+        assert_eq!(tracks, vec![("A1", "Raven", "00 New"), ("B1", "Odyssee", "00 New")]);
+
+        // Deleting moves the files to the trash: no longer listed or "already added", but the ID stays taken.
+        assert!(vinyl_delete_record(root_s.clone(), "000099".into()).is_err());
+        assert_eq!(vinyl_delete_record(root_s.clone(), "000016".into()).unwrap(), 2);
+        assert!(root.join("_BACKUP_ORGANIZE/_TRASH/[VINYL 000016-A1] Definition - Raven.mp3").is_file());
+        assert!(collect_records(&root).is_empty());
+        assert_eq!(existing_release(&root, "Definition:Music", "DEF016"), None);
+        assert_eq!(next_id(&root), "000017");
         fs::remove_dir_all(root).unwrap();
     }
 }

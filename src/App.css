@@ -820,7 +820,8 @@ kbd {
   margin: 0;
 }
 
-.tag-strip button.star {
+.tag-strip button.star,
+.dupe-card button.star {
   width: 32px;
   height: 32px;
   font-size: 26px;
@@ -1337,7 +1338,7 @@ code {
   font-size: 14px;
 }
 
-.vinyl-drafts button {
+.vinyl-drafts li > button {
   width: 100%;
   display: flex;
   align-items: center;
@@ -1345,7 +1346,7 @@ code {
   text-align: left;
 }
 
-.vinyl-drafts button span {
+.vinyl-drafts li > button span {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -1353,7 +1354,7 @@ code {
   white-space: nowrap;
 }
 
-.vinyl-drafts button.active {
+.vinyl-drafts li > button.active {
   border-color: var(--deck-blue);
 }
 
@@ -1502,4 +1503,26 @@ code {
   font-family: var(--mono);
   font-size: 12px;
   color: var(--ink-dim);
+}
+
+.vinyl-collection-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.vinyl-location {
+  color: var(--ink-faint);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.vinyl-drafts li > .vinyl-draft {
+  margin: 6px 0 12px;
+}
+
+.vinyl-drafts > input {
+  width: 100%;
+  margin-bottom: 8px;
 }

@@ -29,9 +29,14 @@
 - [x] 5.1 Implement Finish: check all target names are free, write MP3s with the specified tags and cover into the incoming folder, delete the draft; verify with a unit test reading the tags back and a conflict test that writes nothing
 - [ ] 5.2 Verify end to end in the built app: add a release, finish it, see `[VINYL …]` tracks in the queue with release year, rate and move one, and check the title in rekordbox after Write to Rekordbox DB
 
-## 6. Docs
+## 6. Vinyls collection
 
-- [x] 6.1 Add an Add vinyl section to the README (Discogs token, `brew install ffmpeg`, microphone permission, file naming, `_VINYL/drafts` format for the migration script); verify the documented commands run
+- [x] 6.1 Add `vinyl_records` (group library vinyl files by ID, skip the trash) and `vinyl_delete_record` (move a record's files to the trash), and make "already added" ignore the trash; verify with the finish unit test covering listing, deleting and ID reuse
+- [ ] 6.2 Add the Vinyls screen (⌘3, Add vinyl moves to ⌘4): filter, play, Delete record with confirmation; verify in the built app
+
+## 7. Docs
+
+- [x] 7.1 Add an Add vinyl section to the README (Discogs token, `brew install ffmpeg`, microphone permission, file naming, `_VINYL/drafts` format for the migration script); verify the documented commands run
 
 ## Workflow follow-up
 
