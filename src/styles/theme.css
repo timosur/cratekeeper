@@ -1,0 +1,60 @@
+/* The booth: near-black chassis, LCD readouts, one deck-blue accent.
+   Cue colours appear only on the genre pads, where colour identifies the slot. */
+:root {
+  --booth: #0a0b0d;
+  --chassis: #111317;
+  --chassis-raised: #16191e;
+  --lcd: #07080a;
+  --chassis-hover: #1c2026;
+  --tint: 255 255 255; /* hairlines, grid and hover washes: light on dark */
+  --hairline: rgb(var(--tint) / 0.07);
+  --hairline-strong: rgb(var(--tint) / 0.13);
+
+  --ink: #e6e9ee;
+  --ink-dim: #a4abb6;
+  --ink-faint: #6c7480;
+  --ink-ghost: #464c55;
+
+  --deck-blue: #2f9bff;
+  --deck-blue-glow: rgba(47, 155, 255, 0.16);
+  --tally-green: #45d483;
+  --warn-amber: #ffb547;
+  --danger: #ff5a67;
+  --cue-ink: 0%; /* how much to darken cue colours for text */
+
+  --logo-ring: #2a2f37;
+
+  --mono: "SF Mono", ui-monospace, Menlo, monospace;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --radius-s: 4px;
+  --radius-m: 6px;
+  color-scheme: dark;
+}
+
+/* Studio daylight: same layout and accent, paper chassis, ink readouts.
+   data-theme is set from the appearance switch (Auto follows macOS). */
+:root[data-theme="light"] {
+  --booth: #e9ecf0;
+  --chassis: #f6f7f9;
+  --chassis-raised: #ffffff;
+  --chassis-hover: #eef1f5;
+  --lcd: #fbfcfd;
+  --tint: 0 0 0;
+  --hairline: rgb(var(--tint) / 0.09);
+  --hairline-strong: rgb(var(--tint) / 0.16);
+
+  --ink: #14171c;
+  --ink-dim: #47505c;
+  --ink-faint: #707986;
+  --ink-ghost: #b3b9c2;
+
+  --deck-blue: #0a74db;
+  --deck-blue-glow: rgba(10, 116, 219, 0.12);
+  --tally-green: #138a4a;
+  --warn-amber: #d98a00;
+  --danger: #d1293a;
+  --cue-ink: 30%;
+
+  --logo-ring: #cfd4db;
+  color-scheme: light;
+}

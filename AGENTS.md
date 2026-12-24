@@ -23,6 +23,8 @@ macOS app (Tauri 2: Rust in `src-tauri/`, React in `src/`) that sorts a DJ's mus
 
 Frontend folders: `src/shell/` is the frame around the screens, `src/screens/` has one file per screen, or a folder when a screen has parts of its own, `src/library/` is the open library's state and actions, `src/shared/` is what several screens use. Tests sit next to the file they test.
 
+Styles: `src/styles/` holds the colours and themes (`theme.css`), plain elements and buttons (`base.css`) and classes several screens use (`shared.css`). Everything else is in a CSS Module next to its component, or in `sort.module.css` / `vinyl.module.css` when several parts of that screen use it. Global classes are kebab-case, module classes camelCase. The global files load first (`src/main.tsx`), so a module can override them; between two modules, don't rely on the order.
+
 Backend: `src-tauri/src/lib.rs` only registers the commands; each module holds its commands, their request and result types, and its tests. Helpers for tests are in `test_support.rs`.
 
 ## Checks

@@ -1,0 +1,17 @@
+.token {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px 12px;
+  max-width: 720px;
+}
+
+.token p {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--ink-dim);
+  font-size: 13px;
+}
+
+.token a {
+  color: var(--deck-blue);
+}

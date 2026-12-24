@@ -1,9 +1,10 @@
 import { TrackRow, type SetStatus } from '../../shared/TrackRow'
 import type { DraftTrack, Tools } from './drafts'
+import vinyl from './vinyl.module.css'
 
 function SnippetCell({ hasSnippet, saving, canCut, onCut }: { hasSnippet: boolean; saving: boolean; canCut: boolean; onCut: () => void }) {
-  if (saving) return <span className="vinyl-times">Saving…</span>
-  if (!hasSnippet) return <span className="vinyl-missing">missing</span>
+  if (saving) return <span className={vinyl.times}>Saving…</span>
+  if (!hasSnippet) return <span className={vinyl.missing}>missing</span>
   return (
     <button type="button" className="ghost" title="Keep only a part of this audio" disabled={!canCut} onClick={onCut}>
       Cut
@@ -35,7 +36,7 @@ export function DraftTrackRow({ track, index, dir, tools, saving, locked, panelO
   const canSnippet = !!tools?.ffmpeg
   return (
     <>
-      <tr className={!track.snippet ? 'missing' : undefined}>
+      <tr className={!track.snippet ? vinyl.missingRow : undefined}>
         {(['position', 'artist', 'title'] as const).map((field) => (
           <td key={field}>
             <input
@@ -54,7 +55,7 @@ export function DraftTrackRow({ track, index, dir, tools, saving, locked, panelO
             onCut={() => onOpen('cut', `${dir}/${track.snippet}`)}
           />
         </td>
-        <td className="vinyl-actions">
+        <td className={vinyl.trackActions}>
             Find
           </button>
           <button type="button" disabled={!canSnippet || locked} onClick={() => onOpen('record')}>
@@ -76,7 +77,7 @@ export function DraftTrackRow({ track, index, dir, tools, saving, locked, panelO
         <tr key={track.snippet}>
           <td colSpan={5}>
             {/* Recording and cutting have their own audio; nothing else may play over it. */}
-            <ul className="vinyl-player" inert={panelHasAudio}>
+            <ul className={vinyl.player} inert={panelHasAudio}>
               <TrackRow path={`${dir}/${track.snippet}`} label={`${track.artist} - ${track.title}`} setStatus={setStatus} />
             </ul>
           </td>

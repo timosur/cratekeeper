@@ -1,4 +1,6 @@
 import { formatDuration, type ActionEntry, type SortMode, type TrackInfo } from '../../shared/tracks'
+import sort from './sort.module.css'
+import styles from './TrackList.module.css'
 
 export type TrackListState = {
   search: string
@@ -18,8 +20,8 @@ type Props = TrackListState & {
 /** Sort screen: the incoming tracks. */
 export function TrackList({ search, setSearch, sortMode, setSortMode, tracks, selectedIndex, setSelectedIndex, recentActionByTrack }: Props) {
   return (
-    <aside className="panel list-panel">
-      <div className="list-controls">
+    <aside className={styles.panel}>
+      <div className={styles.controls}>
         <input
           value={search}
           onChange={(event) => {
@@ -35,28 +37,28 @@ export function TrackList({ search, setSearch, sortMode, setSortMode, tracks, se
           <option value="modified">Newest modified</option>
         </select>
       </div>
-      <div className="count">
+      <div className={styles.count}>
         <span>Incoming</span>
         <strong>{tracks.length}</strong>
       </div>
-      <ul className="track-list">
+      <ul className={styles.list}>
         {tracks.map((track, idx) => (
           // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- N and P select tracks by keyboard
           <li
             key={track.path}
-            className={idx === selectedIndex ? 'selected' : ''}
+            className={idx === selectedIndex ? styles.selected : undefined}
             onClick={() => setSelectedIndex(idx)}
           >
-            <div className="track-text">
+            <div className={styles.text}>
               <strong>{track.title || track.file_name}</strong>
               <span>{track.artist || 'Unknown artist'}</span>
             </div>
-            <div className="track-readout">
+            <div className={styles.readout}>
               {track.year && /^\d{4}$/.test(track.year) && <span>{track.year}</span>}
               <span>{formatDuration(track.duration_seconds)}</span>
             </div>
             {recentActionByTrack.get(track.path) && (
-              <span className="action-badge">{recentActionByTrack.get(track.path)?.label}</span>
+              <span className={sort.actionBadge}>{recentActionByTrack.get(track.path)?.label}</span>
             )}
           </li>
         ))}

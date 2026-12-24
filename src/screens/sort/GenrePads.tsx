@@ -1,5 +1,7 @@
 import { useState, type CSSProperties } from 'react'
 import { SLOT_COUNT } from '../../shared/tracks'
+import sort from './sort.module.css'
+import styles from './GenrePads.module.css'
 
 // rekordbox hot-cue colours (pink, red, orange, yellow, green, aqua, blue, purple) plus white.
 const CUE_COLORS = ['#f870b6', '#ff4d5e', '#ff9a3c', '#f4d23c', '#45d483', '#2fd2d6', '#2f9bff', '#9a6bff', '#d9dde3']
@@ -22,29 +24,29 @@ export function GenrePads({ genres: slots, ready, hasYears, moveYear, onMove, on
     if (await onCreate(newGenreName)) setNewGenreName('')
   }
   return (
-    <div className="move-box">
-      <h3 className="section-label">Genre</h3>
-      <div className="pad-grid">
+    <div className={sort.section}>
+      <h3 className={sort.sectionLabel}>Genre</h3>
+      <div className={styles.grid}>
         {Array.from({ length: SLOT_COUNT }, (_, idx) => slots[idx] ?? '').map((slot, idx) => (
           <button
             key={`slot-${idx}`}
             type="button"
-            className="pad"
+            className={styles.pad}
             style={{ '--cue': CUE_COLORS[idx] } as CSSProperties}
             onClick={() => onMove(slot)}
             disabled={!slot || !ready}
           >
-            <span className="pad-key">{idx + 1}</span>
-            <span className="pad-name">{slot || 'Empty'}</span>
+            <span className={styles.key}>{idx + 1}</span>
+            <span className={styles.name}>{slot || 'Empty'}</span>
           </button>
         ))}
       </div>
       {ready && (
-        <p className="move-hint">
+        <p className={styles.hint}>
           Moves to <strong>{hasYears ? `Genre/${moveYear}` : 'the genre folder'}</strong>. <kbd>Enter</kbd> uses pad 1.
         </p>
       )}
-      <div className="new-genre-row">
+      <div className={styles.newGenre}>
         <input
           aria-label="New genre"
           value={newGenreName}

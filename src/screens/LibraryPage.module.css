@@ -1,0 +1,53 @@
+.filters {
+  display: flex;
+  gap: 8px;
+}
+
+.filters select {
+  width: 180px;
+  flex-shrink: 0;
+}
+
+/* A card with lower rows. */
+.genreCard {
+  --wave-height: 56px;
+  flex-shrink: 0;
+}
+
+.genreCard > header > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.genreCard > header > input {
+  width: 240px;
+}
+
+.genreCard > p {
+  padding: 16px 20px;
+}
+
+.genreCard li {
+  grid-template-columns: 40px 280px minmax(0, 1fr) auto;
+  padding: 10px 20px;
+}
+
+.genreCard :global(.track-info) {
+  min-width: 0;
+}
+
+.name {
+  display: flex;
+  flex-direction: column;
+}
+
+.name > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.name span {
+  color: var(--ink-dim);
+  font-size: 12px;
+}

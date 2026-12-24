@@ -1,3 +1,6 @@
+import sort from './sort.module.css'
+import styles from './MoveYear.module.css'
+
 type Props = {
   tagYear: string | undefined
   manualYear: string | undefined
@@ -9,9 +12,9 @@ type Props = {
 /** Sort screen: the year folder the track moves into. */
 export function MoveYear({ tagYear, manualYear, setManualYear, isLookingUp, onLookUp }: Props) {
   return (
-    <div className="tag-field">
-      <span className="section-label">Move year</span>
-      <div className="year-controls">
+    <div className={sort.tagField}>
+      <span className={sort.sectionLabel}>Move year</span>
+      <div className={styles.controls}>
         <input
           aria-label="Move year"
           inputMode="numeric"

@@ -1,15 +1,16 @@
 import { useState } from 'react'
+import styles from './RatingStars.module.css'
 
 // Clicking the current star count clears the rating.
 export function RatingStars({ rating, disabled, onRate }: { rating: number; disabled?: boolean; onRate: (stars: number) => void }) {
   const [hover, setHover] = useState(0)
   return (
-    <div className="stars" role="group" aria-label="Rating" onMouseLeave={() => setHover(0)}>
+    <div className={styles.stars} role="group" aria-label="Rating" onMouseLeave={() => setHover(0)}>
       {[1, 2, 3, 4, 5].map((stars) => (
         <button
           key={stars}
           type="button"
-          className={(hover || rating) >= stars ? 'star lit' : 'star'}
+          className={(hover || rating) >= stars ? `${styles.star} ${styles.lit}` : styles.star}
           aria-label={`${stars} star${stars > 1 ? 's' : ''}`}
           aria-pressed={rating >= stars}
           disabled={disabled}

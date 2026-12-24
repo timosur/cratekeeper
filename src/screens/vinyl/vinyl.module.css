@@ -1,0 +1,229 @@
+/* Shared by the vinyl screens. */
+
+.notice {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--warn-amber);
+  border-radius: var(--radius-m);
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.search {
+  display: flex;
+  gap: 8px;
+  max-width: 720px;
+}
+
+.search input {
+  flex: 1;
+}
+
+.results,
+.videos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.results li,
+.videos li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  background: var(--chassis-raised);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-m);
+}
+
+.results li > div,
+.videos li > div {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.results span,
+.videos span,
+.record header p {
+  color: var(--ink-faint);
+  font-size: 12px;
+}
+
+.results img,
+.thumb {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  object-fit: cover;
+  border-radius: var(--radius-s);
+  background: var(--lcd);
+}
+
+.record {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  background: var(--chassis);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-m);
+}
+
+.record > header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.record > header img,
+.record > header .thumb {
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+  border-radius: var(--radius-s);
+}
+
+.record h3 {
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+
+.record header p {
+  margin: 0;
+}
+
+.tracks {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.tracks th {
+  text-align: left;
+  color: var(--ink-faint);
+  font-weight: 500;
+  font-size: 12px;
+  padding: 0 6px 6px;
+}
+
+.tracks td {
+  padding: 3px 6px;
+}
+
+.tracks td:first-child {
+  width: 70px;
+}
+
+.tracks input {
+  width: 100%;
+}
+
+.tracks tr.missingRow td:first-child input {
+  border-color: var(--warn-amber);
+}
+
+.trackActions {
+  white-space: nowrap;
+  display: flex;
+  gap: 6px;
+}
+
+.missing {
+  color: var(--warn-amber);
+  font-size: 12px;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  background: var(--lcd);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-m);
+}
+
+.panel > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.panel h4 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.panelControls,
+.draftActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.cutWave {
+  min-height: 120px;
+}
+
+.times {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink-dim);
+}
+
+.collectionHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.location {
+  color: var(--ink-faint);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+/* A played vinyl track's row, under its table row */
+.player {
+  --wave-height: 64px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.player li {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 4px 0;
+}
+
+.player[inert] {
+  opacity: 0.4;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.actions label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-dim);
+}

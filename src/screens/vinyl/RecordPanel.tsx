@@ -3,6 +3,8 @@ import { listen } from '@tauri-apps/api/event'
 import { useEffect, useRef, useState } from 'react'
 import { drawLevels } from '../../shared/waveform'
 import type { Draft } from './drafts'
+import vinyl from './vinyl.module.css'
+import styles from './RecordPanel.module.css'
 
 type AudioInput = { index: number; name: string }
 
@@ -72,7 +74,7 @@ export function RecordPanel({ root, draft, track, fail, onRecorded, onClose }: P
   if (!current) return null
   const meter = Math.min(1, Math.max(0, (level + 60) / 60))
   return (
-    <section className="vinyl-panel" aria-label={`Record ${current.position}`}>
+    <section className={vinyl.panel} aria-label={`Record ${current.position}`}>
       <header>
         <h4>
           Record {current.position} {current.title}
@@ -81,7 +83,7 @@ export function RecordPanel({ root, draft, track, fail, onRecorded, onClose }: P
           Close
         </button>
       </header>
-      <div className="vinyl-record">
+      <div className={vinyl.panelControls}>
         <select aria-label="Audio input" value={input ?? ''} disabled={recording} onChange={(event) => setInput(Number(event.target.value))}>
           {inputs.map((option) => (
             <option key={option.index} value={option.index}>
@@ -89,8 +91,8 @@ export function RecordPanel({ root, draft, track, fail, onRecorded, onClose }: P
             </option>
           ))}
         </select>
-        <div className="vinyl-meter" role="meter" aria-label="Input level" aria-valuemin={-60} aria-valuemax={0} aria-valuenow={Math.round(level)}>
-          <span style={{ width: `${meter * 100}%` }} className={level > -1 ? 'clip' : undefined} />
+        <div className={styles.meter} role="meter" aria-label="Input level" aria-valuemin={-60} aria-valuemax={0} aria-valuenow={Math.round(level)}>
+          <span style={{ width: `${meter * 100}%` }} className={level > -1 ? styles.clip : undefined} />
         </div>
         {recording ? (
           <button type="button" className="primary" onClick={() => void stop()}>
@@ -102,8 +104,8 @@ export function RecordPanel({ root, draft, track, fail, onRecorded, onClose }: P
           </button>
         )}
       </div>
-      {recording && <canvas ref={waveRef} className="vinyl-live" aria-hidden="true" />}
-      <p className="vinyl-empty">Play the record, stop when you have enough, and the whole recording is saved. You can cut it afterwards.</p>
+      {recording && <canvas ref={waveRef} className={styles.live} aria-hidden="true" />}
+      <p className="empty-note">Play the record, stop when you have enough, and the whole recording is saved. You can cut it afterwards.</p>
     </section>
   )
 }

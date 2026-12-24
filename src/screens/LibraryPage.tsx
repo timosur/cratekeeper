@@ -1,5 +1,6 @@
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { TrackRow, type SetStatus } from '../shared/TrackRow'
+import styles from './LibraryPage.module.css'
 
 /** `location` is the folder below the root: "Genre/Year", in Commercial "Genre", or the incoming folder. */
 export type LibraryTrack = {
@@ -32,12 +33,12 @@ const LibraryRow = memo(function LibraryRow({ entry: { track, year }, setStatus,
       path={track.path}
       label={track.title && track.artist ? `${track.artist} - ${name}` : name}
       info={
-        <div className="dupe-info">
-          <div className="library-name" title={track.file_name}>
+        <div className="track-info">
+          <div className={styles.name} title={track.file_name}>
             <strong>{name}</strong>
             <span>{track.artist || 'Unknown artist'}</span>
           </div>
-          <div className="dupe-facts">
+          <div className="track-facts">
             {year && <span>{year}</span>}
             <span>{track.bpm || '---'} BPM</span>
             <span>{track.musical_key || '--'}</span>
@@ -70,7 +71,7 @@ const GenreCard = memo(function GenreCard({ genre, entries, topFilter, setStatus
   const current = Math.min(page, pageCount - 1)
 
   return (
-    <article className="dupe-card library-card">
+    <article className={`card ${styles.genreCard}`}>
       <header>
         <div>
           <h3>{genre}</h3>
@@ -80,7 +81,7 @@ const GenreCard = memo(function GenreCard({ genre, entries, topFilter, setStatus
           </p>
         </div>
         <input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder={`Filter ${genre}`} aria-label={`Filter ${genre}`} />
-        <nav className="dupe-pager" aria-label={`${genre} pages`}>
+        <nav className="pager" aria-label={`${genre} pages`}>
           <button type="button" aria-label={`Previous page of ${genre}`} disabled={current <= 0} onClick={() => setPage(current - 1)}>
             ◀
           </button>
@@ -92,7 +93,7 @@ const GenreCard = memo(function GenreCard({ genre, entries, topFilter, setStatus
           </button>
         </nav>
       </header>
-      {shown.length === 0 && <p className="vinyl-empty">No track matches the filter.</p>}
+      {shown.length === 0 && <p className="empty-note">No track matches the filter.</p>}
       <ul>
         {shown.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE).map((entry) => (
           <LibraryRow key={entry.track.path} entry={entry} setStatus={setStatus} onDelete={onDelete} />
@@ -133,8 +134,8 @@ export function LibraryPage({ hasYears, tracks, setStatus, onDelete }: Props) {
   const byGenre = useMemo(() => groupByGenre(entries, genre, year, query), [entries, genre, year, query])
 
   return (
-    <section className="vinyl-page">
-      <div className="dupes-head">
+    <section className="page">
+      <div className="page-head">
         <h2>Library</h2>
         <p>
           {tracks === null
@@ -142,7 +143,7 @@ export function LibraryPage({ hasYears, tracks, setStatus, onDelete }: Props) {
             : `${tracks.length} MP3${tracks.length === 1 ? '' : 's'}, grouped by genre. Preview plays a track and draws its waveform; click the waveform to jump. Delete moves a track to _BACKUP_ORGANIZE/_TRASH (⌘Z restores).`}
         </p>
       </div>
-      <div className="library-filters">
+      <div className={styles.filters}>
         <input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Filter all genres by artist, title, album or file name" aria-label="Filter library" />
         <select value={genre} onChange={(event) => setGenre(event.target.value)} aria-label="Genre">
           <option value="">All genres</option>
@@ -160,7 +161,7 @@ export function LibraryPage({ hasYears, tracks, setStatus, onDelete }: Props) {
           </select>
         )}
       </div>
-      {tracks && byGenre.size === 0 && <p className="vinyl-empty">{tracks.length ? 'No track matches the filter.' : 'No MP3s in the library yet.'}</p>}
+      {tracks && byGenre.size === 0 && <p className="empty-note">{tracks.length ? 'No track matches the filter.' : 'No MP3s in the library yet.'}</p>}
       {[...byGenre].map(([name, group]) => (
         <GenreCard key={name} genre={name} entries={group} topFilter={`${year}/${query}`} setStatus={setStatus} onDelete={deleteTrack} />
       ))}

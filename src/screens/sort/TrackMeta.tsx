@@ -1,14 +1,16 @@
 import { formatDuration, type TrackInfo } from '../../shared/tracks'
+import sort from './sort.module.css'
+import styles from './TrackMeta.module.css'
 
 /** Sort screen: every tag of the selected track. */
 export function TrackMeta({ track }: { track: TrackInfo | undefined }) {
   return (
-    <aside className="panel meta-panel">
-      <h3 className="section-label">Track info</h3>
-      {!track && <p className="meta-empty">No track loaded.</p>}
+    <aside className={styles.panel}>
+      <h3 className={sort.sectionLabel}>Track info</h3>
+      {!track && <p className={styles.empty}>No track loaded.</p>}
       {track && (
         <>
-          <div className="meta-grid">
+          <div className={styles.grid}>
             <div>Title</div>
             <div>{track.title || '-'}</div>
             <div>Artist</div>
@@ -33,10 +35,10 @@ export function TrackMeta({ track }: { track: TrackInfo | undefined }) {
             <div>Tag Year</div>
             <div>{track.year || '-'}</div>
             <div>File</div>
-            <div className="path">{track.path}</div>
+            <div className={styles.path}>{track.path}</div>
           </div>
-          <h4 className="section-label">All tags · {track.tags.length}</h4>
-          <ul className="tag-list">
+          <h4 className={sort.sectionLabel}>All tags · {track.tags.length}</h4>
+          <ul className={styles.tags}>
             {track.tags.map((tag) => (
               <li key={`${tag.key}-${tag.value}`}>
                 <strong>{tag.key}</strong>: {tag.value}

@@ -10,8 +10,8 @@ export function UnratedPage({ ctx }: { ctx: LibraryContext }) {
   const { unrated, unratedChecked, unratedCopy, unratedPos, setUnratedIndex } = ctx.data
   const { label } = LIBRARIES[ctx.libraryId]
   return (
-    <section className="dupes-page">
-      <div className="dupes-head">
+    <section className="page">
+      <div className="page-head">
         <h2>Missing ratings</h2>
         <p>
           {!unratedChecked
@@ -22,13 +22,13 @@ export function UnratedPage({ ctx }: { ctx: LibraryContext }) {
         </p>
       </div>
       {unratedCopy && (
-        <article className="dupe-card">
+        <article className="card">
           <header>
             <div>
               <h3>{unratedCopy.track.title || unratedCopy.track.file_name}</h3>
               <p>{unratedCopy.track.artist || 'Unknown artist'}</p>
             </div>
-            <nav className="dupe-pager" aria-label="Unrated tracks">
+            <nav className="pager" aria-label="Unrated tracks">
               <button type="button" aria-label="Previous unrated track" disabled={unratedPos <= 0} onClick={() => setUnratedIndex(unratedPos - 1)}>
                 ◀
               </button>
@@ -52,12 +52,12 @@ export function UnratedPage({ ctx }: { ctx: LibraryContext }) {
               path={unratedCopy.track.path}
               label={unratedCopy.track.title || unratedCopy.track.file_name}
               info={
-                <div className="dupe-info">
-                  <div className="dupe-where">
+                <div className="track-info">
+                  <div className="track-where">
                     <strong>{unratedCopy.genre}</strong>
                     {unratedCopy.year && <span>{unratedCopy.year}</span>}
                   </div>
-                  <div className="dupe-facts">
+                  <div className="track-facts">
                     <span>{unratedCopy.track.bpm || '---'} BPM</span>
                     <span>{unratedCopy.track.musical_key || '--'}</span>
                     <span>{formatDuration(unratedCopy.track.duration_seconds)}</span>

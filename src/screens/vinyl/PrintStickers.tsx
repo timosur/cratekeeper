@@ -2,6 +2,8 @@ import { invoke } from '@tauri-apps/api/core'
 import { useEffect, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { PER_SHEET, stickersFor, toSheets, type Sticker, type StickerRecord } from './sticker'
+import vinyl from './vinyl.module.css'
+import styles from './PrintStickers.module.css'
 
 type StickerData = { records: StickerRecord[]; printed: string[]; rekordbox_error?: string | null }
 
@@ -10,7 +12,7 @@ const TEST_SHEET = [Array<null>(PER_SHEET).fill(null)]
 /** Lays the sticker out off screen in the printed size and checks for overflow. */
 const fits = (sticker: Sticker) => {
   const box = document.createElement('div')
-  box.className = 'sticker sticker-measure'
+  box.className = `${styles.sticker} ${styles.measure}`
   box.style.fontSize = `${sticker.pt}pt`
   for (const text of [sticker.header, ...sticker.lines]) box.appendChild(document.createElement('p')).textContent = text
   document.body.append(box)
@@ -81,8 +83,8 @@ export function PrintStickers({ root, setStatus, askPrinted, setAskPrinted }: Pr
   }
 
   return (
-    <section className="vinyl-page">
-      <div className="dupes-head">
+    <section className="page">
+      <div className="page-head">
         <h2>Print stickers</h2>
         <p>
           For A4 sheets with 12 stickers (2 × 6, 97 × 42.3 mm). In the print dialog choose A4 and 100% scale. Print a test page on plain paper
@@ -90,9 +92,9 @@ export function PrintStickers({ root, setStatus, askPrinted, setAskPrinted }: Pr
         </p>
       </div>
       {data?.rekordbox_error && (
-        <p className="vinyl-notice">Key and BPM from rekordbox are missing, only the files' own tags are used: {data.rekordbox_error}</p>
+        <p className={vinyl.notice}>Key and BPM from rekordbox are missing, only the files' own tags are used: {data.rekordbox_error}</p>
       )}
-      <div className="sticker-actions">
+      <div className={vinyl.actions}>
         <button type="button" onClick={() => setSelected(new Set(notPrinted))} disabled={!notPrinted.length}>
           Select not printed
         </button>
@@ -104,7 +106,7 @@ export function PrintStickers({ root, setStatus, askPrinted, setAskPrinted }: Pr
             ))}
           </select>
         </label>
-        <span className="vinyl-spacer" />
+        <span className={vinyl.spacer} />
         <button type="button" className="ghost" onClick={() => void openDialog(TEST_SHEET, true)}>
           Test page
         </button>
@@ -113,7 +115,7 @@ export function PrintStickers({ root, setStatus, askPrinted, setAskPrinted }: Pr
         </button>
       </div>
       {askPrinted.length > 0 && (
-        <div className="vinyl-notice sticker-actions" role="status">
+        <div className={`${vinyl.notice} ${vinyl.actions}`} role="status">
           <span>Did it print?</span>
           <button type="button" className="primary" onClick={() => void markPrinted()}>
             Yes, mark as printed
@@ -123,19 +125,19 @@ export function PrintStickers({ root, setStatus, askPrinted, setAskPrinted }: Pr
           </button>
         </div>
       )}
-      {loadError && <p className="vinyl-notice">Could not list the records: {loadError}</p>}
-      {!data && !loadError && root && <p className="vinyl-empty">Reading the library…</p>}
-      {data && !records.length && <p className="vinyl-empty">No vinyls in the library yet.</p>}
-      <ul className="sticker-records">
+      {loadError && <p className={vinyl.notice}>Could not list the records: {loadError}</p>}
+      {!data && !loadError && root && <p className="empty-note">Reading the library…</p>}
+      {data && !records.length && <p className="empty-note">No vinyls in the library yet.</p>}
+      <ul className={styles.records}>
         {records.map((record) => (
           <li key={record.id}>
             <label>
               <input type="checkbox" checked={selected.has(record.id)} onChange={() => toggle(record.id)} />
               <code>{record.id}</code>
               <span>{[record.label, record.release].filter(Boolean).join(' - ') || 'Unknown release'}</span>
-              <span className="vinyl-spacer" />
-              {notPrinted.includes(record.id) && <span className="vinyl-missing">Not printed</span>}
-              <span className="vinyl-location">
+              <span className={vinyl.spacer} />
+              {notPrinted.includes(record.id) && <span className={vinyl.missing}>Not printed</span>}
+              <span className={vinyl.location}>
                 {record.tracks.length} track{record.tracks.length === 1 ? '' : 's'}
               </span>
             </label>
@@ -143,11 +145,11 @@ export function PrintStickers({ root, setStatus, askPrinted, setAskPrinted }: Pr
         ))}
       </ul>
       {createPortal(
-        <div className="sticker-print">
+        <div className={styles.print}>
           {sheets.map((sheet, page) => (
-            <div key={page} className="sticker-sheet">
+            <div key={page} className={styles.sheet}>
               {sheet.map((sticker, slot) => (
-                <div key={slot} className={outlines ? 'sticker sticker-outline' : 'sticker'} style={sticker ? { fontSize: `${sticker.pt}pt` } : undefined}>
+                <div key={slot} className={outlines ? `${styles.sticker} ${styles.outline}` : styles.sticker} style={sticker ? { fontSize: `${sticker.pt}pt` } : undefined}>
                   {sticker && [sticker.header, ...sticker.lines].map((text, line) => <p key={line}>{text}</p>)}
                 </div>
               ))}

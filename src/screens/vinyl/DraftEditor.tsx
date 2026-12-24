@@ -6,6 +6,7 @@ import { DraftTrackRow } from './DraftTrackRow'
 import { RecordPanel } from './RecordPanel'
 import { useDraft, type DraftOptions } from './useDraft'
 import { useSpaceToggle } from './useSpaceToggle'
+import vinyl from './vinyl.module.css'
 
 type Panel = { track: number; mode: 'find' | 'record' | 'cut'; source?: string }
 
@@ -41,9 +42,9 @@ export function DraftEditor({ tools, ...options }: DraftOptions & { tools: Tools
   }
 
   return (
-    <article className="vinyl-draft">
+    <article className={vinyl.record}>
       <header>
-        {draft.cover_url ? <img src={draft.cover_url} alt="" /> : <span className="vinyl-thumb" />}
+        {draft.cover_url ? <img src={draft.cover_url} alt="" /> : <span className={vinyl.thumb} />}
         <div>
           <h3>
             <code>{draft.id}</code> {draft.artist} - {draft.title}
@@ -52,7 +53,7 @@ export function DraftEditor({ tools, ...options }: DraftOptions & { tools: Tools
         </div>
       </header>
 
-      <table ref={tableRef} className="vinyl-tracks" onPlayCapture={(event) => (lastPlayedRef.current = event.target as HTMLAudioElement)}>
+      <table ref={tableRef} className={vinyl.tracks} onPlayCapture={(event) => (lastPlayedRef.current = event.target as HTMLAudioElement)}>
         <thead>
           <tr>
             <th>Pos.</th>

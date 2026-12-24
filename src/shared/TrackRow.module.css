@@ -1,0 +1,33 @@
+.play {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 50%;
+}
+
+/* Lists with lower rows set --wave-height. */
+.rowWave {
+  height: var(--wave-height, 88px);
+  cursor: pointer;
+}
+
+/* Covers the empty waveform until a preview is asked for. */
+.preview {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: rgb(var(--tint) / 0.6);
+}
+
+.preview:hover {
+  background: rgb(var(--tint) / 0.06);
+  color: rgb(var(--tint) / 0.9);
+}
+
+.loading {
+  display: grid;
+  place-items: center;
+  color: rgb(var(--tint) / 0.6);
+  font-size: 12px;
+  pointer-events: none;
+}

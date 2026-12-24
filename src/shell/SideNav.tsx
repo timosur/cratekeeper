@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import type { Page } from '../shared/tracks'
+import styles from './SideNav.module.css'
 
 const SCREENS: { page: Page; name: string; title: string; hotkey: string; icon: ReactNode }[] = [
   {
@@ -76,14 +77,14 @@ export function SideNav({ page, goTo, badges }: Props) {
   // Print stickers is opened from Vinyls and has no entry of its own.
   const current = page === 'stickers' ? 'vinyls' : page
   return (
-    <nav className="side-nav" aria-label="Screens">
+    <nav className={styles.sideNav} aria-label="Screens">
       {SCREENS.map(({ page: target, name, title, hotkey, icon }) => {
         const badge = badges[target]
         return (
           <button
             key={target}
             type="button"
-            className={current === target ? 'active' : ''}
+            className={current === target ? styles.active : undefined}
             aria-current={current === target ? 'page' : undefined}
             title={`${title} (${hotkey})`}
             onClick={() => goTo(target)}
@@ -93,7 +94,7 @@ export function SideNav({ page, goTo, badges }: Props) {
             </svg>
             <span>{name}</span>
             <kbd>{hotkey}</kbd>
-            {badge && badge.count > 0 && <span className="nav-badge" aria-label={`${badge.count} ${badge.label}`}>{badge.count}</span>}
+            {badge && badge.count > 0 && <span className={styles.badge} aria-label={`${badge.count} ${badge.label}`}>{badge.count}</span>}
           </button>
         )
       })}

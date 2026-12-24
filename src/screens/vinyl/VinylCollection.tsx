@@ -3,6 +3,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { TrackRow, type SetStatus } from '../../shared/TrackRow'
 import type { StickerRecord, StickerTrack } from './sticker'
 import { useSpaceToggle } from './useSpaceToggle'
+import vinyl from './vinyl.module.css'
 
 /** Table row under a track: starts playing at once, with the same waveform and controls as the Library rows. */
 function PlayerRow({ path, label, setStatus }: { path: string; label: string; setStatus: SetStatus }) {
@@ -14,7 +15,7 @@ function PlayerRow({ path, label, setStatus }: { path: string; label: string; se
   return (
     <tr>
       <td colSpan={5}>
-        <ul ref={listRef} className="vinyl-player">
+        <ul ref={listRef} className={vinyl.player}>
           <TrackRow onDemand opened path={path} label={label} setStatus={setStatus} />
         </ul>
       </td>
@@ -75,9 +76,9 @@ export function VinylCollection({ root, setStatus, onAdd, onPrint, onChanged }: 
   const trackCount = (records ?? []).reduce((sum, record) => sum + record.tracks.length, 0)
 
   return (
-    <section className="vinyl-page">
-      <div className="vinyl-collection-head">
-        <div className="dupes-head">
+    <section className="page">
+      <div className={vinyl.collectionHead}>
+        <div className="page-head">
           <h2>Vinyls</h2>
           <p>
             {records === null
@@ -85,7 +86,7 @@ export function VinylCollection({ root, setStatus, onAdd, onPrint, onChanged }: 
               : `${records.length} record${records.length === 1 ? '' : 's'}, ${trackCount} track${trackCount === 1 ? '' : 's'}. Each record is its [VINYL …] MP3s in the library.`}
           </p>
         </div>
-        <div className="sticker-actions">
+        <div className={vinyl.actions}>
           <button type="button" onClick={onPrint}>
             Print stickers
           </button>
@@ -95,9 +96,9 @@ export function VinylCollection({ root, setStatus, onAdd, onPrint, onChanged }: 
         </div>
       </div>
       <input value={filter} onChange={(event) => (setFilter(event.target.value), setPlaying(null))} placeholder="Filter by ID, release, label, catalog number, artist or title" aria-label="Filter vinyls" />
-      {records && shown.length === 0 && <p className="vinyl-empty">{records.length ? 'No record matches the filter.' : 'No vinyls yet. Add one with Add vinyl.'}</p>}
+      {records && shown.length === 0 && <p className="empty-note">{records.length ? 'No record matches the filter.' : 'No vinyls yet. Add one with Add vinyl.'}</p>}
       {shown.map((record) => (
-        <article key={record.id} className="vinyl-draft">
+        <article key={record.id} className={vinyl.record}>
           <header>
             <div>
               <h3>
@@ -105,7 +106,7 @@ export function VinylCollection({ root, setStatus, onAdd, onPrint, onChanged }: 
               </h3>
               <p>{[record.label, record.catno, record.year].filter(Boolean).join(' · ')}</p>
             </div>
-            <span className="vinyl-spacer" />
+            <span className={vinyl.spacer} />
             {confirmId === record.id ? (
               <>
                 <span>
@@ -124,7 +125,7 @@ export function VinylCollection({ root, setStatus, onAdd, onPrint, onChanged }: 
               </button>
             )}
           </header>
-          <table className="vinyl-tracks">
+          <table className={vinyl.tracks}>
             <tbody>
               {record.tracks.map((track) => (
                 <Fragment key={track.path}>
@@ -133,7 +134,7 @@ export function VinylCollection({ root, setStatus, onAdd, onPrint, onChanged }: 
                     <td>
                       {track.artist} - {track.title}
                     </td>
-                    <td className="vinyl-location">{track.location}</td>
+                    <td className={vinyl.location}>{track.location}</td>
                     <td aria-label={`${track.stars} stars`}>{'★'.repeat(track.stars)}</td>
                     <td>
                       <button type="button" className="ghost" onClick={() => setPlaying(playing === track.path ? null : track.path)}>

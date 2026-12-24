@@ -1,0 +1,71 @@
+.grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.pad {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 52px;
+  padding: 0 12px 0 14px;
+  background: var(--chassis-raised);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-m);
+  text-align: left;
+  overflow: hidden;
+}
+
+/* Cue-colour edge; the pad lights up in its colour on hover. */
+.pad::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 4px;
+  background: var(--cue);
+}
+
+.pad:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--cue) 55%, transparent);
+  background: color-mix(in srgb, var(--cue) 10%, var(--chassis-raised));
+}
+
+.pad:disabled {
+  opacity: 0.35;
+}
+
+.key {
+  font-family: var(--mono);
+  font-size: 18px;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--cue), black var(--cue-ink));
+  font-variant-numeric: tabular-nums;
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.hint {
+  margin: 0;
+  font-size: 11px;
+  color: var(--ink-faint);
+}
+
+.hint strong {
+  color: var(--ink-dim);
+  font-family: var(--mono);
+  font-weight: 500;
+}
+
+.newGenre {
+  display: flex;
+  gap: 6px;
+  max-width: 420px;
+}

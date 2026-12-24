@@ -11,6 +11,8 @@ import { TrackMeta } from './TrackMeta'
 import { byName, LIBRARIES, moveRequirements, SLOT_COUNT, type ActionEntry, type TrackInfo } from '../../shared/tracks'
 import { useMoveYear } from './useMoveYear'
 import type { Player } from './usePlayer'
+import sort from './sort.module.css'
+import styles from './SortPage.module.css'
 
 /** Runs the function named after the pressed key, or the digit handler for 1–9. */
 function useSortHotkeys(enabled: boolean, keys: Record<string, () => void>, onDigit: (digit: number) => void) {
@@ -89,10 +91,10 @@ export function SortPage({ ctx, shown, list, selectedTrack, player, actionLog }:
   )
 
   return (
-    <section className="grid" hidden={!shown}>
+    <section className={styles.grid} hidden={!shown}>
       <TrackList {...list} selectedIndex={selectedIndex} setSelectedIndex={setSelectedIndex} recentActionByTrack={recentActionByTrack} />
 
-      <section className="panel player-panel">
+      <section className={styles.playerPanel}>
         <Deck
           track={selectedTrack}
           badge={selectedTrack && recentActionByTrack.get(selectedTrack.path)}
@@ -104,9 +106,9 @@ export function SortPage({ ctx, shown, list, selectedTrack, player, actionLog }:
         />
 
         {selectedTrack && (
-          <div className="tag-strip">
-            <div className="tag-field">
-              <span className="section-label">Rating</span>
+          <div className={styles.tagStrip}>
+            <div className={sort.tagField}>
+              <span className={sort.sectionLabel}>Rating</span>
               <RatingStars
                 rating={selectedTrack.rating}
                 disabled={selectedTrack.extension !== 'mp3'}
@@ -125,7 +127,7 @@ export function SortPage({ ctx, shown, list, selectedTrack, player, actionLog }:
           </div>
         )}
         {year.releaseMatches.length > 0 && (
-          <div className="release-lookup">
+          <div className={styles.releaseMatches}>
             {year.releaseMatches.map((match) => (
               <button
                 key={`${match.year}-${match.artist}-${match.title}`}
@@ -140,7 +142,7 @@ export function SortPage({ ctx, shown, list, selectedTrack, player, actionLog }:
         )}
 
         {selectedTrack && (needsYear || needsRating) && (
-          <p className="move-warning" role="alert">
+          <p className={styles.warning} role="alert">
             {needsYear && needsRating
               ? 'Set a move year and rate the track above to enable genre selection.'
               : needsYear
@@ -158,9 +160,9 @@ export function SortPage({ ctx, shown, list, selectedTrack, player, actionLog }:
           onCreate={(name) => createGenre(ctx, name)}
         />
 
-        <div className="move-box">
-          <h3 className="section-label">Actions</h3>
-          <div className="move-actions">
+        <div className={sort.section}>
+          <h3 className={sort.sectionLabel}>Actions</h3>
+          <div className={styles.actions}>
             <button type="button" onClick={() => void undoLast(ctx)} disabled={ctx.undoStack.length === 0}>
               <svg viewBox="0 0 16 16" aria-hidden="true">
                 <path d="M6 3 2.5 6.5 6 10M3 6.5h6.5a4 4 0 0 1 0 8H7" />

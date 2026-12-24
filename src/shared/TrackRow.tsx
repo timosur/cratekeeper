@@ -1,6 +1,7 @@
 import { convertFileSrc, invoke } from '@tauri-apps/api/core'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { drawBands } from './waveform'
+import styles from './TrackRow.module.css'
 
 // Paging quickly through a genre must not decode dozens of tracks at once.
 const MAX_DECODES = 3
@@ -90,7 +91,7 @@ export function TrackRow({ path, label, info, action, setStatus, onDemand = fals
     <li ref={rowRef}>
       <button
         type="button"
-        className="primary dupe-play"
+        className={`primary ${styles.play}`}
         aria-label={`${playing ? 'Pause' : 'Play'} ${label}`}
         onClick={() => {
           const audio = audioRef.current
@@ -103,7 +104,7 @@ export function TrackRow({ path, label, info, action, setStatus, onDemand = fals
       {info}
       {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- mouse-only seeking; playing has its own button */}
       <div
-        className="wave dupe-wave"
+        className={`wave ${styles.rowWave}`}
         onClick={(event) => {
           const audio = audioRef.current
           if (!audio || !audio.duration) return
@@ -116,10 +117,10 @@ export function TrackRow({ path, label, info, action, setStatus, onDemand = fals
           <>
             <canvas ref={canvasRef} />
             <div ref={playedRef} className="wave-played" />
-            {onDemand && !bands && <span className="wave-loading">Drawing waveform…</span>}
+            {onDemand && !bands && <span className={styles.loading}>Drawing waveform…</span>}
           </>
         ) : (
-          <button type="button" className="wave-preview" aria-label={`Preview ${label}`} onClick={() => setSeen(true)}>
+          <button type="button" className={styles.preview} aria-label={`Preview ${label}`} onClick={() => setSeen(true)}>
             Preview
           </button>
         )}

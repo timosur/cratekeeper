@@ -4,6 +4,7 @@ import WaveSurfer from 'wavesurfer.js'
 import RegionsPlugin, { type Region } from 'wavesurfer.js/dist/plugins/regions.esm.js'
 import { clock } from './drafts'
 import { useSpaceToggle } from './useSpaceToggle'
+import vinyl from './vinyl.module.css'
 
 const REGION_COLOUR = 'rgba(47, 155, 255, 0.25)'
 
@@ -58,22 +59,22 @@ export function CutPanel({ source, label, busy, onSave, onClose }: Props) {
   useSpaceToggle(toggle)
 
   return (
-    <section className="vinyl-panel" aria-label={`Cut ${label}`}>
+    <section className={vinyl.panel} aria-label={`Cut ${label}`}>
       <header>
         <h4>Cut {label}</h4>
         <button type="button" className="ghost" onClick={onClose}>
           Close
         </button>
       </header>
-      <div ref={waveRef} className="vinyl-wave" />
-      <div className="vinyl-record">
+      <div ref={waveRef} className={vinyl.cutWave} />
+      <div className={vinyl.panelControls}>
         <button type="button" title="Plays the selection, or everything without one (Space)" onClick={toggle}>
           {playing ? 'Pause' : 'Play'}
         </button>
-        <span className="vinyl-times">
+        <span className={vinyl.times}>
           {selection ? `${clock(selection.start)} – ${clock(selection.end)} (${clock(selection.end - selection.start)})` : 'Drag on the waveform to select'}
         </span>
-        <span className="vinyl-spacer" />
+        <span className={vinyl.spacer} />
         <button type="button" className="primary" disabled={!selection || !!busy} onClick={() => selection && onSave(selection.start, selection.end)}>
           {busy || 'Save snippet'}
         </button>

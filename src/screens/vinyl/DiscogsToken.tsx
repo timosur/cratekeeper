@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { useState } from 'react'
+import styles from './DiscogsToken.module.css'
 
 type Props = { setStatus: (message: string) => void; fail: (error: unknown) => void; onSaved: () => void }
 
@@ -21,7 +22,7 @@ export function DiscogsToken({ setStatus, fail, onSaved }: Props) {
 
   return (
     <form
-      className="vinyl-token"
+      className={styles.token}
       onSubmit={(event) => {
         event.preventDefault()
         void saveToken()

@@ -1,6 +1,7 @@
 import { keepKeyOnButton } from '../shared/keys'
 import { LIBRARIES, type LibraryId } from '../shared/tracks'
 import type { RootProblem } from '../library/useLibraryRoot'
+import styles from './RootNotice.module.css'
 
 type Props = {
   libraryId: LibraryId
@@ -18,7 +19,7 @@ type Props = {
 export function RootNotice({ libraryId, root, problem, isLoading, onCreateIncoming, onPickRoot, onDismiss, onSwitch }: Props) {
   const { label, other } = LIBRARIES[libraryId]
   return (
-    <article className="dupe-card settings-card" role="alert">
+    <article className="card settings-card" role="alert">
       <header>
         <div>
           <h3>
@@ -37,7 +38,7 @@ export function RootNotice({ libraryId, root, problem, isLoading, onCreateIncomi
           </p>
           <code className="settings-path">{problem.root}</code>
         </div>
-        <div className="root-actions" onKeyDown={(event) => keepKeyOnButton(event.nativeEvent)}>
+        <div className={styles.actions} onKeyDown={(event) => keepKeyOnButton(event.nativeEvent)}>
           {problem.status === 'no_incoming' && (
             <button type="button" className="primary" onClick={() => onCreateIncoming(problem)} disabled={isLoading}>
               Create 00 New

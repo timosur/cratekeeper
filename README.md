@@ -141,7 +141,7 @@ Prints a sleeve sticker per vinyl record: the record ID, label and release, then
 
 The sheets are A4 with 12 stickers, 2 × 6 without gaps, 97 × 42.3 mm each.
 
-1. Click **Test page** and print it on plain paper, on **A4 at 100% scale** (not "fit to page"). Hold it against a sticker sheet; if the outlines are off, adjust `--sheet-left` and `--sheet-top` in `src/App.css`.
+1. Click **Test page** and print it on plain paper, on **A4 at 100% scale** (not "fit to page"). Hold it against a sticker sheet; if the outlines are off, adjust `--sheet-left` and `--sheet-top` in `src/screens/vinyl/PrintStickers.module.css`.
 2. Pick records, or click **Select not printed**.
 3. On a partly used sheet, set **First free sticker on the sheet** (1–12, counted left to right, top to bottom).
 4. Click **Print**, again on A4 at 100%. Afterwards answer "Did it print?"; **Yes** marks the records as printed.

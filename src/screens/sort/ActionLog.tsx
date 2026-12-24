@@ -1,17 +1,19 @@
 import type { ActionEntry } from '../../shared/tracks'
+import sort from './sort.module.css'
+import styles from './ActionLog.module.css'
 
 /** Sort screen: what happened last. */
 export function ActionLog({ actionLog }: { actionLog: ActionEntry[] }) {
   return (
-    <div className="move-box">
-      <h3 className="section-label">Recent actions</h3>
-      {actionLog.length === 0 && <p className="changelog-empty">Nothing moved yet.</p>}
+    <div className={sort.section}>
+      <h3 className={sort.sectionLabel}>Recent actions</h3>
+      {actionLog.length === 0 && <p className={styles.empty}>Nothing moved yet.</p>}
       {actionLog.length > 0 && (
-        <ul className="changelog-list">
+        <ul className={styles.list}>
           {actionLog.slice(0, 8).map((entry) => (
             <li key={entry.id}>
-              <span className="log-label">{entry.label}</span>
-              <span className="log-main">
+              <span className={styles.label}>{entry.label}</span>
+              <span className={styles.main}>
                 {entry.trackName && entry.detail
                   ? `${entry.trackName} (${entry.detail})`
                   : entry.trackName || entry.detail || '-'}

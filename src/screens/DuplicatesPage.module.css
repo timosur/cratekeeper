@@ -1,0 +1,20 @@
+.other {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--hairline);
+  color: var(--ink-dim);
+  font-size: 13px;
+}
+
+.other select {
+  width: 180px;
+}
+
+.keep {
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

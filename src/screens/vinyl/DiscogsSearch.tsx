@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { useState } from 'react'
 import { releaseIdFromUrl, type Draft } from './drafts'
+import vinyl from './vinyl.module.css'
 
 type DiscogsResult = { id: number; title: string; label: string; catno: string; year: string; format: string; thumb: string }
 
@@ -68,7 +69,7 @@ export function DiscogsSearch({ libraryId, otherRootKey, root, hasToken, setStat
     <>
       {hasToken && (
         <form
-          className="vinyl-search"
+          className={vinyl.search}
           onSubmit={(event) => {
             event.preventDefault()
             void search()
@@ -87,7 +88,7 @@ export function DiscogsSearch({ libraryId, otherRootKey, root, hasToken, setStat
       )}
 
       {duplicate && (
-        <p className="vinyl-notice" role="alert">
+        <p className={vinyl.notice} role="alert">
           This release is already in your libraries or drafts as <strong>{duplicate.existingId}</strong>.{' '}
           <button type="button" onClick={() => void createDraft(duplicate.discogsId, true)}>
             Add another copy
@@ -99,10 +100,10 @@ export function DiscogsSearch({ libraryId, otherRootKey, root, hasToken, setStat
       )}
 
       {results.length > 0 && (
-        <ul className="vinyl-results">
+        <ul className={vinyl.results}>
           {results.map((result) => (
             <li key={result.id}>
-              {result.thumb ? <img src={result.thumb} alt="" /> : <span className="vinyl-thumb" />}
+              {result.thumb ? <img src={result.thumb} alt="" /> : <span className={vinyl.thumb} />}
               <div>
                 <strong>{result.title}</strong>
                 <span>{[result.label, result.catno, result.year, result.format].filter(Boolean).join(' · ')}</span>

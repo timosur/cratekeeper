@@ -16,12 +16,12 @@ type Props = {
 export function SettingsPage({ libraryId, root, notice, isLoading, backupFolder, backingUp, onPickRoot, onPickBackupFolder }: Props) {
   const { label, hasYears } = LIBRARIES[libraryId]
   return (
-    <section className="dupes-page">
-      <div className="dupes-head">
+    <section className="page">
+      <div className="page-head">
         <h2>Settings</h2>
       </div>
       {notice}
-      <article className="dupe-card settings-card">
+      <article className="card settings-card">
         <header>
           <div>
             <h3>{label} folder</h3>

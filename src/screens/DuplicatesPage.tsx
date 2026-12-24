@@ -2,6 +2,7 @@ import { keepDuplicate } from '../library/libraryActions'
 import type { LibraryContext } from '../library/libraryContext'
 import { TrackRow } from '../shared/TrackRow'
 import { folderOf, formatDuration, LIBRARIES } from '../shared/tracks'
+import styles from './DuplicatesPage.module.css'
 
 /** Tracks that are in more than one genre folder, one group at a time. */
 export function DuplicatesPage({ ctx, dupeIndex, setDupeIndex }: { ctx: LibraryContext; dupeIndex: number; setDupeIndex: (update: (index: number) => number) => void }) {
@@ -12,8 +13,8 @@ export function DuplicatesPage({ ctx, dupeIndex, setDupeIndex }: { ctx: LibraryC
   const dupeGroup = duplicates[Math.min(dupeIndex, duplicates.length - 1)]
   const dupeFirst = dupeGroup?.[0]
   return (
-    <section className="dupes-page">
-      <div className="dupes-head">
+    <section className="page">
+      <div className="page-head">
         <h2>Duplicates</h2>
         <p>
           {duplicates.length
@@ -22,13 +23,13 @@ export function DuplicatesPage({ ctx, dupeIndex, setDupeIndex }: { ctx: LibraryC
         </p>
       </div>
       {dupeGroup && dupeFirst && (
-        <article className="dupe-card">
+        <article className="card">
           <header>
             <div>
               <h3>{dupeFirst.track.title || dupeFirst.track.file_name}</h3>
               <p>{dupeFirst.track.artist || 'Unknown artist'}</p>
             </div>
-            <nav className="dupe-pager" aria-label="Duplicates">
+            <nav className="pager" aria-label="Duplicates">
               <button type="button" aria-label="Previous duplicate" disabled={dupeIndex <= 0} onClick={() => setDupeIndex((idx) => Math.max(idx - 1, 0))}>
                 ◀
               </button>
@@ -53,12 +54,12 @@ export function DuplicatesPage({ ctx, dupeIndex, setDupeIndex }: { ctx: LibraryC
                 path={copy.track.path}
                 label={folderOf(copy.genre, copy.year)}
                 info={
-                <div className="dupe-info">
-                  <div className="dupe-where">
+                <div className="track-info">
+                  <div className="track-where">
                     <strong>{copy.genre}</strong>
                     {copy.year && <span>{copy.year}</span>}
                   </div>
-                  <div className="dupe-facts">
+                  <div className="track-facts">
                     <span>{copy.track.bpm || '---'} BPM</span>
                     <span>{copy.track.musical_key || '--'}</span>
                     <span>{formatDuration(copy.track.duration_seconds)}</span>
@@ -71,14 +72,14 @@ export function DuplicatesPage({ ctx, dupeIndex, setDupeIndex }: { ctx: LibraryC
                 </div>
                 }
                 action={
-                  <button type="button" className="primary dupe-keep" title={`Keep ${folderOf(copy.genre, copy.year)}`} onClick={() => void keepDuplicate(ctx, dupeGroup, copy)}>
+                  <button type="button" className={`primary ${styles.keep}`} title={`Keep ${folderOf(copy.genre, copy.year)}`} onClick={() => void keepDuplicate(ctx, dupeGroup, copy)}>
                     Keep {copy.genre}
                   </button>
                 }
               />
             ))}
           </ul>
-          <footer className="dupe-other">
+          <footer className={styles.other}>
             <span>None of these genres?</span>
             <select
               aria-label="Move to another genre"

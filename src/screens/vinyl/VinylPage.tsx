@@ -6,6 +6,7 @@ import { DiscogsToken } from './DiscogsToken'
 import { DraftEditor } from './DraftEditor'
 import { DraftList } from './DraftList'
 import type { Draft, Tools } from './drafts'
+import vinyl from './vinyl.module.css'
 
 const TOKEN_REJECTED = 'Discogs rejected the token.'
 
@@ -45,14 +46,14 @@ export function VinylPage({ libraryId, otherRootKey, root, setStatus, onDraftCou
 
 
   return (
-    <section className="vinyl-page">
-      <div className="dupes-head">
+    <section className="page">
+      <div className="page-head">
         <h2>Add vinyl</h2>
         <p>Find the release on Discogs, give every track a snippet, then finish it into the incoming folder.</p>
       </div>
 
       {missingTools.length > 0 && (
-        <p className="vinyl-notice" role="alert">
+        <p className={vinyl.notice} role="alert">
           {missingTools.join(' and ')} {missingTools.length > 1 ? 'are' : 'is'} missing. Snippets need it: run{' '}
           <code>brew install {missingTools.join(' ')}</code> in Terminal, then reopen this screen.
         </p>

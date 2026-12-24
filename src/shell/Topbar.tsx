@@ -1,11 +1,12 @@
 import { keepKeyOnButton } from '../shared/keys'
 import { ThemeButton } from './ThemeButton'
 import { LIBRARIES, type LibraryId } from '../shared/tracks'
+import styles from './Topbar.module.css'
 
 // Jog-wheel ring with level bars sorted low to high; the bars pump while a track plays.
 function Logo({ live }: { live: boolean }) {
   return (
-    <svg className={`logo${live ? ' live' : ''}`} viewBox="0 0 64 64" width="26" height="26" aria-hidden="true">
+    <svg className={live ? `${styles.logo} ${styles.live}` : styles.logo} viewBox="0 0 64 64" width="26" height="26" aria-hidden="true">
       <circle cx="32" cy="32" r="27" fill="none" style={{ stroke: 'var(--logo-ring)' }} strokeWidth="5" />
       <path d="M32 5 A27 27 0 0 1 59 32" fill="none" style={{ stroke: 'var(--deck-blue)' }} strokeWidth="5" strokeLinecap="round" />
       {[14, 20, 26, 32].map((height, idx) => (
@@ -34,19 +35,19 @@ type Props = {
 export function Topbar({ libraryId, open, live, isLoading, backingUp, backupFolder, onSwitch, onRescan, onExportXml, onBackUp, onExportDb }: Props) {
   const { label } = LIBRARIES[libraryId]
   return (
-    <header className="topbar">
-      <div className="brand">
+    <header className={styles.topbar}>
+      <div className={styles.brand}>
         <Logo live={live} />
         <h1>Cratekeeper</h1>
       </div>
-      <div className="library-switch" role="group" aria-label="Library" onKeyDown={(event) => keepKeyOnButton(event.nativeEvent)}>
+      <div className={styles.librarySwitch} role="group" aria-label="Library" onKeyDown={(event) => keepKeyOnButton(event.nativeEvent)}>
         {(Object.keys(LIBRARIES) as LibraryId[]).map((id) => (
           <button key={id} type="button" aria-pressed={id === libraryId} onClick={() => onSwitch(id)}>
             {LIBRARIES[id].label}
           </button>
         ))}
       </div>
-      <div className="top-actions">
+      <div className={styles.actions}>
         <ThemeButton />
         <button type="button" className="ghost" onClick={onRescan} disabled={isLoading}>
           Rescan
@@ -56,7 +57,7 @@ export function Topbar({ libraryId, open, live, isLoading, backingUp, backupFold
         </button>
         <button
           type="button"
-          className="primary backup-button"
+          className={`primary ${styles.backupButton}`}
           onClick={onBackUp}
           disabled={!open || backingUp}
           aria-busy={backingUp}

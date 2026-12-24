@@ -20,7 +20,7 @@ import { useLibraryRoot } from './library/useLibraryRoot'
 import { usePlayer } from './screens/sort/usePlayer'
 import { VinylCollection } from './screens/vinyl/VinylCollection'
 import { VinylPage } from './screens/vinyl/VinylPage'
-import './App.css'
+import styles from './App.module.css'
 
 const ACTIVE_LIBRARY_KEY = 'activeLibrary'
 const BACKUP_STORAGE_KEY = 'backupFolder'
@@ -212,7 +212,7 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
     })
 
   return (
-    <main className="app-shell">
+    <main className={styles.shell}>
       <Topbar
         libraryId={libraryId}
         open={!!root}
@@ -227,7 +227,7 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
         onExportDb={() => void exportDb(ctx)}
       />
 
-      <div className="workspace">
+      <div className={styles.workspace}>
       <SideNav
         page={page}
         goTo={goTo}
@@ -239,8 +239,8 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
         }}
       />
       {shownPage === 'blocked' && (
-        <section className="dupes-page">
-          <div className="dupes-head">
+        <section className="page">
+          <div className="page-head">
             <h2>{label}</h2>
           </div>
           {rootNotice}
@@ -270,10 +270,10 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
       {shownPage === 'unrated' && <UnratedPage ctx={ctx} />}
       <SortPage ctx={ctx} shown={shownPage === 'sort'} list={list} selectedTrack={selectedTrack} player={player} actionLog={actionLog} />
       </div>
-      <footer className="status">
-        <span className="status-event">{statuses[page] || summary()}</span>
+      <footer className={styles.status}>
+        <span className={styles.statusEvent}>{statuses[page] || summary()}</span>
         {backup && (
-          <span className="status-backup" title={backup.text}>
+          <span className={styles.statusBackup} title={backup.text}>
             {backup.text}
           </span>
         )}
@@ -304,7 +304,7 @@ function App() {
 
   // The pressed button went away with the previous library's screens.
   useEffect(() => {
-    if (refocusRef.current) document.querySelector<HTMLElement>('.library-switch [aria-pressed="true"]')?.focus()
+    if (refocusRef.current) document.querySelector<HTMLElement>('[aria-label="Library"] [aria-pressed="true"]')?.focus()
     refocusRef.current = false
   }, [libraryId])
 
@@ -366,7 +366,7 @@ function App() {
         setAskPrinted={(ids) => setAskPrinted((all) => ({ ...all, [libraryId]: ids }))}
         onVinylChanged={() => setVinylChanges((count) => count + 1)}
       />
-      {toast && <div className="toast">{toast.message}</div>}
+      {toast && <div className={styles.toast}>{toast.message}</div>}
     </>
   )
 }
