@@ -116,7 +116,7 @@ Before the first use:
 How it works:
 
 1. Search Discogs by artist, title, catalog number or barcode, or paste a Discogs release URL, and pick the release. If its label and catalog number are already in either library, the screen asks before adding another copy.
-2. The release becomes a **draft** with the next free record ID (`000001`, `000002`, …) and the Discogs tracklist, which you can edit.
+2. The release becomes a **draft** with the next free record ID (`000001`, `000002`, …) and the Discogs tracklist, which you can edit. Tracks that already carry a rating show it as stars, with or without a snippet; **✕** removes a track you don't want.
 3. For each track, **Record** it from an audio input. A live waveform shows the input while recording, and the whole recording is saved when you stop. A saved snippet's waveform appears under the track, where you can play it. To cut it down later, click **Cut**, drag over the part on the waveform and click **Save snippet**; the rest is dropped.
 4. When every track has a snippet, **Finish** writes `[VINYL 000123-A1] Artist - Title.mp3` per track into the incoming folder and removes the draft. The title tag is `[VINYL 000123-A1] Title`, so the record ID shows on the CDJ. Genre and rating are left for you to set while sorting.
 

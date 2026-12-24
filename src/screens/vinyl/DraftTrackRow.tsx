@@ -47,6 +47,9 @@ export function DraftTrackRow({ track, index, dir, tools, saving, locked, panelO
             />
           </td>
         ))}
+        <td className={vinyl.rating} aria-label={track.rating ? `${track.rating} stars` : 'Not rated'}>
+          {'★'.repeat(track.rating ?? 0)}
+        </td>
         <td>
           <SnippetCell
             hasSnippet={!!track.snippet}
@@ -75,7 +78,7 @@ export function DraftTrackRow({ track, index, dir, tools, saving, locked, panelO
       </tr>
       {track.snippet && (
         <tr key={track.snippet}>
-          <td colSpan={5}>
+          <td colSpan={6}>
             {/* Recording and cutting have their own audio; nothing else may play over it. */}
             <ul className={vinyl.player} inert={panelHasAudio}>
               <TrackRow path={`${dir}/${track.snippet}`} label={`${track.artist} - ${track.title}`} setStatus={setStatus} />

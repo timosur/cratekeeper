@@ -59,6 +59,7 @@ export function DraftEditor({ tools, ...options }: DraftOptions & { tools: Tools
             <th>Pos.</th>
             <th>Artist</th>
             <th>Title</th>
+            <th>Rating</th>
             <th>Snippet</th>
             <th aria-label="Actions" />
           </tr>

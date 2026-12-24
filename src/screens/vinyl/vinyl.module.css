@@ -135,6 +135,11 @@
   gap: 6px;
 }
 
+.rating {
+  white-space: nowrap;
+  color: var(--warn-amber);
+}
+
 .missing {
   color: var(--warn-amber);
   font-size: 12px;
