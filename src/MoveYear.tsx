@@ -1,0 +1,45 @@
+type Props = {
+  tagYear: string | undefined
+  manualYear: string | undefined
+  setManualYear: (year: string | undefined) => void
+  isLookingUp: boolean
+  onLookUp: () => void
+}
+
+/** Sort screen: the year folder the track moves into. */
+export function MoveYear({ tagYear, manualYear, setManualYear, isLookingUp, onLookUp }: Props) {
+  return (
+    <div className="tag-field">
+      <span className="section-label">Move year</span>
+      <div className="year-controls">
+        <input
+          aria-label="Move year"
+          inputMode="numeric"
+          maxLength={4}
+          placeholder={tagYear ?? 'YYYY'}
+          value={manualYear ?? ''}
+          onChange={(event) => {
+            const year = event.target.value
+            if (/^\d{0,4}$/.test(year)) setManualYear(year || undefined)
+          }}
+        />
+        <button
+          type="button"
+          onClick={onLookUp}
+          disabled={isLookingUp}
+          title="Searches MusicBrainz by the title and artist tags and lists first-release years. Missing tags or no match open a Google search."
+        >
+          {isLookingUp ? 'Finding…' : 'Find'}
+        </button>
+        <button type="button" onClick={() => setManualYear(String(new Date().getFullYear()))}>
+          Current year
+        </button>
+        {tagYear && manualYear && (
+          <button type="button" className="ghost" onClick={() => setManualYear(undefined)}>
+            Reset
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}

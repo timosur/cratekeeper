@@ -6,7 +6,11 @@ macOS app (Tauri 2: Rust in `src-tauri/`, React in `src/`) that sorts a DJ's mus
 
 | Looking for | Read |
 |---|---|
-| App shell, Sort, Duplicates, Unrated, Settings, hotkeys | `src/App.tsx` |
+| App shell, status bar, global hotkeys | `src/App.tsx`, `src/Topbar.tsx`, `src/SideNav.tsx` |
+| Sort screen and its hotkeys / Duplicates / Unrated / Settings | `src/SortPage.tsx` / `src/DuplicatesPage.tsx` / `src/UnratedPage.tsx` / `src/SettingsPage.tsx` |
+| Moving, deleting, rating, undo and export from the UI | `src/libraryActions.ts` |
+| Opening a library folder / what was read from it / the player | `src/useLibraryRoot.ts` / `src/useLibraryData.ts` / `src/usePlayer.ts` |
+| Rules without React or Tauri, with tests | `src/tracks.ts` |
 | Library screen / shared track row | `src/Library.tsx` / `src/TrackRow.tsx` |
 | Vinyls and Add vinyl / sticker printing | `src/Vinyl.tsx` / `src/PrintStickers.tsx`, `src/sticker.ts` |
 | Scanning, moves, undo, tags, waveforms, rekordbox XML and database | `src-tauri/src/lib.rs` |

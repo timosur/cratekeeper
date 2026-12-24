@@ -1,0 +1,31 @@
+import { useState } from 'react'
+
+// Clicking the current star count clears the rating.
+export function RatingStars({ rating, disabled, onRate }: { rating: number; disabled?: boolean; onRate: (stars: number) => void }) {
+  const [hover, setHover] = useState(0)
+  return (
+    <div className="stars" role="group" aria-label="Rating" onMouseLeave={() => setHover(0)}>
+      {[1, 2, 3, 4, 5].map((stars) => (
+        <button
+          key={stars}
+          type="button"
+          className={(hover || rating) >= stars ? 'star lit' : 'star'}
+          aria-label={`${stars} star${stars > 1 ? 's' : ''}`}
+          aria-pressed={rating >= stars}
+          disabled={disabled}
+          title={
+            disabled
+              ? 'Ratings can only be saved to MP3 files'
+              : stars === 5
+                ? '5 stars: goes into Alltime Favs on rekordbox export'
+                : undefined
+          }
+          onMouseEnter={() => setHover(stars)}
+          onClick={() => onRate(rating === stars ? 0 : stars)}
+        >
+          {(hover || rating) >= stars ? '★' : '☆'}
+        </button>
+      ))}
+    </div>
+  )
+}

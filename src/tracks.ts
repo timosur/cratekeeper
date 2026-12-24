@@ -1,0 +1,138 @@
+// Types and rules shared by the screens. No React or Tauri in here, so it can be tested on its own.
+
+export type Page = 'library' | 'sort' | 'duplicates' | 'vinyls' | 'stickers' | 'vinyl' | 'unrated' | 'settings'
+
+export type LibraryId = 'electronic' | 'commercial'
+// Commercial has genre folders without years.
+export const LIBRARIES = {
+  electronic: { label: 'Electronic', rootKey: 'libraryRoot', other: 'commercial', hasYears: true },
+  commercial: { label: 'Commercial', rootKey: 'libraryRoot.commercial', other: 'electronic', hasYears: false },
+} as const
+
+type TagField = { key: string; value: string }
+
+export type TrackInfo = {
+  path: string
+  file_name: string
+  extension: string
+  size_bytes: number
+  created_epoch: number
+  modified_epoch: number
+  duration_seconds?: number
+  bitrate_kbps?: number
+  title?: string
+  artist?: string
+  album?: string
+  genre?: string
+  year?: string
+  bpm?: string
+  musical_key?: string
+  rating: number
+  tags: TagField[]
+}
+
+export type DuplicateCopy = { genre: string; year: string; track: TrackInfo }
+
+type MoveAction = { from_path: string; to_path: string }
+type RatingAction = { rated: DuplicateCopy; index: number }
+export type UndoEntry = MoveAction | RatingAction
+
+export type ActionEntry = {
+  id: number
+  label: string
+  detail?: string
+  trackPath?: string
+  trackName?: string
+  at: number
+}
+
+export type SortMode = 'name' | 'genre' | 'created' | 'modified'
+
+/** Genres on the pads and the keys 1–9. */
+export const SLOT_COUNT = 9
+
+export const folderOf = (genre: string, year: string) => (year ? `${genre}/${year}` : genre)
+export const fileNameFromPath = (path: string) => path.split('/').pop() || path
+export const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base' })
+
+export function formatDuration(seconds?: number) {
+  if (!seconds || seconds < 0) return '-'
+  const total = Math.round(seconds)
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
+}
+
+/** Unique name in _BACKUP_ORGANIZE/_TRASH so the move never conflicts and undo can restore it. */
+export function trashPathFor(root: string, path: string, now: number) {
+  const name = fileNameFromPath(path)
+  const dotIndex = name.lastIndexOf('.')
+  const uniqueName = dotIndex > 0 ? `${name.slice(0, dotIndex)} (${now})${name.slice(dotIndex)}` : `${name} (${now})`
+  return `${root}/_BACKUP_ORGANIZE/_TRASH/${uniqueName}`
+}
+
+/** The incoming tracks that match the search, in the chosen order. */
+export function filterTracks(tracks: TrackInfo[], search: string, sortMode: SortMode) {
+  const q = search.trim().toLowerCase()
+  const list = tracks.filter((track) => {
+    if (!q) return true
+    const hay = [track.file_name, track.title, track.artist, track.genre, track.album].filter(Boolean).join(' ').toLowerCase()
+    return hay.includes(q)
+  })
+  return list.sort((a, b) => {
+    if (sortMode === 'genre') return (a.genre ?? '').localeCompare(b.genre ?? '') || a.file_name.localeCompare(b.file_name)
+    if (sortMode === 'created') return b.created_epoch - a.created_epoch || a.file_name.localeCompare(b.file_name)
+    if (sortMode === 'modified') return b.modified_epoch - a.modified_epoch || a.file_name.localeCompare(b.file_name)
+    return a.file_name.localeCompare(b.file_name)
+  })
+}
+
+const fourDigits = (year?: string) => (year && /^\d{4}$/.test(year) ? year : undefined)
+
+/** What a track still needs before it can move into a genre. A typed year wins over the tag. */
+export function moveRequirements(track: TrackInfo | undefined, manualYear: string | undefined, hasYears: boolean) {
+  const tagYear = fourDigits(track?.year)
+  const moveYear = fourDigits(manualYear) || tagYear
+  return {
+    tagYear,
+    moveYear,
+    needsYear: hasYears && !moveYear,
+    // Only MP3s can store a rating, so other formats move without one.
+    needsRating: track?.extension === 'mp3' && !track.rating,
+  }
+}
+
+/** Puts a track whose rating was undone back where it was in the list. */
+export function restoreUnrated(current: DuplicateCopy[], rated: DuplicateCopy, index: number) {
+  const others = current.filter((copy) => copy.track.path !== rated.track.path)
+  return [...others.slice(0, index), rated, ...others.slice(index)]
+}
+
+type SummaryState = {
+  page: Page
+  label: string
+  notOpen: boolean
+  isLoading: boolean
+  incomingName: string
+  trackCount: number
+  duplicateCount: number
+  /** null until the first check is done */
+  unratedCount: number | null
+  library: { track: { file_name: string }; location: string }[] | null
+}
+
+/** What the status bar shows while the screen has no event to report. */
+export function statusSummary({ page, label, notOpen, isLoading, incomingName, trackCount, duplicateCount, unratedCount, library }: SummaryState) {
+  const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
+  if (page === 'vinyl') return 'Search Discogs or open a draft'
+  if (page === 'settings') return 'Folders are remembered on this Mac'
+  if (notOpen) return `${label} is not open`
+  if (isLoading || !library) return `${label}: reading the library…`
+  if (page === 'sort') return trackCount ? `${label}: ${count(trackCount, 'track')} to sort in ${incomingName}` : `${label}: nothing to sort in ${incomingName}`
+  if (page === 'duplicates') return `${label}: ${duplicateCount ? `${count(duplicateCount, 'duplicate')} to resolve` : 'no duplicates'}`
+  if (page === 'unrated') return unratedCount === null ? `${label}: checking ratings…` : `${label}: ${unratedCount ? `${count(unratedCount, 'track')} to rate` : 'no missing ratings'}`
+  if (page === 'vinyls' || page === 'stickers') {
+    const ids = library.flatMap((entry) => entry.track.file_name.match(/^\[VINYL (\d{6})-/)?.[1] ?? [])
+    return `${label}: ${count(new Set(ids).size, 'record')}, ${count(ids.length, 'vinyl track')}`
+  }
+  const incoming = library.filter((entry) => entry.location.split('/')[0]?.toLowerCase() === incomingName.toLowerCase()).length
+  return `${label}: ${count(library.length, 'MP3')}, ${library.length - incoming} sorted, ${incoming} in ${incomingName}`
+}

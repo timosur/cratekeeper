@@ -1,0 +1,277 @@
+import { invoke } from '@tauri-apps/api/core'
+import type { LibraryContext } from './libraryContext'
+import { byName, fileNameFromPath, folderOf, LIBRARIES, restoreUnrated, trashPathFor, type DuplicateCopy, type TrackInfo, type UndoEntry } from './tracks'
+
+type MovePlan = { target_dir: string; target_path: string; rename_candidate: string; conflict: boolean }
+type MoveResult = { status: string; moved_to?: string }
+
+const pushUndo = (ctx: LibraryContext, entry: UndoEntry) => ctx.setUndoStack((stack) => [entry, ...stack].slice(0, 100))
+
+function report(ctx: LibraryContext, message: string) {
+  ctx.showToast(message)
+  ctx.setStatus(message)
+}
+
+function moveToTrash(root: string, path: string) {
+  const trashTarget = trashPathFor(root, path, Date.now())
+  return invoke<MoveResult>('execute_move', {
+    request: { source_path: path, target_path: trashTarget, rename_candidate: trashTarget, conflict: false },
+  })
+}
+
+/** Library screen: trashes any MP3 of the library. */
+export async function deleteLibraryTrack(ctx: LibraryContext, path: string) {
+  const { data } = ctx
+  const name = fileNameFromPath(path)
+  try {
+    const result = await moveToTrash(ctx.root, path)
+    const movedTo = result.moved_to
+    if (!movedTo) throw new Error(`Trash move returned: ${result.status}`)
+    pushUndo(ctx, { from_path: movedTo, to_path: path })
+    data.setLibrary((current) => current && current.filter((entry) => entry.track.path !== path))
+    data.setTracks((current) => current.filter((track) => track.path !== path))
+    ctx.appendAction({ label: 'Moved to Trash', detail: movedTo, trackPath: path, trackName: name })
+    report(ctx, `Moved to trash: ${name}`)
+    void data.loadLibrary()
+    void data.loadUnrated()
+    void data.loadDuplicates()
+  } catch (error) {
+    report(ctx, `Delete failed: ${String(error)}`)
+  }
+}
+
+/** Sort screen: trashes the selected incoming track. */
+export async function deleteIncomingTrack(ctx: LibraryContext, track: TrackInfo) {
+  try {
+    ctx.showToast(`Moving to trash: ${track.file_name}`)
+    const result = await moveToTrash(ctx.root, track.path)
+    if (result.status !== 'moved') throw new Error(`Trash move returned: ${result.status}`)
+    if (result.moved_to) pushUndo(ctx, { from_path: result.moved_to, to_path: track.path })
+    ctx.appendAction({ label: 'Moved to Trash', detail: result.moved_to || 'via delete action', trackPath: track.path, trackName: track.file_name })
+    ctx.data.setTracks((current) => current.filter((entry) => entry.path !== track.path))
+    report(ctx, `Moved to trash: ${track.file_name}`)
+  } catch (error) {
+    report(ctx, `Delete failed: ${String(error)}`)
+  }
+}
+
+function askAboutConflict(fileName: string) {
+  const answer = window.prompt(`Konflikt fuer ${fileName}\n[s]kip | [r]ename | [o]verwrite`, 'r')
+  const normalized = (answer ?? 's').trim().toLowerCase()
+  if (normalized.startsWith('o')) return 'overwrite'
+  if (normalized.startsWith('r')) return 'rename'
+  return 'skip'
+}
+
+/** Moves an incoming track that has all it needs into a genre; `year` is empty for Commercial. */
+export async function moveIncomingTrack(ctx: LibraryContext, track: TrackInfo, genre: string, year: string) {
+  const { libraryId, root, data, setStatus, showToast, appendAction } = ctx
+  try {
+    if (!data.genres.some((entry) => entry.toLowerCase() === genre.toLowerCase())) {
+      setStatus(`Genre does not exist: ${genre}. Use Create Genre first.`)
+      return
+    }
+    const plan = await invoke<MovePlan>('plan_move', {
+      request: { library: libraryId, root, source_path: track.path, target_genre: genre, year },
+    })
+    const decision = plan.conflict ? askAboutConflict(track.file_name) : undefined
+    const result = await invoke<MoveResult>('execute_move', {
+      request: { source_path: track.path, target_path: plan.target_path, rename_candidate: plan.rename_candidate, conflict: plan.conflict, decision },
+    })
+    if (result.status === 'skipped') {
+      appendAction({ label: 'Skipped', trackPath: track.path, trackName: track.file_name })
+      report(ctx, `Skipped: ${track.file_name}`)
+      return
+    }
+    if (result.moved_to) pushUndo(ctx, { from_path: result.moved_to, to_path: track.path })
+    appendAction({ label: 'Moved to Genre', detail: genre, trackPath: track.path, trackName: track.file_name })
+    showToast(`Moved: ${track.file_name} -> ${genre}`)
+    data.setTracks((current) => current.filter((entry) => entry.path !== track.path))
+    setStatus(`Moved: ${track.file_name} -> ${genre}`)
+    // The file may now sit next to a same-named copy in another genre.
+    void data.loadDuplicates()
+  } catch (error) {
+    setStatus(String(error))
+  }
+}
+
+export async function rateIncomingTrack(ctx: LibraryContext, path: string, stars: number) {
+  try {
+    await invoke('set_track_rating', { request: { path, stars } })
+    ctx.data.setTracks((current) => current.map((track) => (track.path === path ? { ...track, rating: stars } : track)))
+    ctx.setStatus(stars ? `Rated ${fileNameFromPath(path)}: ${stars} star${stars > 1 ? 's' : ''}` : `Cleared rating: ${fileNameFromPath(path)}`)
+  } catch (error) {
+    ctx.setStatus(String(error))
+  }
+}
+
+/** Rates the shown unrated track. It leaves the list, so the next one moves into its place. */
+export async function rateUnrated(ctx: LibraryContext, stars: number) {
+  const { unratedCopy, unratedPos, ratingBusyRef, setUnrated, setUnratedIndex, recheckUnrated } = ctx.data
+  if (!unratedCopy || ratingBusyRef.current) return
+  const { path, file_name, title } = unratedCopy.track
+  ratingBusyRef.current = true
+  try {
+    await invoke('set_track_rating', { request: { path, stars } })
+    setUnrated((current) => current && current.filter((copy) => copy.track.path !== path))
+    recheckUnrated()
+    setUnratedIndex(unratedPos)
+    pushUndo(ctx, { rated: unratedCopy, index: unratedPos })
+    ctx.setStatus(`Rated ${title || file_name}: ${stars} star${stars > 1 ? 's' : ''}`)
+  } catch (error) {
+    report(ctx, String(error))
+  } finally {
+    ratingBusyRef.current = false
+  }
+}
+
+/** Moves the kept duplicate to another genre (same year). */
+async function moveKept(ctx: LibraryContext, keep: DuplicateCopy, targetGenre: string) {
+  const { path } = keep.track
+  const plan = await invoke<MovePlan>('plan_move', {
+    request: { library: ctx.libraryId, root: ctx.root, source_path: path, target_genre: targetGenre, year: keep.year },
+  })
+  const result = await invoke<MoveResult>('execute_move', {
+    request: {
+      source_path: path,
+      target_path: plan.target_path,
+      rename_candidate: plan.rename_candidate,
+      conflict: plan.conflict,
+      // Never overwrite: a same-named file there is a different case spelling, keep both.
+      decision: plan.conflict ? 'rename' : undefined,
+    },
+  })
+  if (result.moved_to) pushUndo(ctx, { from_path: result.moved_to, to_path: path })
+}
+
+/** Keeps one copy and trashes the rest; with targetGenre the kept copy then moves to that genre. */
+export async function keepDuplicate(ctx: LibraryContext, group: DuplicateCopy[], keep: DuplicateCopy, targetGenre?: string) {
+  document.querySelectorAll('audio').forEach((audio) => audio.pause())
+  try {
+    for (const copy of group) {
+      if (copy === keep) continue
+      const result = await moveToTrash(ctx.root, copy.track.path)
+      if (result.moved_to) pushUndo(ctx, { from_path: result.moved_to, to_path: copy.track.path })
+    }
+    const name = keep.track.title || keep.track.file_name
+    const trashed = group.length - 1
+    if (targetGenre) await moveKept(ctx, keep, targetGenre)
+    const keptIn = folderOf(targetGenre || keep.genre, keep.year)
+    ctx.appendAction({ label: 'Duplicate resolved', detail: `kept ${keptIn}`, trackPath: keep.track.path, trackName: name })
+    const left = (await ctx.data.loadDuplicates())?.length
+    report(
+      ctx,
+      `Resolved: ${name} ${targetGenre ? 'moved to' : 'kept in'} ${keptIn}, ${trashed} cop${trashed > 1 ? 'ies' : 'y'} moved to trash` +
+        (left === undefined ? '' : left ? ` · ${left} left` : ' · all duplicates resolved'),
+    )
+  } catch (error) {
+    report(ctx, `Resolving duplicate failed: ${String(error)}`)
+    await ctx.data.loadDuplicates()
+  } finally {
+    // The trashed or moved copies may have been listed as unrated.
+    void ctx.data.loadUnrated()
+  }
+}
+
+export async function undoLast(ctx: LibraryContext) {
+  const { data, setStatus } = ctx
+  const [last] = ctx.undoStack
+  if (!last) {
+    setStatus('Nothing to undo.')
+    return
+  }
+  if (!ctx.root) {
+    setStatus(`Undo needs the ${LIBRARIES[ctx.libraryId].label} folder to be open.`)
+    return
+  }
+  try {
+    if ('rated' in last) {
+      const { rated, index } = last
+      await invoke('set_track_rating', { request: { path: rated.track.path, stars: 0 } })
+      ctx.setUndoStack((stack) => stack.filter((entry) => entry !== last))
+      data.setUnrated((current) => current && restoreUnrated(current, rated, index))
+      data.recheckUnrated()
+      data.setUnratedIndex(index)
+      if (ctx.page === 'library') void data.loadLibrary()
+      report(ctx, `Undo: rating of ${rated.track.title || rated.track.file_name} removed`)
+      return
+    }
+    const restoredName = fileNameFromPath(last.to_path)
+    await invoke('undo_move', { request: last })
+    ctx.setUndoStack((stack) => stack.filter((entry) => entry !== last))
+    await data.refresh()
+    ctx.appendAction({ label: 'Undone', detail: 'restored to incoming', trackPath: last.to_path, trackName: restoredName })
+    ctx.showToast(`Undo: ${restoredName}`)
+    setStatus(`Undo: ${restoredName} restored`)
+  } catch (error) {
+    setStatus(String(error))
+  }
+}
+
+/** True once the genre folder exists, so the caller can clear its input. */
+export async function createGenre(ctx: LibraryContext, name: string) {
+  const { data, setStatus } = ctx
+  const genre = name.trim()
+  if (!genre) {
+    setStatus('Type a new genre name first.')
+    return false
+  }
+  if (data.genres.some((entry) => entry.toLowerCase() === genre.toLowerCase())) {
+    setStatus(`Genre already exists: ${genre}`)
+    return false
+  }
+  try {
+    await invoke('create_genre', { request: { root: ctx.root, genre } })
+    data.setGenres((current) => [...current, genre].sort(byName))
+    ctx.appendAction({ label: 'Genre created', detail: genre })
+    report(ctx, `Created genre: ${genre}`)
+    return true
+  } catch (error) {
+    setStatus(String(error))
+    return false
+  }
+}
+
+// Exports copy duplicates into rekordbox as they are, so that is when to point at them.
+function warnDuplicates({ data: { duplicates }, showToast }: LibraryContext) {
+  if (duplicates.length)
+    showToast(`${duplicates.length} duplicate track${duplicates.length > 1 ? 's' : ''} were exported as is. Resolve them under Duplicates (⌘3).`)
+}
+
+export async function exportXml(ctx: LibraryContext) {
+  const { libraryId, root, setStatus } = ctx
+  try {
+    const result = await invoke<{ folder_count: number; playlist_count: number; track_count: number; output_path: string }>('export_rekordbox_xml', {
+      request: { library: libraryId, root, output_path: `${root}/rekordbox.xml` },
+    })
+    setStatus(
+      `${LIBRARIES[libraryId].label} exported as XML: ${result.output_path} (${result.folder_count} folders, ${result.playlist_count} playlists, ${result.track_count} tracks)`,
+    )
+    warnDuplicates(ctx)
+  } catch (error) {
+    setStatus(String(error))
+  }
+}
+
+export async function exportDb(ctx: LibraryContext) {
+  const { libraryId, root, setStatus } = ctx
+  try {
+    const result = await invoke<{
+      playlist_count: number
+      added_count: number
+      existing_count: number
+      deleted_count: number
+      relocated_count: number
+      removed_count: number
+      favorite_count: number
+      refused: string[]
+    }>('export_rekordbox_db', { request: { library: libraryId, root } })
+    setStatus(
+      `${LIBRARIES[libraryId].label} written to rekordbox DB: ${result.added_count} added, ${result.existing_count} already there, ${result.playlist_count} playlists, ${result.favorite_count} alltime favs, ${result.deleted_count} stale playlists deleted, ${result.relocated_count} moved tracks relocated, ${result.removed_count} missing tracks removed` +
+        (result.refused.length ? ` | refused: ${result.refused.join('; ')}` : ''),
+    )
+    warnDuplicates(ctx)
+  } catch (error) {
+    setStatus(String(error))
+  }
+}
