@@ -1,0 +1,797 @@
+//! and finished releases as tagged `[VINYL <id>-<position>] …` MP3s in the incoming folder.
+
+use lofty::config::WriteOptions;
+use lofty::file::TaggedFileExt;
+use lofty::picture::{Picture, PictureType};
+use lofty::prelude::{Accessor, ItemKey, TagExt};
+use lofty::tag::{Tag, TagType};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::HashSet;
+use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
+use std::thread;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tauri::Emitter;
+use walkdir::WalkDir;
+
+const DRAFTS_DIR: [&str; 2] = ["_VINYL", "drafts"];
+const DRAFT_FILE: &str = "draft.json";
+const KEYCHAIN_SERVICE: &str = "cratekeeper";
+const KEYCHAIN_USER: &str = "discogs";
+const USER_AGENT: &str = concat!("Cratekeeper/", env!("CARGO_PKG_VERSION"), " +https://github.com/timosur/cratekeeper");
+pub const TOKEN_REJECTED: &str = "Discogs rejected the token.";
+
+#[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq)]
+#[serde(default)]
+pub struct DraftTrack {
+    pub position: String,
+    pub artist: String,
+    pub title: String,
+    /// File name of the cut snippet inside the draft folder.
+    pub snippet: Option<String>,
+}
+
+/// Also the format the one-off vinyl-manager migration writes, so every field is optional.
+#[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq)]
+#[serde(default)]
+pub struct Draft {
+    pub id: String,
+    pub discogs_id: Option<u64>,
+    pub discogs_url: String,
+    pub artist: String,
+    pub title: String,
+    pub label: String,
+    pub catno: String,
+    pub year: String,
+    pub format: String,
+    pub styles: String,
+    pub notes: String,
+    pub cover_url: String,
+    pub videos: Vec<Video>,
+    pub tracks: Vec<DraftTrack>,
+}
+
+// ---------- Record IDs, prefix, drafts ----------
+
+/// `000123` from a file name starting with `[VINYL 000123-`.
+fn vinyl_id_of(name: &str) -> Option<u32> {
+    let rest = name.strip_prefix("[VINYL ")?;
+    let digits = rest.get(..6)?;
+    (digits.bytes().all(|b| b.is_ascii_digit()) && rest[6..].starts_with('-')).then(|| digits.parse().ok())?
+}
+
+/// Title without a leading `[VINYL …]` prefix.
+pub fn strip_vinyl_prefix(title: &str) -> &str {
+    match title.strip_prefix("[VINYL ").and_then(|rest| rest.find(']').map(|end| &rest[end + 1..])) {
+        Some(rest) => rest.trim_start(),
+        None => title,
+    }
+}
+
+fn valid_id(id: &str) -> Result<(), String> {
+    // The ID becomes a folder name: never let it climb out of the drafts folder.
+    if id.len() == 6 && id.bytes().all(|b| b.is_ascii_digit()) {
+        Ok(())
+    } else {
+        Err(format!("Invalid record ID \"{id}\"."))
+    }
+}
+
+fn drafts_dir(root: &Path) -> PathBuf {
+    DRAFTS_DIR.iter().fold(root.to_path_buf(), |path, part| path.join(part))
+}
+
+fn draft_dir(root: &Path, id: &str) -> Result<PathBuf, String> {
+    valid_id(id)?;
+    Ok(drafts_dir(root).join(id))
+}
+
+fn draft_ids(root: &Path) -> Vec<String> {
+    let mut ids: Vec<String> = fs::read_dir(drafts_dir(root))
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .map(|entry| entry.file_name().to_string_lossy().to_string())
+        .filter(|name| valid_id(name).is_ok())
+        .collect();
+    ids.sort();
+    ids
+}
+
+fn next_id(root: &Path) -> String {
+    let in_library = WalkDir::new(root)
+        .into_iter()
+        .filter_map(Result::ok)
+        .filter_map(|entry| vinyl_id_of(&entry.file_name().to_string_lossy()));
+    let in_drafts = draft_ids(root).into_iter().filter_map(|id| id.parse().ok());
+    format!("{:06}", in_library.chain(in_drafts).max().unwrap_or(0) + 1)
+}
+
+fn load_draft(root: &Path, id: &str) -> Result<Draft, String> {
+    let path = draft_dir(root, id)?.join(DRAFT_FILE);
+    let text = fs::read_to_string(&path).map_err(|e| format!("Could not read draft {id}: {e}"))?;
+    let mut draft: Draft = serde_json::from_str(&text).map_err(|e| format!("Draft {id} is damaged: {e}"))?;
+    draft.id = id.to_string();
+    Ok(draft)
+}
+
+fn save_draft(root: &Path, draft: &Draft) -> Result<(), String> {
+    let dir = draft_dir(root, &draft.id)?;
+    fs::create_dir_all(&dir).map_err(|e| format!("Could not create draft folder: {e}"))?;
+    let json = serde_json::to_string_pretty(draft).map_err(|e| e.to_string())?;
+    fs::write(dir.join(DRAFT_FILE), json).map_err(|e| format!("Could not save draft {}: {e}", draft.id))?;
+    // Snippets no track points to any more (track removed or re-cut) are dropped.
+    let kept: HashSet<&str> = draft.tracks.iter().filter_map(|t| t.snippet.as_deref()).collect();
+    for entry in fs::read_dir(&dir).into_iter().flatten().filter_map(Result::ok) {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with("snippet-") && !kept.contains(name.as_str()) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+    Ok(())
+}
+
+fn millis() -> u128 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0)
+}
+
+/// Only files directly inside the draft folder may be read or cut.
+fn file_in_draft(root: &Path, id: &str, path: &str) -> Result<PathBuf, String> {
+    let dir = draft_dir(root, id)?.canonicalize().map_err(|e| e.to_string())?;
+    let file = Path::new(path).canonicalize().map_err(|e| format!("Audio file not found: {e}"))?;
+    if file.parent() == Some(dir.as_path()) {
+        Ok(file)
+    } else {
+        Err("Audio file is not part of this draft.".to_string())
+    }
+}
+
+#[tauri::command]
+pub fn vinyl_list_drafts(root: String) -> Result<Vec<Draft>, String> {
+    let root = PathBuf::from(root);
+    draft_ids(&root).iter().map(|id| load_draft(&root, id)).collect()
+}
+
+#[tauri::command]
+pub fn vinyl_save_draft(root: String, draft: Draft) -> Result<Draft, String> {
+    let root = PathBuf::from(root);
+    // Snippet names come from the backend; refuse anything else so a draft cannot point outside its folder.
+    for track in &draft.tracks {
+        if let Some(name) = &track.snippet {
+            if !name.starts_with("snippet-") || name.contains('/') || !draft_dir(&root, &draft.id)?.join(name).is_file() {
+                return Err(format!("Unknown snippet \"{name}\" for {}.", track.position));
+            }
+        }
+    }
+    save_draft(&root, &draft)?;
+    Ok(draft)
+}
+
+#[tauri::command]
+pub fn vinyl_delete_draft(root: String, id: String) -> Result<(), String> {
+    let dir = draft_dir(Path::new(&root), &id)?;
+    fs::remove_dir_all(&dir).map_err(|e| format!("Could not delete draft {id}: {e}"))
+}
+
+// ---------- Tools ----------
+
+fn find_tool_in(name: &str, dirs: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
+    dirs.into_iter().map(|dir| dir.join(name)).find(|path| path.is_file())
+}
+
+/// A GUI app does not get the shell's PATH, so Homebrew's folders are searched as well.
+fn find_tool(name: &str) -> Option<PathBuf> {
+    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+    dirs.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
+    find_tool_in(name, dirs)
+}
+
+fn tool(name: &str) -> Result<PathBuf, String> {
+    find_tool(name).ok_or_else(|| format!("{name} is not installed. Install it with: brew install {name}"))
+}
+
+#[derive(Serialize)]
+pub struct ToolStatus {
+    ffmpeg: bool,
+}
+
+#[tauri::command]
+pub fn vinyl_tools() -> ToolStatus {
+}
+
+fn last_error_line(stderr: &[u8]) -> String {
+    let text = String::from_utf8_lossy(stderr);
+    text.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("unknown error").trim().to_string()
+}
+
+// ---------- Discogs token ----------
+
+fn token_entry() -> Result<keyring::Entry, String> {
+    keyring::Entry::new(KEYCHAIN_SERVICE, KEYCHAIN_USER).map_err(|e| format!("Keychain not available: {e}"))
+}
+
+fn token() -> Result<String, String> {
+    token_entry()?.get_password().map_err(|_| "No Discogs token saved.".to_string())
+}
+
+#[tauri::command]
+pub fn vinyl_has_token() -> bool {
+    token().is_ok()
+}
+
+#[tauri::command]
+pub fn vinyl_set_token(token: String) -> Result<(), String> {
+    let token = token.trim();
+    if token.is_empty() {
+        return Err("Enter a Discogs token.".to_string());
+    }
+    token_entry()?.set_password(token).map_err(|e| format!("Could not save the token in the Keychain: {e}"))
+}
+
+#[tauri::command]
+pub fn vinyl_clear_token() -> Result<(), String> {
+    match token_entry()?.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(format!("Could not remove the token: {e}")),
+    }
+}
+
+// ---------- Discogs ----------
+
+fn http() -> Result<reqwest::blocking::Client, String> {
+    reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .user_agent(USER_AGENT)
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+fn discogs_get(path: &str, query: &[(&str, String)]) -> Result<Value, String> {
+    let token = token()?;
+    let client = http()?;
+    // Discogs answers 429 when its rate limit is hit and the odd 5xx; both clear within seconds.
+    const ATTEMPTS: u32 = 4;
+    for attempt in 1..=ATTEMPTS {
+        let sent = client
+            .get(format!("https://api.discogs.com{path}"))
+            .query(query)
+            .header("Authorization", format!("Discogs token={token}"))
+            .send();
+        let transient = match &sent {
+            Ok(r) => r.status().is_server_error() || r.status() == reqwest::StatusCode::TOO_MANY_REQUESTS,
+            Err(e) => e.is_timeout() || e.is_connect(),
+        };
+        if transient && attempt < ATTEMPTS {
+            thread::sleep(Duration::from_secs(1 << attempt));
+            continue;
+        }
+        let response = sent.map_err(|e| format!("Discogs request failed: {e}"))?;
+        if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+            return Err(format!("{TOKEN_REJECTED} Enter a new one."));
+        }
+        return response
+            .error_for_status()
+            .map_err(|e| format!("Discogs request failed: {e}"))?
+            .json()
+            .map_err(|e| format!("Could not read the Discogs response: {e}"));
+    }
+    unreachable!()
+}
+
+fn text(value: &Value) -> String {
+    match value {
+        Value::String(s) => s.trim().to_string(),
+        Value::Number(n) => n.to_string(),
+        _ => String::new(),
+    }
+}
+
+fn texts(value: &Value, separator: &str) -> String {
+    let parts: Vec<String> = value.as_array().into_iter().flatten().map(text).filter(|s| !s.is_empty()).collect();
+    parts.join(separator)
+}
+
+/// Discogs tells same-named artists and labels apart as "Name (2)".
+fn clean_name(name: &str) -> String {
+    let name = name.trim();
+    if let Some(open) = name.rfind(" (") {
+        let inner = &name[open + 2..name.len().saturating_sub(1)];
+        if name.ends_with(')') && !inner.is_empty() && inner.bytes().all(|b| b.is_ascii_digit()) {
+            return name[..open].to_string();
+        }
+    }
+    name.to_string()
+}
+
+fn join_artists(artists: &Value) -> String {
+    let mut out = String::new();
+    for artist in artists.as_array().into_iter().flatten() {
+        let name = artist["anv"].as_str().filter(|s| !s.trim().is_empty()).or(artist["name"].as_str()).unwrap_or_default();
+        out.push_str(&clean_name(name));
+        match artist["join"].as_str().map(str::trim).unwrap_or_default() {
+            "" => {}
+            "," => out.push_str(", "),
+            join => out.push_str(&format!(" {join} ")),
+        }
+    }
+    out.trim().to_string()
+}
+
+fn draft_from_release(id: String, release: &Value) -> Draft {
+    let artist = join_artists(&release["artists"]);
+    let label = &release["labels"][0];
+    let tracks = release["tracklist"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|t| t["type_"].as_str().unwrap_or("track") == "track")
+        .map(|t| {
+            let own = join_artists(&t["artists"]);
+            DraftTrack {
+                position: text(&t["position"]),
+                artist: if own.is_empty() { artist.clone() } else { own },
+                title: text(&t["title"]),
+                snippet: None,
+            }
+        })
+        .collect();
+    let videos = release["videos"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|v| Video {
+            url: text(&v["uri"]),
+            title: text(&v["title"]),
+            channel: "Discogs".to_string(),
+            duration_seconds: v["duration"].as_u64(),
+        })
+        .filter(|v| !v.url.is_empty())
+        .collect();
+    let format = release["formats"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|f| [text(&f["name"]), texts(&f["descriptions"], ", ")].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(", "))
+        .collect::<Vec<_>>()
+        .join(" + ");
+    let images = release["images"].as_array().cloned().unwrap_or_default();
+    let cover = images.iter().find(|i| i["type"] == "primary").or(images.first()).map(|i| text(&i["uri"])).unwrap_or_default();
+    Draft {
+        id,
+        discogs_id: release["id"].as_u64(),
+        discogs_url: text(&release["uri"]),
+        artist,
+        title: text(&release["title"]),
+        label: clean_name(&text(&label["name"])),
+        catno: text(&label["catno"]),
+        year: release["year"].as_u64().filter(|y| *y > 0).map(|y| y.to_string()).unwrap_or_default(),
+        format,
+        styles: texts(&release["styles"], ", "),
+        notes: String::new(),
+        cover_url: cover,
+        videos,
+        tracks,
+    }
+}
+
+#[derive(Serialize)]
+pub struct DiscogsResult {
+    id: u64,
+    title: String,
+    label: String,
+    catno: String,
+    year: String,
+    format: String,
+    thumb: String,
+}
+
+#[tauri::command(async)]
+pub fn vinyl_search(query: String) -> Result<Vec<DiscogsResult>, String> {
+    let query = query.trim();
+    if query.is_empty() {
+        return Ok(Vec::new());
+    }
+    let found = discogs_get(
+        "/database/search",
+        &[("q", query.to_string()), ("type", "release".to_string()), ("per_page", "15".to_string())],
+    )?;
+    Ok(found["results"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| {
+            Some(DiscogsResult {
+                id: r["id"].as_u64()?,
+                title: text(&r["title"]),
+                label: r["label"].as_array().and_then(|l| l.first()).map(|l| clean_name(&text(l))).unwrap_or_default(),
+                catno: text(&r["catno"]),
+                year: text(&r["year"]),
+                format: texts(&r["format"], ", "),
+                thumb: text(&r["thumb"]),
+            })
+        })
+        .collect())
+}
+
+fn same(a: &str, b: &str) -> bool {
+    a.trim().eq_ignore_ascii_case(b.trim())
+}
+
+/// Record ID of a vinyl with this label and catalog number, in drafts or the library.
+fn existing_release(root: &Path, label: &str, catno: &str) -> Option<String> {
+    if catno.trim().is_empty() || same(catno, "none") {
+        return None;
+    }
+    for id in draft_ids(root) {
+        if let Ok(draft) = load_draft(root, &id) {
+            if same(&draft.catno, catno) && same(&draft.label, label) {
+                return Some(id);
+            }
+        }
+    }
+    let mut seen = HashSet::new();
+    for entry in WalkDir::new(root).into_iter().filter_map(Result::ok) {
+        let Some(id) = vinyl_id_of(&entry.file_name().to_string_lossy()) else { continue };
+        // One track per record is enough to know its label and catalog number.
+        if !seen.insert(id) {
+            continue;
+        }
+        let Ok(file) = lofty::read_from_path(entry.path()) else { continue };
+        let Some(tag) = file.primary_tag().or(file.first_tag()) else { continue };
+        let tag_label = tag.get_string(&ItemKey::Label).unwrap_or_default();
+        let tag_catno = tag.get_string(&ItemKey::CatalogNumber).unwrap_or_default();
+        if same(tag_catno, catno) && same(tag_label, label) {
+            return Some(format!("{id:06}"));
+        }
+    }
+    None
+}
+
+#[derive(Serialize)]
+pub struct CreatedDraft {
+    draft: Option<Draft>,
+    existing_id: Option<String>,
+}
+
+#[tauri::command(async)]
+pub fn vinyl_create_draft(root: String, discogs_id: u64, allow_duplicate: bool) -> Result<CreatedDraft, String> {
+    let root = PathBuf::from(root);
+    let release = discogs_get(&format!("/releases/{discogs_id}"), &[])?;
+    let mut draft = draft_from_release(String::new(), &release);
+    if !allow_duplicate {
+        if let Some(existing_id) = existing_release(&root, &draft.label, &draft.catno) {
+            return Ok(CreatedDraft { draft: None, existing_id: Some(existing_id) });
+        }
+    }
+    draft.id = next_id(&root);
+    save_draft(&root, &draft)?;
+    Ok(CreatedDraft { draft: Some(draft), existing_id: None })
+}
+
+// ---------- Snippet audio ----------
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct AudioInput {
+    index: u32,
+    name: String,
+}
+
+fn parse_audio_inputs(log: &str) -> Vec<AudioInput> {
+    let mut inputs = Vec::new();
+    let mut in_audio = false;
+    for line in log.lines() {
+        if line.contains("AVFoundation audio devices") {
+            in_audio = true;
+        } else if line.contains("AVFoundation video devices") {
+            in_audio = false;
+        } else if in_audio {
+            // "[AVFoundation indev @ 0x…] [0] MacBook Pro Microphone"
+            let Some((index, name)) = line.split("] [").nth(1).and_then(|rest| rest.split_once("] ")) else { continue };
+            if let Ok(index) = index.parse() {
+                inputs.push(AudioInput { index, name: name.trim().to_string() });
+            }
+        }
+    }
+    inputs
+}
+
+#[tauri::command(async)]
+pub fn vinyl_audio_inputs() -> Result<Vec<AudioInput>, String> {
+    // Listing devices always "fails" because there is no input; the list is in the log.
+    let output = Command::new(tool("ffmpeg")?)
+        .args(["-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", ""])
+        .output()
+        .map_err(|e| format!("Could not run ffmpeg: {e}"))?;
+    Ok(parse_audio_inputs(&String::from_utf8_lossy(&output.stderr)))
+}
+
+static RECORDING: Mutex<Option<(Child, PathBuf)>> = Mutex::new(None);
+
+#[tauri::command]
+pub fn vinyl_record_start(app: tauri::AppHandle, root: String, id: String, input: u32) -> Result<(), String> {
+    let mut recording = RECORDING.lock().map_err(|e| e.to_string())?;
+    if recording.is_some() {
+        return Err("Already recording.".to_string());
+    }
+    let dir = draft_dir(Path::new(&root), &id)?;
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join(format!("source-{}.wav", millis()));
+    let mut child = Command::new(tool("ffmpeg")?)
+        .args(["-hide_banner", "-nostats", "-f", "avfoundation", "-i", &format!(":{input}")])
+        // Peak level of every few frames goes to the log, which feeds the level meter.
+        .args(["-af", "astats=metadata=1:reset=4,ametadata=mode=print:key=lavfi.astats.Overall.Peak_level", "-y"])
+        .arg(&path)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("Could not start recording: {e}"))?;
+    if let Some(stderr) = child.stderr.take() {
+        thread::spawn(move || {
+            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                if let Some(Ok(db)) = line.split("Peak_level=").nth(1).map(|v| v.trim().parse::<f64>()) {
+                    let _ = app.emit("vinyl-record-level", if db.is_finite() { db } else { -100.0 });
+                }
+            }
+        });
+    }
+    *recording = Some((child, path));
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub fn vinyl_record_stop() -> Result<String, String> {
+    let (mut child, path) = RECORDING.lock().map_err(|e| e.to_string())?.take().ok_or("Not recording.")?;
+    // "q" lets ffmpeg finish the WAV header; killing it would leave a broken file.
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(b"q");
+    }
+    let _ = child.wait();
+    let recorded = fs::metadata(&path).map(|m| m.len() > 4096).unwrap_or(false);
+    if recorded {
+        Ok(path.to_string_lossy().to_string())
+    } else {
+        let _ = fs::remove_file(&path);
+        Err("Nothing was recorded. Allow microphone access for Cratekeeper in System Settings → Privacy & Security → Microphone, and check the input.".to_string())
+    }
+}
+
+/// Cuts start–end of a source in the draft folder into the track's snippet and returns the updated draft.
+#[tauri::command(async)]
+pub fn vinyl_cut(root: String, id: String, track: usize, source: String, start: f64, end: f64) -> Result<Draft, String> {
+    if !(start.is_finite() && end.is_finite() && start >= 0.0 && end > start) {
+        return Err("Select a part of the audio first.".to_string());
+    }
+    let root = PathBuf::from(root);
+    let source = file_in_draft(&root, &id, &source)?;
+    let mut draft = load_draft(&root, &id)?;
+    let name = format!("snippet-{}.mp3", millis());
+    let target = draft_dir(&root, &id)?.join(&name);
+    let output = Command::new(tool("ffmpeg")?)
+        .args(["-hide_banner", "-y", "-ss", &format!("{start:.3}"), "-to", &format!("{end:.3}"), "-i"])
+        .arg(&source)
+        .args(["-vn", "-codec:a", "libmp3lame", "-b:a", "320k"])
+        .arg(&target)
+        .output()
+        .map_err(|e| format!("Could not run ffmpeg: {e}"))?;
+    if !output.status.success() {
+        return Err(format!("Cutting failed: {}", last_error_line(&output.stderr)));
+    }
+    draft.tracks.get_mut(track).ok_or("That track is no longer in the draft.")?.snippet = Some(name);
+    save_draft(&root, &draft)?;
+    Ok(draft)
+}
+
+// ---------- Finish ----------
+
+fn vinyl_title(draft: &Draft, track: &DraftTrack) -> String {
+    format!("[VINYL {}-{}] {}", draft.id, track.position, track.title)
+}
+
+fn vinyl_file_name(draft: &Draft, track: &DraftTrack) -> String {
+    let name = format!("[VINYL {}-{}] {} - {}.mp3", draft.id, track.position, track.artist, track.title);
+    name.chars().map(|c| if matches!(c, '/' | ':' | '\0') { '-' } else { c }).collect()
+}
+
+fn write_vinyl_tags(path: &Path, draft: &Draft, track: &DraftTrack, cover: Option<&[u8]>) -> Result<(), String> {
+    let mut tag = Tag::new(TagType::Id3v2);
+    tag.set_title(vinyl_title(draft, track));
+    tag.set_artist(track.artist.clone());
+    tag.set_album(draft.title.clone());
+    let comment = [&draft.notes, &draft.discogs_url, &draft.format, &draft.styles]
+        .iter()
+        .filter(|s| !s.trim().is_empty())
+        .map(|s| s.trim())
+        .collect::<Vec<_>>()
+        .join("\n");
+    for (key, value) in [
+        (ItemKey::RecordingDate, &draft.year),
+        (ItemKey::Label, &draft.label),
+        (ItemKey::CatalogNumber, &draft.catno),
+        (ItemKey::Comment, &comment),
+    ] {
+        if !value.trim().is_empty() {
+            tag.insert_text(key, value.trim().to_string());
+        }
+    }
+    if let Some(bytes) = cover {
+        if let Ok(mut picture) = Picture::from_reader(&mut &bytes[..]) {
+            picture.set_pic_type(PictureType::CoverFront);
+            tag.push_picture(picture);
+        }
+    }
+    tag.save_to_path(path, WriteOptions::default()).map_err(|e| format!("Could not tag {}: {e}", path.display()))
+}
+
+fn download_cover(url: &str) -> Option<Vec<u8>> {
+    if url.is_empty() {
+        return None;
+    }
+    let response = http().ok()?.get(url).send().ok()?.error_for_status().ok()?;
+    response.bytes().ok().map(|b| b.to_vec())
+}
+
+/// Writes the finished release into the incoming folder; writes nothing when any target name is taken.
+fn finish_draft(root: &Path, draft: &Draft, cover: Option<&[u8]>) -> Result<Vec<String>, String> {
+    let dir = draft_dir(root, &draft.id)?;
+    if draft.tracks.is_empty() {
+        return Err("The draft has no tracks.".to_string());
+    }
+    let missing: Vec<&str> = draft
+        .tracks
+        .iter()
+        .filter(|t| !t.snippet.as_ref().is_some_and(|s| dir.join(s).is_file()))
+        .map(|t| t.position.as_str())
+        .collect();
+    if !missing.is_empty() {
+        return Err(format!("Missing snippets: {}", missing.join(", ")));
+    }
+    let incoming = super::find_incoming_dir(root)?;
+    let targets: Vec<PathBuf> = draft.tracks.iter().map(|t| incoming.join(vinyl_file_name(draft, t))).collect();
+    let mut names = HashSet::new();
+    for target in &targets {
+        let name = target.file_name().unwrap_or_default().to_string_lossy().to_string();
+        if target.exists() {
+            return Err(format!("\"{name}\" already exists in the incoming folder. Nothing was written."));
+        }
+        if !names.insert(name.clone()) {
+            return Err(format!("Two tracks would both be named \"{name}\". Change a position or title."));
+        }
+    }
+    let mut written = Vec::new();
+    for (track, target) in draft.tracks.iter().zip(&targets) {
+        let snippet = dir.join(track.snippet.as_deref().unwrap_or_default());
+        let result = fs::copy(&snippet, target)
+            .map_err(|e| format!("Could not write {}: {e}", target.display()))
+            .and_then(|_| write_vinyl_tags(target, draft, track, cover));
+        if let Err(e) = result {
+            // All or nothing: a half-written release would be hard to finish later.
+            let _ = fs::remove_file(target);
+            for path in &written {
+                let _ = fs::remove_file(path);
+            }
+            return Err(e);
+        }
+        written.push(target.clone());
+    }
+    fs::remove_dir_all(&dir).map_err(|e| format!("Release written, but draft {} could not be removed: {e}", draft.id))?;
+    Ok(written.iter().map(|p| p.to_string_lossy().to_string()).collect())
+}
+
+#[tauri::command(async)]
+pub fn vinyl_finish(root: String, id: String) -> Result<Vec<String>, String> {
+    let root = PathBuf::from(root);
+    let draft = load_draft(&root, &id)?;
+    let cover = download_cover(&draft.cover_url);
+    finish_draft(&root, &draft, cover.as_deref())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_root(name: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("cratekeeper-vinyl-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("00 New")).unwrap();
+        root
+    }
+
+    #[test]
+    fn vinyl_prefix_is_recognised_and_stripped() {
+        assert_eq!(vinyl_id_of("[VINYL 000123-A1] X - Y.mp3"), Some(123));
+        assert_eq!(vinyl_id_of("[VINYL 12345-A1] X.mp3"), None);
+        assert_eq!(vinyl_id_of("Raven.mp3"), None);
+        assert_eq!(strip_vinyl_prefix("[VINYL 000123-A1] Raven"), "Raven");
+        assert_eq!(strip_vinyl_prefix("Raven (Original Mix)"), "Raven (Original Mix)");
+    }
+
+    #[test]
+    fn next_id_counts_library_files_and_drafts() {
+        let root = temp_root("ids");
+        assert_eq!(next_id(&root), "000001");
+        fs::create_dir_all(root.join("House/2019")).unwrap();
+        fs::write(root.join("House/2019/[VINYL 000140-A1] A - B.mp3"), b"").unwrap();
+        fs::write(root.join("00 New/[VINYL 000007-B2] A - B.mp3"), b"").unwrap();
+        assert_eq!(next_id(&root), "000141");
+        save_draft(&root, &Draft { id: "000141".into(), ..Default::default() }).unwrap();
+        assert_eq!(next_id(&root), "000142");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn draft_round_trips_and_ids_are_validated() {
+        let root = temp_root("drafts");
+        let draft = Draft {
+            id: "000005".into(),
+            title: "Lux EP".into(),
+            tracks: vec![DraftTrack { position: "A1".into(), title: "Raven".into(), ..Default::default() }],
+            ..Default::default()
+        };
+        save_draft(&root, &draft).unwrap();
+        assert_eq!(vinyl_list_drafts(root.to_string_lossy().to_string()).unwrap(), vec![draft]);
+        assert!(draft_dir(&root, "../../etc").is_err());
+        vinyl_delete_draft(root.to_string_lossy().to_string(), "000005".into()).unwrap();
+        assert!(draft_ids(&root).is_empty());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn finish_writes_tagged_mp3s_or_nothing() {
+        let Some(ffmpeg) = find_tool("ffmpeg") else { return }; // needs ffmpeg to make a real MP3
+        let root = temp_root("finish");
+        let mut draft = Draft {
+            id: "000016".into(),
+            title: "Lux EP".into(),
+            label: "Definition:Music".into(),
+            catno: "DEF016".into(),
+            year: "2019".into(),
+            discogs_url: "https://www.discogs.com/release/123".into(),
+            tracks: vec![
+                DraftTrack { position: "A1".into(), artist: "Definition".into(), title: "Raven".into(), snippet: None },
+                DraftTrack { position: "B1".into(), artist: "Definition".into(), title: "Odyssee".into(), snippet: None },
+            ],
+            ..Default::default()
+        };
+        save_draft(&root, &draft).unwrap();
+        let dir = draft_dir(&root, "000016").unwrap();
+        let source = dir.join("source-1.wav");
+        let made = Command::new(&ffmpeg)
+            .args(["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=3"])
+            .arg(&source)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        assert!(finish_draft(&root, &draft, None).unwrap_err().starts_with("Missing snippets: A1, B1"));
+
+        let src = source.to_string_lossy().to_string();
+        let root_s = root.to_string_lossy().to_string();
+        vinyl_cut(root_s.clone(), "000016".into(), 0, src.clone(), 0.5, 2.5).unwrap();
+        draft = vinyl_cut(root_s.clone(), "000016".into(), 1, src, 0.0, 1.0).unwrap();
+        let a1 = dir.join(draft.tracks[0].snippet.as_ref().unwrap());
+        let seconds = super::super::track_info_from_path(&a1).duration_seconds.unwrap();
+        assert!((1.9..=2.1).contains(&seconds), "cut is {seconds}s");
+
+        // A taken name writes nothing and keeps the draft.
+        let taken = root.join("00 New/[VINYL 000016-B1] Definition - Odyssee.mp3");
+        fs::write(&taken, b"x").unwrap();
+        assert!(finish_draft(&root, &draft, None).unwrap_err().contains("already exists"));
+        assert!(!root.join("00 New/[VINYL 000016-A1] Definition - Raven.mp3").exists());
+        fs::remove_file(&taken).unwrap();
+
+        let written = finish_draft(&root, &draft, None).unwrap();
+        assert_eq!(written.len(), 2);
+        assert!(!dir.exists());
+        let info = super::super::track_info_from_path(Path::new(&written[0]));
+        assert_eq!(info.title.as_deref(), Some("[VINYL 000016-A1] Raven"));
+        assert_eq!(info.artist.as_deref(), Some("Definition"));
+        assert_eq!(info.album.as_deref(), Some("Lux EP"));
+        assert_eq!(info.year.as_deref(), Some("2019"));
+        assert_eq!(existing_release(&root, "definition:music", "def016"), Some("000016".to_string()));
+        fs::remove_dir_all(root).unwrap();
+    }
+}

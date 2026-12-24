@@ -5,7 +5,10 @@ import { openUrl } from '@tauri-apps/plugin-opener'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import WaveSurfer from 'wavesurfer.js'
 import { drawBands } from './waveform'
+import { VinylPage } from './Vinyl'
 import './App.css'
+
+type Page = 'sort' | 'duplicates' | 'vinyl'
 
 type TagField = { key: string; value: string }
 
@@ -203,7 +206,7 @@ function App() {
   const [releaseMatches, setReleaseMatches] = useState<ReleaseMatch[]>([])
   const [manualMoveYear, setManualMoveYear] = useState<string | undefined>()
   const [isLookingUpRelease, setIsLookingUpRelease] = useState(false)
-  const [page, setPage] = useState<'sort' | 'duplicates'>('sort')
+  const [page, setPage] = useState<Page>('sort')
   const [duplicates, setDuplicates] = useState<DuplicateCopy[][]>([])
   const [dupeIndex, setDupeIndex] = useState(0)
   const dupeGroup = duplicates[Math.min(dupeIndex, duplicates.length - 1)]
@@ -446,7 +449,7 @@ function App() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [filteredTracks.length, quickSlots, selectedTrack, undoStack, moveYear, page])
 
-  const goTo = (next: 'sort' | 'duplicates') => {
+  const goTo = (next: Page) => {
     // Only one thing plays at a time, whichever screen is showing.
     wsRef.current?.pause()
     document.querySelectorAll('audio').forEach((audio) => audio.pause())
@@ -468,9 +471,10 @@ function App() {
         void undoLastMove()
         return
       }
-      if (event.key !== '1' && event.key !== '2') return
+      const target = ({ '1': 'sort', '2': 'duplicates', '3': 'vinyl' } as const)[event.key as '1' | '2' | '3']
+      if (!target) return
       event.preventDefault()
-      goTo(event.key === '1' ? 'sort' : 'duplicates')
+      goTo(target)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
@@ -900,7 +904,22 @@ function App() {
           <kbd>⌘2</kbd>
           {duplicates.length > 0 && <span className="nav-badge" aria-label={`${duplicates.length} to resolve`}>{duplicates.length}</span>}
         </button>
+        <button
+          type="button"
+          className={page === 'vinyl' ? 'active' : ''}
+          aria-current={page === 'vinyl' ? 'page' : undefined}
+          title="Add vinyl (⌘3)"
+          onClick={() => goTo('vinyl')}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <circle cx="8" cy="8" r="5.5" />
+            <circle cx="8" cy="8" r="1.5" />
+          </svg>
+          <span>Add vinyl</span>
+          <kbd>⌘3</kbd>
+        </button>
       </nav>
+      {page === 'vinyl' && <VinylPage root={root} setStatus={setStatus} onFinished={() => void refresh()} />}
       {page === 'duplicates' && (
         <section className="dupes-page">
           <div className="dupes-head">

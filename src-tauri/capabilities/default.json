@@ -12,6 +12,9 @@
       "allow": [
         {
           "url": "https://www.google.com/search*"
+        },
+        {
+          "url": "https://www.discogs.com/settings/developers"
         }
       ]
     },

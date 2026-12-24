@@ -50,6 +50,7 @@ Folders starting with `_` or `.` are never treated as genres.
 - Conflict handling per track: skip, rename or overwrite
 - Undo the last move
 - Light and dark mode: **Auto** follows macOS, or switch to **Light** / **Dark** in the header
+- **Add vinyl** (`⌘3`): see [Add vinyl](#add-vinyl)
 - **Write to Rekordbox DB**: see below
 - **Export Rekordbox XML**: writes `<library root>/rekordbox.xml` for rekordbox's XML import
 
@@ -71,6 +72,37 @@ Before you click it:
 - Tracks are added without analysis (beatgrid, key, waveform). Analyze them in rekordbox or rbxport before exporting to USB.
 - A track moved on disk after it was added shows up a second time at its new path.
 
+## Add vinyl
+
+Turns a vinyl record into one short MP3 snippet per track, so vinyls are sorted into `Genre/Year` and show up in rekordbox and on the CDJ next to your digital tracks.
+
+Before the first use:
+
+- Install the tool snippets need: `brew install ffmpeg`.
+- Create a personal access token under Discogs → Settings → Developers and paste it into the screen. It is kept in the macOS Keychain.
+- Recording asks for microphone access the first time. If it was denied, allow Cratekeeper under **System Settings → Privacy & Security → Microphone**.
+
+How it works:
+
+1. Search Discogs by artist, title, catalog number or barcode, or paste a Discogs release URL, and pick the release. If its label and catalog number are already in your library, the screen asks before adding another copy.
+2. The release becomes a **draft** with the next free record ID (`000001`, `000002`, …) and the Discogs tracklist, which you can edit.
+3. For each track, **Record** it from an audio input. Then select the part to keep on the waveform and **Save snippet**.
+4. When every track has a snippet, **Finish** writes `[VINYL 000123-A1] Artist - Title.mp3` per track into the incoming folder and removes the draft. The title tag is `[VINYL 000123-A1] Title`, so the record ID shows on the CDJ. Genre and rating are left for you to set while sorting.
+
+Drafts survive restarts. Each draft is a folder `<library root>/_VINYL/drafts/<id>/` with a `draft.json` and the cut snippets:
+
+```json
+{
+  "id": "000123",
+  "discogs_id": 123, "discogs_url": "https://www.discogs.com/release/123",
+  "artist": "Definition", "title": "Lux EP", "label": "Definition:Music", "catno": "DEF016", "year": "2019",
+  "format": "Vinyl, 12\", EP", "styles": "Deep House", "notes": "", "cover_url": "https://…",
+  "tracks": [{ "position": "A1", "artist": "Definition", "title": "Raven", "snippet": "snippet-1735000000000.mp3" }]
+}
+```
+
+Every field is optional. A track's `snippet` is a file in the same folder whose name starts with `snippet-`, or `null` when it still needs one. `notes`, `discogs_url`, `format` and `styles` end up in the MP3's comment.
+
 ## Hotkeys
 
 - `Space`: play/pause selected track
@@ -80,6 +112,7 @@ Before you click it:
 - `1`–`9`: move selected track into that quick slot genre
 - `Delete` / `Backspace`: delete selected track (moved to `_BACKUP_ORGANIZE/_TRASH` if it cannot be deleted)
 - `Cmd/Ctrl+Z`: undo last move
+- `Cmd+1` / `Cmd+2` / `Cmd+3`: Sort, Duplicates, Add vinyl
 
 Hotkeys are ignored while typing in a text field.
 

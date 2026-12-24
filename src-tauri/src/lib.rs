@@ -15,6 +15,8 @@ use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 use walkdir::WalkDir;
 
+mod vinyl;
+
 /// Tried first when the user has not set a root.
 const DEFAULT_ROOT_IN_HOME: &str = "Music/Library/Electronic";
 const INCOMING_CANDIDATES: [&str; 2] = ["00 New", "00_NEW_IN"];
@@ -321,7 +323,7 @@ fn lookup_release_year(
         let _ = app.emit("release-lookup-progress", message);
     };
     let artist = request.artist.trim();
-    let title = request.title.trim();
+    let title = vinyl::strip_vinyl_prefix(request.title.trim());
     if artist.is_empty() || title.is_empty() {
         return Err("MusicBrainz lookup needs both artist and title tags.".to_string());
     }
@@ -1365,7 +1367,21 @@ pub fn run() {
             export_rekordbox_db,
             find_duplicates,
             set_track_rating,
-            track_waveform
+            track_waveform,
+            vinyl::vinyl_tools,
+            vinyl::vinyl_has_token,
+            vinyl::vinyl_set_token,
+            vinyl::vinyl_clear_token,
+            vinyl::vinyl_search,
+            vinyl::vinyl_create_draft,
+            vinyl::vinyl_list_drafts,
+            vinyl::vinyl_save_draft,
+            vinyl::vinyl_delete_draft,
+            vinyl::vinyl_audio_inputs,
+            vinyl::vinyl_record_start,
+            vinyl::vinyl_record_stop,
+            vinyl::vinyl_cut,
+            vinyl::vinyl_finish
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
