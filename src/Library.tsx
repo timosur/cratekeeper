@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { TrackRow } from './TrackRow'
 
 /** `location` is the folder below the root: "Genre/Year" or the incoming folder. */
@@ -23,8 +23,41 @@ const withFolders = (entry: LibraryTrack): Entry => {
   }
 }
 
+const LibraryRow = memo(function LibraryRow({ entry: { track, year }, onDelete }: { entry: Entry; onDelete: (path: string) => void }) {
+  const name = track.title || track.file_name
+  return (
+    <TrackRow
+      onDemand
+      path={track.path}
+      label={name}
+      info={
+        <div className="dupe-info">
+          <div className="library-name" title={track.file_name}>
+            <strong>{name}</strong>
+            <span>{track.artist || 'Unknown artist'}</span>
+          </div>
+          <div className="dupe-facts">
+            {year && <span>{year}</span>}
+            <span>{track.bpm || '---'} BPM</span>
+            <span>{track.musical_key || '--'}</span>
+            <span className="stars-readonly" aria-label={`${track.rating} of 5 stars`}>
+              {'★'.repeat(track.rating)}
+              <span>{'★'.repeat(5 - track.rating)}</span>
+            </span>
+          </div>
+        </div>
+      }
+      action={
+        <button type="button" className="ghost" aria-label={`Delete ${name}`} onClick={() => onDelete(track.path)}>
+          Delete
+        </button>
+      }
+    />
+  )
+})
+
 /** One genre's tracks with its own filter and pages. `topFilter` only tells it when to go back to page 1. */
-function GenreCard({ genre, entries, topFilter, onDelete }: { genre: string; entries: Entry[]; topFilter: string; onDelete: (path: string) => void }) {
+const GenreCard = memo(function GenreCard({ genre, entries, topFilter, onDelete }: { genre: string; entries: Entry[]; topFilter: string; onDelete: (path: string) => void }) {
   const [filter, setFilter] = useState('')
   const [page, setPage] = useState(0)
   useEffect(() => setPage(0), [filter, topFilter])
@@ -60,41 +93,23 @@ function GenreCard({ genre, entries, topFilter, onDelete }: { genre: string; ent
       </header>
       {shown.length === 0 && <p className="vinyl-empty">No track matches the filter.</p>}
       <ul>
-        {shown.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE).map(({ track, year }) => {
-          const name = track.title || track.file_name
-          return (
-            <TrackRow
-              key={track.path}
-              path={track.path}
-              label={name}
-              info={
-                <div className="dupe-info">
-                  <div className="library-name" title={track.file_name}>
-                    <strong>{name}</strong>
-                    <span>{track.artist || 'Unknown artist'}</span>
-                  </div>
-                  <div className="dupe-facts">
-                    {year && <span>{year}</span>}
-                    <span>{track.bpm || '---'} BPM</span>
-                    <span>{track.musical_key || '--'}</span>
-                    <span className="stars-readonly" aria-label={`${track.rating} of 5 stars`}>
-                      {'★'.repeat(track.rating)}
-                      <span>{'★'.repeat(5 - track.rating)}</span>
-                    </span>
-                  </div>
-                </div>
-              }
-              action={
-                <button type="button" className="ghost" aria-label={`Delete ${name}`} onClick={() => onDelete(track.path)}>
-                  Delete
-                </button>
-              }
-            />
-          )
-        })}
+        {shown.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE).map((entry) => (
+          <LibraryRow key={entry.track.path} entry={entry} onDelete={onDelete} />
+        ))}
       </ul>
     </article>
   )
+})
+
+function groupByGenre(entries: Entry[], genre: string, year: string, query: string) {
+  const groups = new Map<string, Entry[]>()
+  for (const entry of entries) {
+    if ((genre && entry.genre !== genre) || (year && entry.year !== year) || !entry.text.includes(query)) continue
+    const group = groups.get(entry.genre)
+    if (group) group.push(entry)
+    else groups.set(entry.genre, [entry])
+  }
+  return groups
 }
 
 /** Every MP3 in the library, one card per genre folder. */
@@ -103,18 +118,18 @@ export function LibraryPage({ tracks, onDelete }: Props) {
   const [genre, setGenre] = useState('')
   const [year, setYear] = useState('')
 
-  const entries = (tracks ?? []).map(withFolders)
-  const genres = [...new Set(entries.map((entry) => entry.genre))]
-  const years = [...new Set(entries.map((entry) => entry.year).filter(Boolean))].sort().reverse()
+  // Stable, so a status message or playback change in App does not redraw every row.
+  const onDeleteRef = useRef(onDelete)
+  onDeleteRef.current = onDelete
+  const deleteTrack = useCallback((path: string) => onDeleteRef.current(path), [])
 
-  const query = filter.trim().toLowerCase()
-  const byGenre = new Map<string, Entry[]>()
-  for (const entry of entries) {
-    if ((genre && entry.genre !== genre) || (year && entry.year !== year) || !entry.text.includes(query)) continue
-    const group = byGenre.get(entry.genre)
-    if (group) group.push(entry)
-    else byGenre.set(entry.genre, [entry])
-  }
+  const entries = useMemo(() => (tracks ?? []).map(withFolders), [tracks])
+  const genres = useMemo(() => [...new Set(entries.map((entry) => entry.genre))], [entries])
+  const years = useMemo(() => [...new Set(entries.map((entry) => entry.year).filter(Boolean))].sort().reverse(), [entries])
+
+  // Deferred: the text field stays responsive while the list catches up.
+  const query = useDeferredValue(filter.trim().toLowerCase())
+  const byGenre = useMemo(() => groupByGenre(entries, genre, year, query), [entries, genre, year, query])
 
   return (
     <section className="vinyl-page">
@@ -123,7 +138,7 @@ export function LibraryPage({ tracks, onDelete }: Props) {
         <p>
           {tracks === null
             ? 'Reading the library…'
-            : `${tracks.length} MP3${tracks.length === 1 ? '' : 's'}, grouped by genre. Click a waveform to play from there. Delete moves a track to _BACKUP_ORGANIZE/_TRASH (⌘Z restores).`}
+            : `${tracks.length} MP3${tracks.length === 1 ? '' : 's'}, grouped by genre. Preview plays a track and draws its waveform; click the waveform to jump. Delete moves a track to _BACKUP_ORGANIZE/_TRASH (⌘Z restores).`}
         </p>
       </div>
       <div className="library-filters">
@@ -144,7 +159,7 @@ export function LibraryPage({ tracks, onDelete }: Props) {
       </div>
       {tracks && byGenre.size === 0 && <p className="vinyl-empty">{tracks.length ? 'No track matches the filter.' : 'No MP3s in the library yet.'}</p>}
       {[...byGenre].map(([name, group]) => (
-        <GenreCard key={name} genre={name} entries={group} topFilter={`${year}/${query}`} onDelete={onDelete} />
+        <GenreCard key={name} genre={name} entries={group} topFilter={`${year}/${query}`} onDelete={deleteTrack} />
       ))}
     </section>
   )

@@ -20,9 +20,13 @@ async function loadWaveform(path: string, wanted: () => boolean) {
 }
 
 // One library track (Library, Duplicates, Unrated): play/pause, its details, and a 3-band overview to click-seek.
-export function TrackRow({ path, label, info, action }: { path: string; label: string; info: ReactNode; action: ReactNode }) {
+// With `onDemand` the player and waveform only exist once the user asks for a preview, for lists with many rows.
+type Props = { path: string; label: string; info: ReactNode; action: ReactNode; onDemand?: boolean }
+
+export function TrackRow({ path, label, info, action, onDemand = false }: Props) {
   const rowRef = useRef<HTMLLIElement | null>(null)
   const [seen, setSeen] = useState(false)
+  const active = seen || !onDemand
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const playedRef = useRef<HTMLDivElement | null>(null)
@@ -32,7 +36,7 @@ export function TrackRow({ path, label, info, action }: { path: string; label: s
   // Decoding a whole track is slow, so a row waits until it has been on screen for a moment.
   useEffect(() => {
     const row = rowRef.current
-    if (!row) return
+    if (!row || onDemand) return
     let timer = 0
     const observer = new IntersectionObserver(([entry]) => {
       window.clearTimeout(timer)
@@ -47,7 +51,7 @@ export function TrackRow({ path, label, info, action }: { path: string; label: s
       window.clearTimeout(timer)
       observer.disconnect()
     }
-  }, [])
+  }, [onDemand])
 
   useEffect(() => {
     if (!seen) return
@@ -69,7 +73,7 @@ export function TrackRow({ path, label, info, action }: { path: string; label: s
     const observer = new ResizeObserver(draw)
     observer.observe(canvas)
     return () => observer.disconnect()
-  }, [bands])
+  }, [bands, active])
 
   return (
     <li ref={rowRef}>
@@ -79,7 +83,8 @@ export function TrackRow({ path, label, info, action }: { path: string; label: s
         aria-label={`${playing ? 'Pause' : 'Play'} ${label}`}
         onClick={() => {
           const audio = audioRef.current
-          if (audio) void (audio.paused ? audio.play() : audio.pause())
+          if (!audio) setSeen(true) // mounts the player, which starts by itself
+          else void (audio.paused ? audio.play() : audio.pause())
         }}
       >
         {playing ? '❚❚' : '▶'}
@@ -95,25 +100,37 @@ export function TrackRow({ path, label, info, action }: { path: string; label: s
           void audio.play()
         }}
       >
-        <canvas ref={canvasRef} />
-        <div ref={playedRef} className="wave-played" />
+        {active ? (
+          <>
+            <canvas ref={canvasRef} />
+            <div ref={playedRef} className="wave-played" />
+            {onDemand && !bands && <span className="wave-loading">Drawing waveform…</span>}
+          </>
+        ) : (
+          <button type="button" className="wave-preview" aria-label={`Preview ${label}`} onClick={() => setSeen(true)}>
+            Preview
+          </button>
+        )}
       </div>
       {action}
-      <audio
-        ref={audioRef}
-        preload={seen ? 'metadata' : 'none'}
-        src={convertFileSrc(path)}
-        onTimeUpdate={(event) => {
-          const audio = event.currentTarget
-          if (playedRef.current) playedRef.current.style.width = audio.duration ? `${(audio.currentTime / audio.duration) * 100}%` : '0'
-        }}
-        onPlay={(event) => {
-          setPlaying(true)
-          document.querySelectorAll('audio').forEach((audio) => audio !== event.currentTarget && audio.pause())
-        }}
-        onPause={() => setPlaying(false)}
-        onEnded={() => setPlaying(false)}
-      />
+      {active && (
+        <audio
+          ref={audioRef}
+          autoPlay={onDemand}
+          preload={seen ? 'metadata' : 'none'}
+          src={convertFileSrc(path)}
+          onTimeUpdate={(event) => {
+            const audio = event.currentTarget
+            if (playedRef.current) playedRef.current.style.width = audio.duration ? `${(audio.currentTime / audio.duration) * 100}%` : '0'
+          }}
+          onPlay={(event) => {
+            setPlaying(true)
+            document.querySelectorAll('audio').forEach((audio) => audio !== event.currentTarget && audio.pause())
+          }}
+          onPause={() => setPlaying(false)}
+          onEnded={() => setPlaying(false)}
+        />
+      )}
     </li>
   )
 }

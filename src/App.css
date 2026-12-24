@@ -1583,3 +1583,24 @@ code {
 .library-card .wave.dupe-wave {
   height: 56px;
 }
+
+/* Covers the empty waveform until a preview is asked for. */
+.wave-preview {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: rgb(var(--tint) / 0.6);
+}
+
+.wave-preview:hover {
+  background: rgb(var(--tint) / 0.06);
+  color: rgb(var(--tint) / 0.9);
+}
+
+.wave-loading {
+  display: grid;
+  place-items: center;
+  color: rgb(var(--tint) / 0.6);
+  font-size: 12px;
+  pointer-events: none;
+}
