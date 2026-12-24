@@ -65,6 +65,52 @@ pub(crate) fn vinyl_cut(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::temp_root;
+    use crate::vinyl::drafts::DraftTrack;
     use crate::vinyl::recording::{parse_audio_inputs, AudioInput};
+    use crate::vinyl::tools::find_tool;
+
+    #[test]
+    fn a_failed_cut_keeps_the_previous_snippet() {
+        if find_tool("ffmpeg").is_none() {
+            return;
+        }
+        let root = temp_root("cut-fails");
+        let draft = Draft {
+            id: "000001".into(),
+            tracks: vec![DraftTrack {
+                snippet: Some("snippet-1.mp3".into()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        save_draft(&root, &draft).unwrap();
+        let dir = draft_dir(&root, "000001").unwrap();
+        fs::write(dir.join("snippet-1.mp3"), b"previous").unwrap();
+        let source = dir.join("source-2.m4a");
+        fs::write(&source, b"not audio").unwrap();
+
+        let error = vinyl_cut(
+            root.to_string_lossy().to_string(),
+            "000001".into(),
+            0,
+            source.to_string_lossy().to_string(),
+            0.0,
+            None,
+        )
+        .unwrap_err();
+
+        assert!(error.starts_with("Saving the snippet failed"), "{error}");
+        let kept = load_draft(&root, "000001").unwrap().tracks[0]
+            .snippet
+            .clone();
+        assert_eq!(kept.as_deref(), Some("snippet-1.mp3"));
+        assert_eq!(fs::read(dir.join("snippet-1.mp3")).unwrap(), b"previous");
+        assert!(fs::read_dir(&dir).unwrap().all(|e| !e
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with("cut-")));
+    }
 
 }
