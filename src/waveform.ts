@@ -45,3 +45,21 @@ export function drawBands(canvas: HTMLCanvasElement, data: Uint8Array) {
     }
   }
 }
+
+// Live recording: the newest peak levels (dBFS) scroll in from the right, one per 1px column, on a fixed scale so quiet input looks quiet.
+export function drawLevels(canvas: HTMLCanvasElement, levels: number[]) {
+  const ratio = window.devicePixelRatio || 1
+  const width = canvas.clientWidth
+  const height = canvas.clientHeight
+  canvas.width = Math.round(width * ratio)
+  canvas.height = Math.round(height * ratio)
+  const ctx = canvas.getContext('2d')
+  if (!ctx || width === 0) return
+  ctx.scale(ratio, ratio)
+  ctx.fillStyle = getComputedStyle(canvas).color
+  const visible = levels.slice(-Math.floor(width))
+  visible.forEach((db, i) => {
+    const bar = Math.max(1, Math.min(1, 10 ** (db / 20)) * height)
+    ctx.fillRect(width - visible.length + i, (height - bar) / 2, 1, bar)
+  })
+}

@@ -2,23 +2,27 @@
 
 ## Purpose
 
-Gets the audio for each track of a vinyl draft, from a recording, and lets the user cut the short snippet that becomes the track's MP3.
+Gets the audio for each track of a vinyl draft, from a recording, and lets the user keep all of it or cut the part that becomes the track's MP3.
 
 ## Requirements
 
 ### Requirement: Record a track
-The user SHALL be able to record a track's audio from a chosen audio input, with a level meter while recording, and stop the recording themselves.
+The user SHALL be able to record a track's audio from a chosen audio input, with a level meter and a live waveform while recording, and stop the recording themselves.
 
 #### Scenario: Record from the turntable
 - **WHEN** the user picks an input, starts recording and stops after playing part of the record
 - **THEN** the recorded audio is loaded for the track
+
+#### Scenario: Live waveform
+- **WHEN** a recording is running
+- **THEN** the incoming audio's level scrolls by as a waveform until the recording stops
 
 #### Scenario: Microphone access denied
 - **WHEN** macOS denies the app access to audio input
 - **THEN** the screen says so and how to allow it in System Settings
 
 ### Requirement: Cut the snippet by hand
-Loaded audio SHALL be shown as a waveform the user can play, select a start and end on, and listen to before saving. The saved selection becomes the track's snippet. There is no automatic cut.
+Loaded audio SHALL be shown as a waveform the user can play, select a start and end on, and listen to before saving. The saved selection becomes the track's snippet. Nothing is saved until the user saves.
 
 #### Scenario: Cut and save
 - **WHEN** the user selects 0:45–1:15 on the waveform and saves

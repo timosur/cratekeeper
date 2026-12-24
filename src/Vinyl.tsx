@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import WaveSurfer from 'wavesurfer.js'
 import RegionsPlugin, { type Region } from 'wavesurfer.js/dist/plugins/regions.esm.js'
 import type { StickerRecord, StickerTrack } from './sticker'
+import { drawLevels } from './waveform'
 
 type Video = { url: string; title: string; channel: string; duration_seconds?: number | null }
 // rating/bpm/key come from the vinyl-manager import and are written at Finish.
@@ -172,9 +173,9 @@ export function VinylCollection({ root, setStatus, onAdd, onPrint, onChanged }: 
   )
 }
 
-type Props = { root: string; setStatus: (message: string) => void; onFinished: () => void; onFinishFailed: (message: string) => void }
+type Props = { libraryId: string; otherRootKey: string; root: string; setStatus: (message: string) => void; onFinished: () => void; onFinishFailed: (message: string) => void }
 
-export function VinylPage({ root, setStatus, onFinished, onFinishFailed }: Props) {
+export function VinylPage({ libraryId, otherRootKey, root, setStatus, onFinished, onFinishFailed }: Props) {
   const [tools, setTools] = useState<Tools | null>(null)
   const [hasToken, setHasToken] = useState<boolean | null>(null)
   const [tokenInput, setTokenInput] = useState('')
@@ -225,7 +226,9 @@ export function VinylPage({ root, setStatus, onFinished, onFinishFailed }: Props
     setDuplicate(null)
     try {
       const created = await invoke<{ draft?: Draft | null; existing_id?: string | null }>('vinyl_create_draft', {
+        library: libraryId,
         root,
+        otherRoot: localStorage.getItem(otherRootKey),
         discogsId,
         allowDuplicate,
       })
@@ -329,7 +332,7 @@ export function VinylPage({ root, setStatus, onFinished, onFinishFailed }: Props
 
       {duplicate && (
         <p className="vinyl-notice" role="alert">
-          This release is already in your library or drafts as <strong>{duplicate.existingId}</strong>.{' '}
+          This release is already in your libraries or drafts as <strong>{duplicate.existingId}</strong>.{' '}
           <button type="button" onClick={() => void createDraft(duplicate.discogsId, true)}>
             Add another copy
           </button>{' '}
@@ -416,7 +419,7 @@ type EditorProps = {
   onClosed: (finished: boolean) => void | Promise<void>
 }
 
-type Panel = { track: number; mode: 'find' | 'record' | 'cut'; source?: string }
+type Panel = { track: number; mode: 'find' | 'record' | 'cut'; source?: string; whole?: boolean }
 
 function DraftEditor({ root, initial, tools, setStatus, fail, onChanged, onFinishFailed, onClosed }: EditorProps) {
   const [draft, setDraft] = useState(initial)
@@ -568,7 +571,7 @@ function DraftEditor({ root, initial, tools, setStatus, fail, onChanged, onFinis
           track={panel.track}
           fail={fail}
           setStatus={setStatus}
-          onLoaded={(source) => setPanel({ ...panel, mode: 'cut', source })}
+          onLoaded={(source) => setPanel({ ...panel, mode: 'cut', source, whole: true })}
           onRecord={() => setPanel({ ...panel, mode: 'record' })}
           onClose={() => setPanel(null)}
         />
@@ -586,6 +589,7 @@ function DraftEditor({ root, initial, tools, setStatus, fail, onChanged, onFinis
       {panel?.mode === 'cut' && panel.source && (
         <CutPanel
           source={panel.source}
+          whole={!!panel.whole}
           label={`${draft.tracks[panel.track]?.position} ${draft.tracks[panel.track]?.title}`}
           busy={busy}
           onSave={(start, end) => void cut(start, end)}
@@ -646,6 +650,8 @@ function RecordPanel({ root, draft, track, fail, onRecorded, onClose }: RecordPr
   const [recording, setRecording] = useState(false)
   const [level, setLevel] = useState(-100)
   const recordingRef = useRef(false)
+  const levelsRef = useRef<number[]>([])
+  const waveRef = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
     invoke<AudioInput[]>('vinyl_audio_inputs')
@@ -654,7 +660,11 @@ function RecordPanel({ root, draft, track, fail, onRecorded, onClose }: RecordPr
         setInput(found[0]?.index ?? null)
       })
       .catch(fail)
-    const unlisten = listen<number>('vinyl-record-level', (event) => setLevel(event.payload))
+    const unlisten = listen<number>('vinyl-record-level', (event) => {
+      setLevel(event.payload)
+      levelsRef.current.push(event.payload)
+      if (waveRef.current) drawLevels(waveRef.current, levelsRef.current)
+    })
     return () => {
       void unlisten.then((stop) => stop())
       // Leaving mid-recording must not leave ffmpeg running.
@@ -664,6 +674,7 @@ function RecordPanel({ root, draft, track, fail, onRecorded, onClose }: RecordPr
 
   const start = async () => {
     if (input == null) return
+    levelsRef.current = []
     try {
       await invoke('vinyl_record_start', { root, id: draft.id, input })
       recordingRef.current = true
@@ -716,14 +727,15 @@ function RecordPanel({ root, draft, track, fail, onRecorded, onClose }: RecordPr
           </button>
         )}
       </div>
+      {recording && <canvas ref={waveRef} className="vinyl-live" aria-hidden="true" />}
       <p className="vinyl-empty">Play the record, stop when you have enough, then select the part to keep.</p>
     </section>
   )
 }
 
-type CutProps = { source: string; label: string; busy: string; onSave: (start: number, end: number) => void; onClose: () => void }
+type CutProps = { source: string; whole: boolean; label: string; busy: string; onSave: (start: number, end: number) => void; onClose: () => void }
 
-function CutPanel({ source, label, busy, onSave, onClose }: CutProps) {
+function CutPanel({ source, whole, label, busy, onSave, onClose }: CutProps) {
   const waveRef = useRef<HTMLDivElement>(null)
   const wsRef = useRef<WaveSurfer | null>(null)
   const regionRef = useRef<Region | null>(null)
@@ -754,12 +766,18 @@ function CutPanel({ source, label, busy, onSave, onClose }: CutProps) {
     })
     regions.on('region-updated', track)
     // A starting selection to move and resize; nothing is cut until Save.
-    ws.on('ready', (duration) => regions.addRegion({ start: 0, end: Math.min(30, duration), color: REGION_COLOUR }))
+    ws.on('ready', (duration) => {
+      const region = regions.addRegion({ start: 0, end: whole ? duration : Math.min(30, duration), color: REGION_COLOUR })
+      if (!whole || !region.element) return
+      // A region swallows drags inside it; let them through so a shorter part can be drawn, but keep the edge handles.
+      region.element.style.pointerEvents = 'none'
+      region.element.querySelectorAll<HTMLElement>('[part*="region-handle"]').forEach((handle) => (handle.style.pointerEvents = 'auto'))
+    })
     ws.on('play', () => setPlaying(true))
     ws.on('pause', () => setPlaying(false))
     wsRef.current = ws
     return () => ws.destroy()
-  }, [source])
+  }, [source, whole])
 
   // Play always starts at the selection, wherever it was moved to, and stops at its end.
   const toggle = () => {
