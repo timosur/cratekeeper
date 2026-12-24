@@ -1,0 +1,44 @@
+# Cratekeeper
+
+macOS app (Tauri 2: Rust in `src-tauri/`, React in `src/`) that sorts a DJ's music library, adds vinyl and writes to rekordbox. People run it on their only copy of their music. What it does: `README.md`; requirements per capability: `openspec/specs/`.
+
+## Where things are
+
+| Looking for | Read |
+|---|---|
+| App shell, Sort, Duplicates, Unrated, Settings, hotkeys | `src/App.tsx` |
+| Library screen / shared track row | `src/Library.tsx` / `src/TrackRow.tsx` |
+| Vinyls and Add vinyl / sticker printing | `src/Vinyl.tsx` / `src/PrintStickers.tsx`, `src/sticker.ts` |
+| Scanning, moves, undo, tags, waveforms, rekordbox XML and database | `src-tauri/src/lib.rs` |
+| Discogs, drafts, snippets, recording, vinyl records | `src-tauri/src/vinyl.rs` |
+| NAS backup | `src-tauri/src/backup.rs` |
+
+## Checks
+
+- `npm run check` runs everything CI runs: build with type check, lint, frontend tests, rustfmt, clippy, Rust tests. Any warning fails. It must pass before a change is done.
+- Fix a lint finding rather than suppressing it. A suppression that is really needed gives its reason in the comment. Functions marked "to be split up; do not add to it" don't grow: put new code in its own component or function.
+- Always run Rust tests with `RBXPORT_TEST=1` (`cd src-tauri && RBXPORT_TEST=1 cargo test <name>`). Without it they can write to the real rekordbox library.
+- Snippet tests return early and still pass when `ffmpeg` is missing. Check `command -v ffmpeg` before you count them as run.
+- Never point a test or a trial run at `~/Music` or the real `master.db`: use a temp folder and `rbl_db::fixture`.
+
+## Rules
+
+- **Music files are never lost.** Deleting means moving to `_BACKUP_ORGANIZE/_TRASH`. Overwriting a file needs the user's explicit choice. A failed or interrupted operation leaves the original in place.
+- **`master.db`** is written only through `rbl-db`, never while rekordbox runs, and only after a backup. Leave playlists, cues and ratings the app doesn't own alone.
+- Both libraries (Electronic: `Genre/Year`, Commercial: `Genre`) are considered in every change to scanning, moving, exporting or vinyl.
+- Rust commands return `Result<_, String>` with a message the user can act on. No `unwrap`, `expect` or panic on input or I/O outside tests.
+- A bug fix gets a regression test that fails without the fix. Tests are named after the behavior they assert.
+- `README.md` is the user documentation: update it in the same change as the behavior. Describe only what is built.
+- Prefer the simplest solution. No new dependency for a few lines of code.
+
+## Threat model
+
+Untrusted: Discogs and MusicBrainz responses, pasted URLs, audio files with their tags and file names, `draft.json` and other files in the library folder. Watch for paths built from them that leave the library root, arguments to `ffmpeg` that start with `-`, and unescaped values in the rekordbox XML. The Discogs token stays in the Keychain and out of logs and error messages. Trusted: folders the user picks in the app.
+
+## Making a change
+
+- New features, and anything that changes how files, tags or `master.db` are written: `/opsx:propose` → `/implement-change <name>` → try it in the app → `/complete-change <name>`.
+- Small bug fix: branch, regression test, `/code-review`, pull request.
+- Typo, styling, docs: commit directly.
+
+Commit subjects: `<type>: <summary>` with `feat`, `fix`, `perf`, `docs`, `style`, `refactor`, `ci` or `chore`.

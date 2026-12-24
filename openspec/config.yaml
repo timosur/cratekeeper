@@ -1,32 +1,20 @@
 schema: spec-driven
 
-# Project context (optional)
-# Add only constraints that should guide OpenSpec artifacts and workflows.
-# Include constraints an agent cannot infer by reading the code.
-# Keep general project documentation and discoverable codebase facts out.
-# Example:
-#   context: |
-#     Designs and tasks must cover Windows, macOS, and Linux
-#     Write all artifacts in Spanish
+context: |
+  Read `AGENTS.md` first: its rules on music files, `master.db` and the two libraries bind every change.
+  Verify every external behavior an artifact names (Discogs, MusicBrainz, ffmpeg, rekordbox, rbl-db) in its source or by trying it. Mark what you could not verify "(unverified)" and add a task that verifies it first.
 
-# Per-artifact rules (optional)
-# Add custom rules for specific artifacts.
-# Example:
-#   rules:
-#     proposal:
-#       - Keep proposals under 500 words
-#       - Always state what is out of scope
-#     tasks:
-#       - Break tasks into chunks of max 2 hours
-
-# Per-operation guidance (optional)
-# Add advisory guidance for how apply and archive work should be conducted.
-# This is separate from artifact rules above.
-# Example:
-#   operations:
-#     apply:
-#       guidance:
-#         - Keep test summaries concise
-#     archive:
-#       guidance:
-#         - Summarize the archive outcome before finishing
+rules:
+  proposal:
+    - State what is out of scope.
+    - Say how the change behaves in Electronic and in Commercial, or why it concerns only one of them.
+  specs:
+    - Cover the failure cases that could lose or change user data (interrupted, file exists, disk not connected, rekordbox running) as scenarios where they apply.
+    - Write labels, hints and error texts the user sees into the scenarios.
+  design:
+    - For a UI change, describe layout, keyboard use, and the empty, loading and error states, and name the existing component or screen it follows.
+    - For a change to files, tags or `master.db`, say what happens when it stops halfway and how the user undoes it.
+  tasks:
+    - Group tasks into numbered sections that each leave the app building and `npm run check` passing.
+    - Every spec scenario has a task with an automated test that fails when the behavior breaks. Only what no test can show (audio, recording, look and feel, rekordbox itself, printing) is a manual check; put those in a last section "Manual checks", each starting with "Manual:".
+    - A change to what the user sees or does has a task that updates `README.md`.
