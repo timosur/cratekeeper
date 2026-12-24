@@ -4,5 +4,7 @@
 <dict>
   <key>NSMicrophoneUsageDescription</key>
   <string>Cratekeeper records a snippet of a vinyl track from your audio input.</string>
+  <key>NSNetworkVolumesUsageDescription</key>
+  <string>Cratekeeper backs up your library to the file share you choose.</string>
 </dict>
 </plist>

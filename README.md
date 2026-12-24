@@ -55,6 +55,7 @@ Folders starting with `_` or `.` are never treated as genres.
 - **Vinyls** (`⌘5`) lists every vinyl record in the library; **Add vinyl** (`⌘6`): see [Add vinyl](#add-vinyl)
 - **Write to Rekordbox DB**: see below
 - **Export Rekordbox XML**: writes `<library root>/rekordbox.xml` for rekordbox's XML import
+- **Back up**: copies the library to a NAS file share, see [Back up to a NAS](#back-up-to-a-nas)
 
 ## Write to Rekordbox DB
 
@@ -73,6 +74,19 @@ Before you click it:
 - `master.db` is backed up to `<library root>/_BACKUP_ORGANIZE/rekordbox-db` before the first write (the last 5 are kept).
 - Tracks are added without analysis (beatgrid, key, waveform). Analyze them in rekordbox or rbxport before exporting to USB.
 - A track moved on disk after it was added shows up a second time at its new path.
+
+## Back up to a NAS
+
+1. Connect the file share in Finder: **Go → Connect to Server** (`⌘K`), e.g. `smb://nas.local/music`.
+2. Click the **Backup** path at the top and pick a folder on the share; the app remembers it.
+3. Click **Back up**. Only new and changed files are copied, so later backups are quick. If the connection drops, run it again to continue.
+
+The backup is a folder `Cratekeeper Backup` in the one you picked:
+
+- `Library/` is a copy of the library root as of the last backup, without `_BACKUP_ORGANIZE/_TRASH` and apps. To restore, copy its contents back.
+- `Removed/<date>/` keeps files that were deleted, moved or changed since the backup before. It is never cleaned up; delete old dates yourself when space runs low.
+
+rekordbox's own `master.db` lives outside the library root and is not part of it, only the copies in `_BACKUP_ORGANIZE/rekordbox-db` are.
 
 ## Add vinyl
 

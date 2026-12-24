@@ -15,6 +15,7 @@ use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 use walkdir::WalkDir;
 
+mod backup;
 mod vinyl;
 
 /// Tried first when the user has not set a root.
@@ -1418,6 +1419,7 @@ pub fn run() {
             library_mp3s,
             set_track_rating,
             track_waveform,
+            backup::backup_library,
             vinyl::vinyl_tools,
             vinyl::vinyl_has_token,
             vinyl::vinyl_set_token,

@@ -1214,6 +1214,15 @@ code {
     padding: 10px 16px;
   }
 
+  .root-form {
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  .top-actions {
+    margin-left: auto;
+  }
+
   .grid {
     grid-template-columns: 1fr;
     overflow: visible;

@@ -133,6 +133,7 @@ function RatingStars({ rating, disabled, onRate }: { rating: number; disabled?: 
 }
 
 const ROOT_STORAGE_KEY = 'libraryRoot'
+const BACKUP_STORAGE_KEY = 'backupFolder'
 
 function formatDuration(seconds?: number) {
   if (!seconds || seconds < 0) return '-'
@@ -147,6 +148,9 @@ function App() {
   const playedRef = useRef<HTMLDivElement | null>(null)
   const [bands, setBands] = useState<Uint8Array | null>(null)
   const [root, setRoot] = useState('')
+  const [backupFolder, setBackupFolder] = useState(() => localStorage.getItem(BACKUP_STORAGE_KEY) ?? '')
+  // Label of the running backup, null when none is running.
+  const [backupProgress, setBackupProgress] = useState<string | null>(null)
   const [theme, setTheme] = useState<Theme>(storedTheme)
   const [incomingName, setIncomingName] = useState('00 New')
   const [tracks, setTracks] = useState<TrackInfo[]>([])
@@ -905,6 +909,40 @@ function App() {
     }
   }
 
+  const pickBackupFolder = async () => {
+    const dir = await open({ directory: true, defaultPath: backupFolder || '/Volumes', title: 'Choose a folder on your NAS file share' })
+    if (typeof dir !== 'string') return ''
+    localStorage.setItem(BACKUP_STORAGE_KEY, dir)
+    setBackupFolder(dir)
+    return dir
+  }
+
+  const backUp = async () => {
+    const destination = backupFolder || (await pickBackupFolder())
+    if (!destination) return
+    setBackupProgress('Backing up…')
+    const unlisten = await listen<[number, number]>('backup-progress', ({ payload: [done, total] }) =>
+      setBackupProgress(`Backing up ${done}/${total}`),
+    )
+    let message: string
+    try {
+      const result = await invoke<{ copied: number; unchanged: number; removed: number; failed: string[] }>('backup_library', {
+        root,
+        destination,
+      })
+      message =
+        `Backup ${result.failed.length ? 'incomplete' : 'done'}: ${result.copied} copied, ${result.unchanged} unchanged, ${result.removed} moved to Removed` +
+        (result.failed.length ? ` | ${result.failed.length} failed, first: ${result.failed[0]}` : '')
+    } catch (error) {
+      message = `Backup failed: ${String(error)}`
+    } finally {
+      unlisten()
+      setBackupProgress(null)
+    }
+    showToast(message)
+    setStatus(message)
+  }
+
   // What the status bar shows while the screen has no event to report.
   const statusSummary = () => {
     const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
@@ -942,6 +980,16 @@ function App() {
           <span className="source">
             in <code>{incomingName}</code>
           </span>
+          <span className="root-label">Backup</span>
+          <button
+            type="button"
+            className="root-path"
+            onClick={() => void pickBackupFolder()}
+            disabled={backupProgress !== null}
+            title={`${backupFolder ? `${backupFolder}\n` : ''}Choose a folder on your NAS (connect the file share in Finder first, ⌘K)`}
+          >
+            {backupFolder ? fileNameFromPath(backupFolder) : 'Choose folder…'}
+          </button>
         </div>
         <div className="top-actions">
           <button
@@ -958,6 +1006,15 @@ function App() {
           </button>
           <button type="button" className="ghost" onClick={() => void exportXml()}>
             Export XML
+          </button>
+          <button
+            type="button"
+            className="ghost"
+            onClick={() => void backUp()}
+            disabled={!root || backupProgress !== null}
+            title="Copy new and changed files to the backup folder"
+          >
+            {backupProgress ?? 'Back up'}
           </button>
           <button
             type="button"
