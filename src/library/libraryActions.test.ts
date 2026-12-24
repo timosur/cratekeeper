@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { filterTracks, type TrackInfo, type UndoEntry } from '../shared/tracks.ts'
-import { deleteIncomingTrack, deleteLibraryTrack, moveIncomingTrack, moveToOtherLibrary, rateIncomingTrack, undoLast } from './libraryActions.ts'
+import { filterTracks, type DuplicateCopy, type TrackInfo, type UndoEntry } from '../shared/tracks.ts'
+import { deleteIncomingTrack, deleteLibraryTrack, moveIncomingTrack, moveToOtherLibrary, moveUnratedToIncoming, rateIncomingTrack, rateUnrated, undoLast } from './libraryActions.ts'
 import type { LibraryContext } from './libraryContext.ts'
 
 /** Answers `invoke` in place of the Tauri backend. */
@@ -263,4 +263,88 @@ void test('the track selected when a move ends stays selected, under the search 
 
     assert.equal(filterTracks(tracks, '', 'created')[index], expected, `moving ${moving.file_name}`)
   }
+})
+
+/** Two unrated House tracks, the first one shown. */
+function unratedContext() {
+  const copy = (name: string) => ({ genre: 'House', year: '2019', track: { path: `/m/House/2019/${name}`, file_name: name } }) as DuplicateCopy
+  const { ctx, status } = context([])
+  let unrated: DuplicateCopy[] | null = [copy('x.mp3'), copy('y.mp3')]
+  const refreshes: string[] = []
+  Object.assign(ctx.data, {
+    unratedCopy: copy('x.mp3'),
+    unratedPos: 0,
+    ratingBusyRef: { current: false },
+    setUnrated: (update: (current: DuplicateCopy[] | null) => DuplicateCopy[] | null) => {
+      unrated = update(unrated)
+    },
+    setUnratedIndex: () => {},
+    recheckUnrated: () => {},
+    refresh: async () => void refreshes.push('refresh'),
+  })
+  return { ctx, status, refreshes, listed: () => unrated?.map((unratedCopy) => unratedCopy.track.file_name) }
+}
+
+void test('an unrated track moved back to sorting leaves the list, is named as it arrived and can be undone', async () => {
+  const { ctx, status, refreshes, listed } = unratedContext()
+  const asked: unknown[] = []
+  mockInvoke((command, args) => {
+    asked.push([command, args])
+    return command === 'undo_move' ? true : { status: 'moved', moved_to: '/m/00 New/x (1).mp3' }
+  })
+
+  await moveUnratedToIncoming(ctx)
+
+  const step = { from_path: '/m/00 New/x (1).mp3', to_path: '/m/House/2019/x.mp3' }
+  assert.deepEqual(asked, [['move_to_incoming', { root: '/m', path: '/m/House/2019/x.mp3' }]])
+  assert.deepEqual(listed(), ['y.mp3'])
+  assert.deepEqual(ctx.undoStack, [step])
+  assert.equal(status.at(-1), 'Back to sorting: x (1).mp3')
+  assert.equal(refreshes.length, 1)
+
+  await undoLast(ctx)
+  assert.deepEqual(asked.at(-1), ['undo_move', { request: step }])
+  assert.deepEqual(ctx.undoStack, [])
+  assert.equal(refreshes.length, 2)
+})
+
+void test('a second click or a rating while a track moves back to sorting does nothing', async () => {
+  const { ctx } = unratedContext()
+  const commands: string[] = []
+  mockInvoke((command) => {
+    commands.push(command)
+    return { status: 'moved', moved_to: '/m/00 New/x.mp3' }
+  })
+
+  await Promise.all([moveUnratedToIncoming(ctx), moveUnratedToIncoming(ctx), rateUnrated(ctx, 3)])
+  assert.deepEqual(commands, ['move_to_incoming'])
+  assert.equal(ctx.data.ratingBusyRef.current, false)
+})
+
+void test('a failed move back to sorting says why and changes neither the list nor undo', async () => {
+  const { ctx, status, refreshes, listed } = unratedContext()
+  mockInvoke(() => {
+    throw 'Source file no longer exists.'
+  })
+
+  await moveUnratedToIncoming(ctx)
+
+  assert.deepEqual(listed(), ['x.mp3', 'y.mp3'])
+  assert.deepEqual(ctx.undoStack, [])
+  assert.deepEqual(refreshes, [])
+  assert.equal(status.at(-1), 'Moving back to sorting failed: Source file no longer exists.')
+  assert.equal(ctx.data.ratingBusyRef.current, false)
+})
+
+void test('a failed refresh after moving back to sorting is not reported as a failed move', async () => {
+  const { ctx, status } = unratedContext()
+  ctx.data.refresh = async () => {
+    throw 'Permission denied'
+  }
+  mockInvoke(() => ({ status: 'moved', moved_to: '/m/00 New/x.mp3' }))
+
+  await moveUnratedToIncoming(ctx)
+
+  assert.equal(ctx.undoStack.length, 1)
+  assert.deepEqual(status, ['Back to sorting: x.mp3', 'Reading the library failed: Permission denied'])
 })

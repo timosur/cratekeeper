@@ -37,6 +37,7 @@ pub fn run() {
             moves::execute_move,
             moves::undo_move,
             moves::move_to_other_library,
+            moves::move_to_incoming,
             moves::delete_track,
             export::xml::export_rekordbox_xml,
             export::db::export_rekordbox_db,

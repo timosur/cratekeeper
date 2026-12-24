@@ -139,6 +139,32 @@ export async function rateUnrated(ctx: LibraryContext, stars: number) {
   }
 }
 
+/** Moves the shown unrated track back into the incoming folder, to be sorted again. */
+export async function moveUnratedToIncoming(ctx: LibraryContext) {
+  const { unratedCopy, unratedPos, ratingBusyRef, setUnrated, setUnratedIndex, refresh } = ctx.data
+  if (!unratedCopy || ratingBusyRef.current) return
+  const { path, file_name: name } = unratedCopy.track
+  ratingBusyRef.current = true
+  try {
+    const { moved_to: movedTo } = await invoke<{ moved_to: string }>('move_to_incoming', { root: ctx.root, path })
+    pushUndo(ctx, { from_path: movedTo, to_path: path })
+    setUnrated((current) => current && current.filter((copy) => copy.track.path !== path))
+    setUnratedIndex(unratedPos)
+    ctx.appendAction({ label: 'Back to sorting', detail: movedTo, trackPath: path, trackName: name })
+    report(ctx, `Back to sorting: ${fileNameFromPath(movedTo)}`)
+  } catch (error) {
+    report(ctx, `Moving back to sorting failed: ${String(error)}`)
+    return
+  } finally {
+    ratingBusyRef.current = false
+  }
+  try {
+    await refresh()
+  } catch (error) {
+    report(ctx, `Reading the library failed: ${String(error)}`)
+  }
+}
+
 /** Moves the kept duplicate to another genre (same year). */
 async function moveKept(ctx: LibraryContext, keep: DuplicateCopy, targetGenre: string) {
   const { path } = keep.track
@@ -252,7 +278,7 @@ export async function undoLast(ctx: LibraryContext) {
       return
     }
     await data.refresh()
-    ctx.appendAction({ label: 'Undone', detail: 'restored to incoming', trackPath: last.to_path, trackName: restoredName })
+    ctx.appendAction({ label: 'Undone', detail: 'restored', trackPath: last.to_path, trackName: restoredName })
     ctx.showToast(`Undo: ${restoredName}`)
     setStatus(`Undo: ${restoredName} restored`)
   } catch (error) {

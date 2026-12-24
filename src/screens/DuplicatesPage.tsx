@@ -79,7 +79,7 @@ export function DuplicatesPage({ ctx, dupeIndex, setDupeIndex }: { ctx: LibraryC
               />
             ))}
           </ul>
-          <footer className={styles.other}>
+          <footer className="card-footer">
             <span>None of these genres?</span>
             <select
               aria-label="Move to another genre"

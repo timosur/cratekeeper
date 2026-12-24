@@ -7,7 +7,7 @@ use crate::library::{
 };
 use serde::{Deserialize, Serialize};
 use std::io::{self, ErrorKind};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::{fs, thread};
 
@@ -187,6 +187,32 @@ pub(crate) fn move_to_other_library(
 
     let target = unique_candidate(&target_dir.join(name));
     rename_with_retry(&source, &target).map_err(|e| e.to_string())?;
+    Ok(MoveResult {
+        status: "moved".to_string(),
+        moved_to: Some(target.to_string_lossy().to_string()),
+    })
+}
+
+/// Moves a sorted track back into its library's incoming folder, next to a same-named file.
+// async: a linked genre folder can be on another disk, so the move may copy the file.
+#[tauri::command(async)]
+pub(crate) fn move_to_incoming(root: String, path: String) -> Result<MoveResult, String> {
+    let (root, source) = (Path::new(&root), Path::new(&path));
+    if !source.is_file() {
+        return Err("Source file no longer exists.".to_string());
+    }
+    let incoming = find_incoming_dir(root)?;
+    // Compared as listed, not resolved: a genre folder may be a link that leads out of the root.
+    let is_sorted = source.starts_with(root)
+        && !source.starts_with(&incoming)
+        && !source.components().any(|part| part == Component::ParentDir);
+    if !is_sorted {
+        return Err(format!("{path} is not in a genre folder of this library."));
+    }
+    let name = source.file_name().ok_or("Invalid source file name.")?;
+
+    let target = unique_candidate(&incoming.join(name));
+    rename_with_retry(source, &target).map_err(|e| e.to_string())?;
     Ok(MoveResult {
         status: "moved".to_string(),
         moved_to: Some(target.to_string_lossy().to_string()),
@@ -660,6 +686,83 @@ mod tests {
             assert!(refused("c", outside).contains("incoming folder"));
         }
         assert!(names(&base.join("c/00 New")).is_empty());
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    fn to_incoming(root: &Path, path: &str) -> Result<PathBuf, String> {
+        move_to_incoming(text(root), text(&root.join(path)))
+            .map(|result| PathBuf::from(result.moved_to.unwrap()))
+    }
+
+    #[test]
+    fn a_sorted_track_moves_back_to_incoming_unchanged_and_undo_returns_it() {
+        for (name, from, incoming) in [
+            ("back-electronic", "House/2019/x.mp3", "00 New"),
+            ("back-commercial", "Pop/x.mp3", "00_NEW_IN"),
+        ] {
+            let root = temp_library(name, &[from]);
+            fs::create_dir_all(root.join(incoming)).unwrap();
+            let content = fs::read(root.join(from)).unwrap();
+            let target = root.join(incoming).join("x.mp3");
+
+            assert_eq!(to_incoming(&root, from), Ok(target.clone()));
+            assert!(!root.join(from).exists());
+            assert_eq!(fs::read(&target).unwrap(), content);
+
+            let undo = || {
+                undo_move(UndoMoveRequest {
+                    from_path: text(&target),
+                    to_path: text(&root.join(from)),
+                })
+            };
+            fs::write(root.join(from), "another").unwrap();
+            assert!(undo().is_err());
+            assert_eq!(fs::read(root.join(from)).unwrap(), b"another");
+            assert_eq!(fs::read(&target).unwrap(), content);
+
+            fs::remove_file(root.join(from)).unwrap();
+            assert_eq!(undo(), Ok(true));
+            assert_eq!(fs::read(root.join(from)).unwrap(), content);
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_track_moved_back_to_incoming_is_numbered_when_its_name_is_taken() {
+        let root = temp_library("back-taken", &["House/2019/x.mp3", "00 New/x.mp3"]);
+        fs::write(root.join("00 New/x.mp3"), "there first").unwrap();
+        let content = fs::read(root.join("House/2019/x.mp3")).unwrap();
+
+        let moved = root.join("00 New/x (1).mp3");
+        assert_eq!(to_incoming(&root, "House/2019/x.mp3"), Ok(moved.clone()));
+
+        assert_eq!(fs::read(moved).unwrap(), content);
+        assert_eq!(fs::read(root.join("00 New/x.mp3")).unwrap(), b"there first");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_refused_move_back_to_incoming_leaves_the_file_and_creates_nothing() {
+        let base = temp_library("back-refused", &["e/Pop/x.mp3", "outside.mp3"]);
+        let root = base.join("e");
+        assert_eq!(
+            to_incoming(&root, "Pop/x.mp3"),
+            Err("No incoming folder found. Expected 00 New or 00_NEW_IN.".to_string())
+        );
+        assert_eq!(names(&root), ["Pop"]);
+
+        write_mp3(&root.join("00 New/y.mp3"), 0);
+        assert_eq!(
+            to_incoming(&root, "Pop/gone.mp3"),
+            Err("Source file no longer exists.".to_string())
+        );
+        let outside = text(&base.join("outside.mp3"));
+        for refused in ["00 New/y.mp3", "../outside.mp3", outside.as_str()] {
+            let error = to_incoming(&root, refused).unwrap_err();
+            assert!(error.contains("is not in a genre folder"), "{error}");
+        }
+        assert!(root.join("Pop/x.mp3").is_file() && base.join("outside.mp3").is_file());
+        assert_eq!(names(&root.join("00 New")), ["y.mp3"]);
         fs::remove_dir_all(base).unwrap();
     }
 

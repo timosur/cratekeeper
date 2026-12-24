@@ -1,5 +1,6 @@
-import { rateUnrated } from '../library/libraryActions'
+import { moveUnratedToIncoming, rateUnrated } from '../library/libraryActions'
 import type { LibraryContext } from '../library/libraryContext'
+import { keepKeyOnButton } from '../shared/keys'
 import { RatingStars } from '../shared/RatingStars'
 import { TrackRow } from '../shared/TrackRow'
 import { formatDuration, LIBRARIES } from '../shared/tracks'
@@ -67,6 +68,16 @@ export function UnratedPage({ ctx }: { ctx: LibraryContext }) {
               action={<RatingStars rating={0} onRate={(stars) => void rateUnrated(ctx, stars)} />}
             />
           </ul>
+          <footer className="card-footer" onKeyDown={(event) => keepKeyOnButton(event.nativeEvent)}>
+            <span>Wrong genre?</span>
+            <button
+              type="button"
+              title="Moves the file to the incoming folder. Sort it again before the next rekordbox export, or rekordbox loses its cues."
+              onClick={() => void moveUnratedToIncoming(ctx)}
+            >
+              Back to sorting
+            </button>
+          </footer>
         </article>
       )}
     </section>
