@@ -24,23 +24,24 @@ export function drawBands(canvas: HTMLCanvasElement, data: Uint8Array) {
     let high = 0
     const last = Math.max(Math.floor(x * step) + 1, Math.floor((x + 1) * step))
     for (let i = Math.floor(x * step); i < last && i < columns; i++) {
-      low = Math.max(low, data[i * 3])
-      mid = Math.max(mid, data[i * 3 + 1])
-      high = Math.max(high, data[i * 3 + 2])
+      low = Math.max(low, data[i * 3]!)
+      mid = Math.max(mid, data[i * 3 + 1]!)
+      high = Math.max(high, data[i * 3 + 2]!)
     }
     // Furthest-reaching band first as the envelope, nearer stretches over it in the colour of every band reaching that far.
-    const reaches = [
+    const levels: [number, number][] = [
       [low, 1],
       [mid, 2],
       [high, 4],
     ]
+    const reaches = levels
       .filter(([value]) => value > 0)
-      .map(([value, bit]) => [Math.max(0.5, (value / peak) * centre), bit])
+      .map(([value, bit]): [number, number] => [Math.max(0.5, (value / peak) * centre), bit])
       .sort((a, b) => b[0] - a[0])
     let combination = 0
     for (const [reach, bit] of reaches) {
       combination |= bit
-      ctx.fillStyle = COLOURS[combination]
+      ctx.fillStyle = COLOURS[combination]!
       ctx.fillRect(x, centre - reach, 1, reach * 2)
     }
   }

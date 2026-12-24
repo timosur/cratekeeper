@@ -42,7 +42,7 @@ export function TrackRow({ path, label, info, action, setStatus, onDemand = fals
     let timer = 0
     const observer = new IntersectionObserver(([entry]) => {
       window.clearTimeout(timer)
-      if (!entry.isIntersecting) return
+      if (!entry?.isIntersecting) return
       timer = window.setTimeout(() => {
         observer.disconnect()
         setSeen(true)
@@ -100,6 +100,7 @@ export function TrackRow({ path, label, info, action, setStatus, onDemand = fals
         {playing ? '❚❚' : '▶'}
       </button>
       {info}
+      {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- mouse-only seeking; playing has its own button */}
       <div
         className="wave dupe-wave"
         onClick={(event) => {

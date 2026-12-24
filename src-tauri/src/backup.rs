@@ -174,10 +174,12 @@ fn mirror(
             Ok(()) => result.copied += 1,
             // Sorted or deleted in the app meanwhile; the next backup picks it up.
             Err(_) if !root.join(path).exists() && root.is_dir() => {}
-            Err(e) if !library.is_dir() => return Err(format!(
+            Err(e) if !library.is_dir() => {
+                return Err(format!(
                 "Lost the file share after {} copied files: {e}. Run the backup again to continue.",
                 result.copied
-            )),
+            ))
+            }
             Err(e) => result.failed.push(failure(path, e)),
         }
     }

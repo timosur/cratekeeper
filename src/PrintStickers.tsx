@@ -52,6 +52,7 @@ export function PrintStickers({ root, setStatus, askPrinted, setAskPrinted }: Pr
     })
     try {
       // Tauri replaces window.print with a call that returns once the dialog is open.
+      // oxlint-disable-next-line typescript/await-thenable
       await window.print()
       return true
     } catch (error) {

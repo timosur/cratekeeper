@@ -1281,6 +1281,7 @@ pub fn vinyl_finish(root: String, id: String) -> Result<Vec<String>, String> {
 }
 
 #[cfg(test)]
+#[allow(clippy::too_many_lines)]
 mod tests {
     use super::*;
 
@@ -1307,11 +1308,11 @@ mod tests {
     #[test]
     fn next_id_counts_library_files_and_drafts() {
         let root = temp_root("ids");
-        assert_eq!(next_id(&[root.clone()]), "000001");
+        assert_eq!(next_id(std::slice::from_ref(&root)), "000001");
         fs::create_dir_all(root.join("House/2019")).unwrap();
         fs::write(root.join("House/2019/[VINYL 000140-A1] A - B.mp3"), b"").unwrap();
         fs::write(root.join("00 New/[VINYL 000007-B2] A - B.mp3"), b"").unwrap();
-        assert_eq!(next_id(&[root.clone()]), "000141");
+        assert_eq!(next_id(std::slice::from_ref(&root)), "000141");
         save_draft(
             &root,
             &Draft {
@@ -1320,7 +1321,7 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(next_id(&[root.clone()]), "000142");
+        assert_eq!(next_id(std::slice::from_ref(&root)), "000142");
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -1507,7 +1508,7 @@ mod tests {
             .is_file());
         assert!(collect_records(&root).is_empty());
         assert_eq!(existing_release(&root, "Definition:Music", "DEF016"), None);
-        assert_eq!(next_id(&[root.clone()]), "000017");
+        assert_eq!(next_id(std::slice::from_ref(&root)), "000017");
         fs::remove_dir_all(root).unwrap();
     }
 

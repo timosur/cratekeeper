@@ -182,6 +182,12 @@ npm test
 cd src-tauri && RBXPORT_TEST=1 cargo test
 ```
 
+Everything CI checks on pull requests (types, lint, formatting, tests); any warning fails:
+
+```bash
+npm run check
+```
+
 Build the app and install it into `/Applications`:
 
 ```bash

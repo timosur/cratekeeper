@@ -22,7 +22,7 @@ export function stickersFor(record: StickerRecord, fits: (sticker: Sticker) => b
   }
   const parts: string[][] = [[]]
   for (const line of lines) {
-    const part = parts[parts.length - 1]
+    const part = parts[parts.length - 1]!
     // "(99/99)" is at least as wide as the real marker, which is only known once all parts are.
     if (part.length && !fits({ header: `${header} (99/99)`, lines: [...part, line], pt: MIN_PT })) parts.push([line])
     else part.push(line)

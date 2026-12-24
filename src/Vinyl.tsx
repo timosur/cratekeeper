@@ -1,7 +1,7 @@
 import { convertFileSrc, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { openUrl } from '@tauri-apps/plugin-opener'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import WaveSurfer from 'wavesurfer.js'
 import RegionsPlugin, { type Region } from 'wavesurfer.js/dist/plugins/regions.esm.js'
 import type { StickerRecord, StickerTrack } from './sticker'
@@ -55,18 +55,18 @@ export function VinylCollection({ root, setStatus, onAdd, onPrint, onChanged }: 
   const [confirmId, setConfirmId] = useState<string | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
 
-  const load = async () => {
+  const load = useCallback(async () => {
     try {
       setRecords(await invoke<VinylRecord[]>('vinyl_records', { root }))
     } catch (error) {
       setStatus(String(error))
     }
-  }
+  }, [root, setStatus])
 
   useEffect(() => {
     if (root) void load()
     return () => audioRef.current?.pause()
-  }, [root])
+  }, [root, load])
 
   const play = (path: string) => {
     audioRef.current?.pause()
@@ -175,6 +175,7 @@ export function VinylCollection({ root, setStatus, onAdd, onPrint, onChanged }: 
 
 type Props = { libraryId: string; otherRootKey: string; root: string; setStatus: (message: string) => void; onFinished: () => void; onFinishFailed: (message: string) => void }
 
+// oxlint-disable-next-line max-lines-per-function -- to be split up; do not add to it
 export function VinylPage({ libraryId, otherRootKey, root, setStatus, onFinished, onFinishFailed }: Props) {
   const [tools, setTools] = useState<Tools | null>(null)
   const [hasToken, setHasToken] = useState<boolean | null>(null)
@@ -187,19 +188,19 @@ export function VinylPage({ libraryId, otherRootKey, root, setStatus, onFinished
   const [openId, setOpenId] = useState<string | null>(null)
   const [draftFilter, setDraftFilter] = useState('')
 
-  const fail = (error: unknown) => {
+  const fail = useCallback((error: unknown) => {
     const message = String(error)
     if (message.includes(TOKEN_REJECTED)) setHasToken(false)
     setStatus(message)
-  }
+  }, [setStatus])
 
-  const loadDrafts = async () => {
+  const loadDrafts = useCallback(async () => {
     try {
       setDrafts(await invoke<Draft[]>('vinyl_list_drafts', { root }))
     } catch (error) {
       fail(error)
     }
-  }
+  }, [root, fail])
 
   useEffect(() => {
     void invoke<Tools>('vinyl_tools').then(setTools)
@@ -208,7 +209,7 @@ export function VinylPage({ libraryId, otherRootKey, root, setStatus, onFinished
 
   useEffect(() => {
     if (root) void loadDrafts()
-  }, [root])
+  }, [root, loadDrafts])
 
   const saveToken = async () => {
     try {
@@ -298,7 +299,7 @@ export function VinylPage({ libraryId, otherRootKey, root, setStatus, onFinished
         >
           <p>
             Add vinyl needs a Discogs personal access token. Create one under{' '}
-            <a href="#" onClick={(event) => (event.preventDefault(), void openUrl('https://www.discogs.com/settings/developers'))}>
+            <a href="https://www.discogs.com/settings/developers" onClick={(event) => (event.preventDefault(), void openUrl('https://www.discogs.com/settings/developers'))}>
               Discogs → Settings → Developers
             </a>{' '}
             and paste it here. It is kept in the macOS Keychain.
@@ -421,6 +422,7 @@ type EditorProps = {
 
 type Panel = { track: number; mode: 'find' | 'record' | 'cut'; source?: string; whole?: boolean }
 
+// oxlint-disable-next-line max-lines-per-function -- to be split up; do not add to it
 function DraftEditor({ root, initial, tools, setStatus, fail, onChanged, onFinishFailed, onClosed }: EditorProps) {
   const [draft, setDraft] = useState(initial)
   const [panel, setPanel] = useState<Panel | null>(null)
@@ -670,6 +672,7 @@ function RecordPanel({ root, draft, track, fail, onRecorded, onClose }: RecordPr
       // Leaving mid-recording must not leave ffmpeg running.
       if (recordingRef.current) void invoke('vinyl_record_stop').catch(() => {})
     }
+    // oxlint-disable-next-line react/exhaustive-deps -- a re-run would stop the recording
   }, [])
 
   const start = async () => {
@@ -695,6 +698,7 @@ function RecordPanel({ root, draft, track, fail, onRecorded, onClose }: RecordPr
     }
   }
 
+  if (!current) return null
   const meter = Math.min(1, Math.max(0, (level + 60) / 60))
   return (
     <section className="vinyl-panel" aria-label={`Record ${current.position}`}>

@@ -181,6 +181,7 @@ type LibraryScreensProps = {
 }
 
 /** Every screen for one library. App mounts it with the library as key, so no state outlives a switch. */
+// oxlint-disable-next-line max-lines-per-function, complexity -- to be split up; do not add to it
 function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndoStack, onToast, backup, onBackUp, onDismissBackup, vinylChanges, onVinylChanged, askPrinted, setAskPrinted }: LibraryScreensProps) {
   const { label, rootKey, other } = LIBRARIES[libraryId]
   const hasYears = libraryId === 'electronic'
@@ -230,6 +231,7 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
   const [duplicates, setDuplicates] = useState<DuplicateCopy[][]>([])
   const [dupeIndex, setDupeIndex] = useState(0)
   const dupeGroup = duplicates[Math.min(dupeIndex, duplicates.length - 1)]
+  const dupeFirst = dupeGroup?.[0]
   // null until the first check is done
   const [unratedFound, setUnrated] = useState<DuplicateCopy[] | null>(null)
   const unrated = unratedFound ?? []
@@ -267,6 +269,7 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
   }, [tracks, search, sortMode])
 
   const selectedTrack = filteredTracks[Math.min(selectedIndex, Math.max(filteredTracks.length - 1, 0))]
+  const selectedPath = selectedTrack?.path
   const quickSlots = useMemo(
     () => [...genres].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })).slice(0, SLOT_COUNT),
     [genres],
@@ -346,10 +349,12 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
 
   useEffect(() => {
     void loadStoredRoot()
+    // oxlint-disable-next-line react/exhaustive-deps -- once per mount; switching libraries remounts
   }, [])
 
   useEffect(() => {
     if (vinylChanges && root) void refresh()
+    // oxlint-disable-next-line react/exhaustive-deps -- only a finished or deleted vinyl rescans
   }, [vinylChanges])
 
   const createIncoming = async ({ root: target, configured, picked }: RootProblem) => {
@@ -431,20 +436,21 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
       wsRef.current = null
       setAudioReady(false)
     }
+    // oxlint-disable-next-line react/exhaustive-deps -- a rescan makes new track objects; only another file may restart playback
   }, [selectedTrack?.path])
 
   useEffect(() => {
     setBands(null)
     if (playedRef.current) playedRef.current.style.width = '0'
-    if (!selectedTrack) return
+    if (!selectedPath) return
     let current = true
-    invoke<number[]>('track_waveform', { path: selectedTrack.path })
+    invoke<number[]>('track_waveform', { path: selectedPath })
       .then((data) => current && setBands(Uint8Array.from(data)))
       .catch((error) => current && setStatus(String(error), 'sort'))
     return () => {
       current = false
     }
-  }, [selectedTrack?.path])
+  }, [selectedPath, setStatus])
 
   useEffect(() => {
     const canvas = bandsCanvasRef.current
@@ -461,7 +467,9 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
     setManualMoveYear(undefined)
   }, [selectedTrack?.path])
 
+  // No dependency list: the handler always acts on the latest render.
   useEffect(() => {
+    // oxlint-disable-next-line complexity -- one branch per shortcut
     const onKeyDown = (event: KeyboardEvent) => {
       const tag = (event.target as HTMLElement)?.tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA') return
@@ -469,7 +477,7 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
 
       if (event.key === ' ') {
         event.preventDefault()
-        wsRef.current?.playPause()
+        void wsRef.current?.playPause()
       }
 
       if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
@@ -512,7 +520,7 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [filteredTracks.length, quickSlots, selectedTrack, undoStack, moveYear, page, root])
+  })
 
   const goTo = (next: Page) => {
     // Only one thing plays at a time, whichever screen is showing.
@@ -529,6 +537,7 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
     if (next === 'library' && page !== 'library' && root) void loadLibrary()
   }
 
+  // No dependency list: the handler always acts on the latest render.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const tag = (event.target as HTMLElement)?.tagName
@@ -557,7 +566,7 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [page, undoStack, unratedCopy, unratedPos, root])
+  })
 
   const refresh = async (rootPath = root) => {
     const result = await invoke<ScanResult>('scan_library', { request: { root: rootPath } })
@@ -1092,7 +1101,7 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
       const ids = library.flatMap((entry) => entry.track.file_name.match(/^\[VINYL (\d{6})-/)?.[1] ?? [])
       return `${label}: ${count(new Set(ids).size, 'record')}, ${count(ids.length, 'vinyl track')}`
     }
-    const incoming = library.filter((entry) => entry.location.split('/')[0].toLowerCase() === incomingName.toLowerCase()).length
+    const incoming = library.filter((entry) => entry.location.split('/')[0]?.toLowerCase() === incomingName.toLowerCase()).length
     return `${label}: ${count(library.length, 'MP3')}, ${library.length - incoming} sorted, ${incoming} in ${incomingName}`
   }
 
@@ -1309,12 +1318,12 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
                 : `No duplicates in ${label}. Every file name exists in only one ${folderKind}.`}
             </p>
           </div>
-          {dupeGroup && (
+          {dupeGroup && dupeFirst && (
             <article className="dupe-card">
               <header>
                 <div>
-                  <h3>{dupeGroup[0].track.title || dupeGroup[0].track.file_name}</h3>
-                  <p>{dupeGroup[0].track.artist || 'Unknown artist'}</p>
+                  <h3>{dupeFirst.track.title || dupeFirst.track.file_name}</h3>
+                  <p>{dupeFirst.track.artist || 'Unknown artist'}</p>
                 </div>
                 <nav className="dupe-pager" aria-label="Duplicates">
                   <button type="button" aria-label="Previous duplicate" disabled={dupeIndex <= 0} onClick={() => setDupeIndex((idx) => Math.max(idx - 1, 0))}>
@@ -1374,7 +1383,7 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
                   value=""
                   onChange={(event) => {
                     const best = [...dupeGroup].sort((a, b) => (b.track.bitrate_kbps ?? 0) - (a.track.bitrate_kbps ?? 0))[0]
-                    if (event.target.value) void keepDuplicate(dupeGroup, best, event.target.value)
+                    if (best && event.target.value) void keepDuplicate(dupeGroup, best, event.target.value)
                   }}
                 >
                   <option value="">Move to…</option>
@@ -1477,6 +1486,7 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
           </div>
           <ul className="track-list">
             {filteredTracks.map((track, idx) => (
+              // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- N and P select tracks by keyboard
               <li
                 key={track.path}
                 className={idx === selectedIndex ? 'selected' : ''}
@@ -1539,7 +1549,7 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
             <button
               type="button"
               className="primary play"
-              onClick={() => wsRef.current?.playPause()}
+              onClick={() => void wsRef.current?.playPause()}
               disabled={!selectedTrack || !audioReady}
             >
               {isPlaying ? '❚❚ Pause' : '▶ Play'}
@@ -1789,7 +1799,7 @@ function App() {
     if (!toast) return
     const timer = window.setTimeout(() => setToast(null), 4800)
     return () => window.clearTimeout(timer)
-  }, [toast?.id])
+  }, [toast])
 
   // The pressed button went away with the previous library's screens.
   useEffect(() => {

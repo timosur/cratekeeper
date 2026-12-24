@@ -1,6 +1,6 @@
 use lofty::config::{ParseOptions, WriteOptions};
 use lofty::file::{AudioFile, TaggedFileExt};
-use lofty::id3::v2::{Frame, FrameFlags, Id3v2Tag, PopularimeterFrame};
+use lofty::id3::v2::{Frame, FrameFlags, PopularimeterFrame};
 use lofty::mpeg::MpegFile;
 use lofty::prelude::{Accessor, ItemKey};
 use lofty::probe::Probe;
@@ -901,6 +901,7 @@ fn genre_folder_order(a: &str, b: &str) -> std::cmp::Ordering {
 /// Safe to rerun: known files, folders, playlists and memberships are reused.
 /// Deletes year playlists under a genre on disk whose Year folder is gone or empty; for Commercial,
 /// playlists of genre folders that are on disk but empty.
+#[allow(clippy::too_many_lines)] // to be split up; do not add to it
 fn write_rekordbox_db(
     location: rbl_db::LibraryLocation,
     library: Library,
@@ -1578,10 +1579,7 @@ fn set_track_rating(request: RatingRequest) -> Result<u8, String> {
 
 fn write_mp3_rating(path: &Path, stars: u8) -> lofty::error::Result<()> {
     let mut file = MpegFile::read_from(&mut fs::File::open(path)?, ParseOptions::new())?;
-    if file.id3v2().is_none() {
-        file.set_id3v2(Id3v2Tag::default());
-    }
-    let tag = file.id3v2_mut().expect("ID3v2 tag was just set");
+    let mut tag = file.remove_id3v2().unwrap_or_default();
     tag.retain(|frame| frame.id_str() != "POPM");
     if stars > 0 {
         tag.insert(Frame::Popularimeter(PopularimeterFrame::new(
@@ -1590,6 +1588,7 @@ fn write_mp3_rating(path: &Path, stars: u8) -> lofty::error::Result<()> {
             0,
         )));
     }
+    file.set_id3v2(tag);
     file.save_to_path(path, WriteOptions::default())
 }
 
@@ -1665,6 +1664,7 @@ fn systemtime_to_epoch(ts: SystemTime) -> Option<i64> {
         .map(|d| d.as_secs() as i64)
 }
 
+#[allow(clippy::expect_used)] // nothing to recover to when the app cannot start
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -1723,6 +1723,7 @@ pub fn run() {
 }
 
 #[cfg(test)]
+#[allow(clippy::too_many_lines)]
 mod tests {
     use super::*;
 
@@ -2741,7 +2742,7 @@ mod tests {
 
         let mut file =
             MpegFile::read_from(&mut fs::File::open(&path).unwrap(), ParseOptions::new()).unwrap();
-        let mut tag = Id3v2Tag::default();
+        let mut tag = lofty::id3::v2::Id3v2Tag::default();
         tag.set_title("Keep me".to_string());
         file.set_id3v2(tag);
         file.save_to_path(&path, WriteOptions::default()).unwrap();

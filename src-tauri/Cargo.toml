@@ -42,3 +42,8 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.symphonia-core]
 opt-level = 3
+
+[lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+too_many_lines = "warn"

@@ -2,9 +2,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { drawLevels } from './waveform.ts'
 
-test('live levels end at the right edge, newest last, on a fixed scale', () => {
-  const bars: number[][] = []
-  const ctx = { scale() {}, fillRect: (...bar: number[]) => bars.push(bar) }
+void test('live levels end at the right edge, newest last, on a fixed scale', () => {
+  const bars: [number, number, number, number][] = []
+  const ctx = { scale() {}, fillRect: (...bar: [number, number, number, number]) => bars.push(bar) }
   const canvas = { clientWidth: 3, clientHeight: 100, getContext: () => ctx } as unknown as HTMLCanvasElement
   Object.assign(globalThis, { window: { devicePixelRatio: 1 }, getComputedStyle: () => ({ color: '' }) })
 
