@@ -34,10 +34,22 @@ pub struct BackupResult {
 
 // async: copies the whole library over the network, so it must not block the window.
 #[tauri::command(async)]
-pub(crate) fn backup_library(app: tauri::AppHandle, library: Library, root: String, destination: String) -> Result<BackupResult, String> {
+pub(crate) fn backup_library(
+    app: tauri::AppHandle,
+    library: Library,
+    root: String,
+    destination: String,
+) -> Result<BackupResult, String> {
     let (root, destination) = (Path::new(&root), Path::new(&destination));
-    let root_volume = fs::metadata(root).map_err(|e| format!("Library folder not readable: {e}"))?.dev();
-    let offline = || format!("{} is not available. Connect the file share in Finder (⌘K) and try again.", destination.display());
+    let root_volume = fs::metadata(root)
+        .map_err(|e| format!("Library folder not readable: {e}"))?
+        .dev();
+    let offline = || {
+        format!(
+            "{} is not available. Connect the file share in Finder (⌘K) and try again.",
+            destination.display()
+        )
+    };
     let volume = fs::metadata(destination).map_err(|_| offline())?.dev();
     // Also catches the empty folder a dropped share can leave behind in /Volumes.
     if volume == root_volume {
@@ -46,11 +58,19 @@ pub(crate) fn backup_library(app: tauri::AppHandle, library: Library, root: Stri
             destination.display()
         ));
     }
-    let date = Command::new("/bin/date").arg("+%Y-%m-%d %H-%M-%S").output().map_err(|e| e.to_string())?;
+    let date = Command::new("/bin/date")
+        .arg("+%Y-%m-%d %H-%M-%S")
+        .output()
+        .map_err(|e| e.to_string())?;
     let date = String::from_utf8_lossy(&date.stdout).trim().to_string();
-    mirror(root, &destination.join(backup_dir(library)), &date, |step, done, total| {
-        let _ = app.emit("backup-progress", format!("{step} {done}/{total}"));
-    })
+    mirror(
+        root,
+        &destination.join(backup_dir(library)),
+        &date,
+        |step, done, total| {
+            let _ = app.emit("backup-progress", format!("{step} {done}/{total}"));
+        },
+    )
 }
 
 /// Relative paths of the files to back up. A folder that can't be read is an error: skipping it
@@ -61,16 +81,26 @@ fn files_below(base: &Path) -> Result<Vec<PathBuf>, String> {
     let walk = WalkDir::new(base).into_iter().filter_entry(|entry| {
         let name = entry.file_name().to_string_lossy();
         entry.depth() == 0
-            || !(name == ".DS_Store" || name.starts_with("._") || name.ends_with(".app") || entry.path() == trash)
+            || !(name == ".DS_Store"
+                || name.starts_with("._")
+                || name.ends_with(".app")
+                || entry.path() == trash)
     });
     for entry in walk {
         match entry {
-            Ok(entry) if entry.file_type().is_file() => {
-                files.push(entry.path().strip_prefix(base).map_err(|e| e.to_string())?.to_path_buf())
-            }
+            Ok(entry) if entry.file_type().is_file() => files.push(
+                entry
+                    .path()
+                    .strip_prefix(base)
+                    .map_err(|e| e.to_string())?
+                    .to_path_buf(),
+            ),
             Ok(_) => {}
             // Moved or deleted while we were reading.
-            Err(e) if e.depth() > 0 && e.io_error().is_some_and(|e| e.kind() == ErrorKind::NotFound) => {}
+            Err(e)
+                if e.depth() > 0
+                    && e.io_error()
+                        .is_some_and(|e| e.kind() == ErrorKind::NotFound) => {}
             Err(e) => return Err(format!("Reading {} failed: {e}", base.display())),
         }
     }
@@ -78,12 +108,18 @@ fn files_below(base: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(files)
 }
 
-fn mirror(root: &Path, backup: &Path, date: &str, progress: impl Fn(&str, usize, usize)) -> Result<BackupResult, String> {
+fn mirror(
+    root: &Path,
+    backup: &Path,
+    date: &str,
+    progress: impl Fn(&str, usize, usize),
+) -> Result<BackupResult, String> {
     // An empty or wrong root must not clear out the backup.
     crate::find_incoming_dir(root)?;
     let library = backup.join("Library");
     let removed = backup.join("Removed").join(date);
-    fs::create_dir_all(&library).map_err(|e| format!("Creating {} failed: {e}", library.display()))?;
+    fs::create_dir_all(&library)
+        .map_err(|e| format!("Creating {} failed: {e}", library.display()))?;
 
     let sources = files_below(root)?;
     let mut result = BackupResult::default();
@@ -102,7 +138,11 @@ fn mirror(root: &Path, backup: &Path, date: &str, progress: impl Fn(&str, usize,
             Ok(()) => {
                 result.removed += 1;
                 // Only removes folders that are empty now.
-                for dir in path.ancestors().skip(1).filter(|dir| !dir.as_os_str().is_empty()) {
+                for dir in path
+                    .ancestors()
+                    .skip(1)
+                    .filter(|dir| !dir.as_os_str().is_empty())
+                {
                     if fs::remove_dir(library.join(dir)).is_err() {
                         break;
                     }
@@ -125,13 +165,19 @@ fn mirror(root: &Path, backup: &Path, date: &str, progress: impl Fn(&str, usize,
 
     for (index, path) in changed.iter().enumerate() {
         progress("Copying", index + 1, changed.len());
-        match back_up_file(&root.join(path), &library.join(path), &removed.join(path), &backup.join(".partial")) {
+        match back_up_file(
+            &root.join(path),
+            &library.join(path),
+            &removed.join(path),
+            &backup.join(".partial"),
+        ) {
             Ok(()) => result.copied += 1,
             // Sorted or deleted in the app meanwhile; the next backup picks it up.
             Err(_) if !root.join(path).exists() && root.is_dir() => {}
-            Err(e) if !library.is_dir() => {
-                return Err(format!("Lost the file share after {} copied files: {e}. Run the backup again to continue.", result.copied))
-            }
+            Err(e) if !library.is_dir() => return Err(format!(
+                "Lost the file share after {} copied files: {e}. Run the backup again to continue.",
+                result.copied
+            )),
             Err(e) => result.failed.push(failure(path, e)),
         }
     }
@@ -154,9 +200,14 @@ fn back_up_file(source: &Path, target: &Path, removed: &Path, partial: &Path) ->
     drop(output);
     // Reopened, because closing a file after writing can reset its date on a share. A share that
     // refuses the date keeps the time of the copy, which is_backed_up accepts.
-    let _ = File::options().write(true).open(partial).and_then(|file| file.set_modified(modified));
+    let _ = File::options()
+        .write(true)
+        .open(partial)
+        .and_then(|file| file.set_modified(modified));
     if fs::metadata(source)?.modified()? != modified {
-        return Err(io::Error::other("changed while it was copied, run the backup again"));
+        return Err(io::Error::other(
+            "changed while it was copied, run the backup again",
+        ));
     }
     if fs::metadata(partial)?.len() != written {
         return Err(io::Error::other("the copy is incomplete"));
@@ -192,16 +243,28 @@ mod tests {
         write(root.join("House/2024/rated.mp3"), "old");
         write(root.join("_BACKUP_ORGANIZE/_TRASH/gone.mp3"), "trash");
         let run = |date: &str| mirror(&root, &backup, date, |_, _, _| {}).unwrap();
-        let counts = |copied, unchanged, removed| BackupResult { copied, unchanged, removed, failed: vec![] };
+        let counts = |copied, unchanged, removed| BackupResult {
+            copied,
+            unchanged,
+            removed,
+            failed: vec![],
+        };
 
         assert_eq!(run("1"), counts(3, 0, 0));
-        assert!(!backup.join("Library/_BACKUP_ORGANIZE").join("_TRASH").exists());
+        assert!(!backup
+            .join("Library/_BACKUP_ORGANIZE")
+            .join("_TRASH")
+            .exists());
         assert_eq!(run("2"), counts(0, 3, 0));
 
         // One track changed, one sorted into another genre.
         write(root.join("House/2024/rated.mp3"), "rated");
         fs::create_dir_all(root.join("Techno/2023")).unwrap();
-        fs::rename(root.join("00 New/new.mp3"), root.join("Techno/2023/new.mp3")).unwrap();
+        fs::rename(
+            root.join("00 New/new.mp3"),
+            root.join("Techno/2023/new.mp3"),
+        )
+        .unwrap();
         assert_eq!(run("3"), counts(2, 1, 1));
         let read = |path: &str| fs::read_to_string(backup.join(path)).unwrap();
         assert_eq!(read("Library/House/2024/rated.mp3"), "rated");
@@ -213,7 +276,12 @@ mod tests {
         // A share that stamps files with the time of the copy instead of the source's date.
         let set_date = |path: PathBuf, age: u64| {
             let date = std::time::SystemTime::now() - Duration::from_secs(age);
-            File::options().write(true).open(path).unwrap().set_modified(date).unwrap();
+            File::options()
+                .write(true)
+                .open(path)
+                .unwrap()
+                .set_modified(date)
+                .unwrap();
         };
         let rated = "House/2024/rated.mp3";
         set_date(root.join(rated), 600);
@@ -240,15 +308,27 @@ mod tests {
         write(base.join("c/00 New/other.mp3"), "other");
         write(base.join("c/House/a.mp3"), "commercial");
         let share = base.join("nas");
-        let run = |library, root: &str| mirror(&base.join(root), &share.join(backup_dir(library)), "1", |_, _, _| {}).unwrap();
+        let run = |library, root: &str| {
+            mirror(
+                &base.join(root),
+                &share.join(backup_dir(library)),
+                "1",
+                |_, _, _| {},
+            )
+            .unwrap()
+        };
         run(Library::Electronic, "e");
         let electronic = share.join("Cratekeeper Backup");
         let before = files_below(&electronic).unwrap();
         run(Library::Commercial, "c");
         assert_eq!(files_below(&electronic).unwrap(), before);
-        assert_eq!(fs::read_to_string(electronic.join("Library/House/2024/a.mp3")).unwrap(), "electronic");
         assert_eq!(
-            fs::read_to_string(share.join("Cratekeeper Backup Commercial/Library/House/a.mp3")).unwrap(),
+            fs::read_to_string(electronic.join("Library/House/2024/a.mp3")).unwrap(),
+            "electronic"
+        );
+        assert_eq!(
+            fs::read_to_string(share.join("Cratekeeper Backup Commercial/Library/House/a.mp3"))
+                .unwrap(),
             "commercial"
         );
         fs::remove_dir_all(base).unwrap();

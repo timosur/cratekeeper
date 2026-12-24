@@ -254,7 +254,8 @@ fn detect_library_root(library: Library, root: Option<String>) -> Result<Library
         return Ok(library_root_at(Path::new(root)));
     }
 
-    let home = std::env::var_os("HOME").ok_or("No home folder found. Choose the library folder under Settings.")?;
+    let home = std::env::var_os("HOME")
+        .ok_or("No home folder found. Choose the library folder under Settings.")?;
     let default = library_root_at(&PathBuf::from(home).join(library.default_root_in_home()));
     if default.status == RootStatus::Ready || library == Library::Commercial {
         return Ok(default);
@@ -291,8 +292,15 @@ fn library_root_at(candidate: &Path) -> LibraryRoot {
 }
 
 /// The library next to this one, or None while it is not in use: a default folder that does not exist.
-fn other_library(library: Library, other_root: Option<String>) -> Result<Option<(Library, LibraryRoot)>, String> {
-    let other = if library == Library::Electronic { Library::Commercial } else { Library::Electronic };
+fn other_library(
+    library: Library,
+    other_root: Option<String>,
+) -> Result<Option<(Library, LibraryRoot)>, String> {
+    let other = if library == Library::Electronic {
+        Library::Commercial
+    } else {
+        Library::Electronic
+    };
     let user_set = other_root.is_some();
     let found = detect_library_root(other, other_root)?;
     Ok((user_set || found.status != RootStatus::Missing).then_some((other, found)))
@@ -301,9 +309,18 @@ fn other_library(library: Library, other_root: Option<String>) -> Result<Option<
 /// Refuses a root equal to, inside or above the other library's: an export of one would treat
 /// the other's tracks as its own. `other_root` is the one the user set, if any.
 #[tauri::command]
-fn check_library_root(library: Library, root: String, other_root: Option<String>) -> Result<(), String> {
-    let Some((other, found)) = other_library(library, other_root)? else { return Ok(()) };
-    let (this, that) = (resolve_path(Path::new(&root)), resolve_path(Path::new(&found.root)));
+fn check_library_root(
+    library: Library,
+    root: String,
+    other_root: Option<String>,
+) -> Result<(), String> {
+    let Some((other, found)) = other_library(library, other_root)? else {
+        return Ok(());
+    };
+    let (this, that) = (
+        resolve_path(Path::new(&root)),
+        resolve_path(Path::new(&found.root)),
+    );
     if this.starts_with(&that) || that.starts_with(&this) {
         return Err(format!(
             "{root} overlaps with the {other:?} library in {}. Choose a separate folder.",
@@ -428,10 +445,16 @@ fn lookup_release_year(
     );
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(15))
-        .user_agent(concat!("Cratekeeper/", env!("CARGO_PKG_VERSION"), " ( https://github.com/timosur/cratekeeper )"))
+        .user_agent(concat!(
+            "Cratekeeper/",
+            env!("CARGO_PKG_VERSION"),
+            " ( https://github.com/timosur/cratekeeper )"
+        ))
         .build()
         .map_err(|e| e.to_string())?;
-    progress(format!("Searching MusicBrainz for \"{title}\" by {artist}…"));
+    progress(format!(
+        "Searching MusicBrainz for \"{title}\" by {artist}…"
+    ));
     let mut response = musicbrainz_search(&client, query, &progress)?;
 
     let base_title = title.split('(').next().unwrap_or(title).trim();
@@ -441,7 +464,9 @@ fn lookup_release_year(
             .map(|recordings| recordings.is_empty())
             .unwrap_or(true)
     {
-        progress(format!("No match for the full title, trying \"{base_title}\"…"));
+        progress(format!(
+            "No match for the full title, trying \"{base_title}\"…"
+        ));
         thread::sleep(std::time::Duration::from_secs(1));
         response = musicbrainz_search(
             &client,
@@ -511,7 +536,9 @@ fn musicbrainz_search(
             thread::sleep(std::time::Duration::from_secs(wait));
             continue;
         }
-        let failed = |e: reqwest::Error| format!("MusicBrainz request failed after {attempt} attempt(s): {e}");
+        let failed = |e: reqwest::Error| {
+            format!("MusicBrainz request failed after {attempt} attempt(s): {e}")
+        };
         return sent
             .map_err(failed)?
             .error_for_status()
@@ -695,10 +722,15 @@ fn export_groups(library: Library, root: &Path) -> Result<(Vec<String>, Vec<Trac
         if genres.iter().any(|genre| genre == FAVS_PLAYLIST) {
             return Err(format!("The genre folder \"{FAVS_PLAYLIST}\" has the name of the favourites playlist. Rename it and export again."));
         }
-        let groups = groups.into_iter().map(|(genre, _, paths)| (COMMERCIAL_FOLDER.to_string(), genre, paths));
+        let groups = groups
+            .into_iter()
+            .map(|(genre, _, paths)| (COMMERCIAL_FOLDER.to_string(), genre, paths));
         return Ok((genres, groups.collect()));
     }
-    if let Some(genre) = genres.iter().find(|genre| genre.eq_ignore_ascii_case(COMMERCIAL_FOLDER)) {
+    if let Some(genre) = genres
+        .iter()
+        .find(|genre| genre.eq_ignore_ascii_case(COMMERCIAL_FOLDER))
+    {
         return Err(format!(
             "Electronic has a genre folder \"{genre}\", but that name is reserved for the Commercial library in rekordbox. Rename the genre folder and export again."
         ));
@@ -708,7 +740,11 @@ fn export_groups(library: Library, root: &Path) -> Result<(Vec<String>, Vec<Trac
 
 /// Every non-empty `Genre/Year` folder with its media files, years ascending.
 /// Commercial has no years: one group per genre, with an empty year.
-fn genre_year_tracks(library: Library, root: &Path, genres: &[String]) -> Result<Vec<TrackGroup>, String> {
+fn genre_year_tracks(
+    library: Library,
+    root: &Path,
+    genres: &[String],
+) -> Result<Vec<TrackGroup>, String> {
     let mut groups = Vec::new();
     for genre in genres {
         let genre_path = root.join(genre);
@@ -762,11 +798,19 @@ fn find_duplicates(request: SortedRequest) -> Result<Vec<Vec<DuplicateCopy>>, St
     let root = PathBuf::from(&request.root);
     let mut genres = discover_genres(&root)?;
     genres.sort();
-    let mut by_name: std::collections::BTreeMap<String, Vec<(String, String, PathBuf)>> = Default::default();
+    let mut by_name: std::collections::BTreeMap<String, Vec<(String, String, PathBuf)>> =
+        Default::default();
     for (genre, year, paths) in genre_year_tracks(request.library, &root, &genres)? {
         for path in paths {
-            let name = path.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
-            by_name.entry(name).or_default().push((genre.clone(), year.clone(), path));
+            let name = path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_lowercase();
+            by_name
+                .entry(name)
+                .or_default()
+                .push((genre.clone(), year.clone(), path));
         }
     }
     // Tags are read only for the duplicates, not the whole library.
@@ -779,7 +823,11 @@ fn find_duplicates(request: SortedRequest) -> Result<Vec<Vec<DuplicateCopy>>, St
         .map(|copies| {
             copies
                 .into_iter()
-                .map(|(genre, year, path)| DuplicateCopy { genre, year, track: track_info_from_path(&path) })
+                .map(|(genre, year, path)| DuplicateCopy {
+                    genre,
+                    year,
+                    track: track_info_from_path(&path),
+                })
                 .collect()
         })
         .collect())
@@ -795,8 +843,16 @@ fn find_unrated(request: SortedRequest) -> Result<Vec<DuplicateCopy>, String> {
     let mut unrated = Vec::new();
     for (genre, year, paths) in genre_year_tracks(request.library, &root, &genres)? {
         for path in paths {
-            if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("mp3")) && file_stars(&path) == 0 {
-                unrated.push(DuplicateCopy { genre: genre.clone(), year: year.clone(), track: track_info_from_path(&path) });
+            if path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("mp3"))
+                && file_stars(&path) == 0
+            {
+                unrated.push(DuplicateCopy {
+                    genre: genre.clone(),
+                    year: year.clone(),
+                    track: track_info_from_path(&path),
+                });
             }
         }
     }
@@ -809,7 +865,10 @@ fn find_unrated(request: SortedRequest) -> Result<Vec<DuplicateCopy>, String> {
 fn library_mp3s(request: ScanRequest) -> Vec<LibraryTrack> {
     let root = PathBuf::from(&request.root);
     let mut paths: Vec<PathBuf> = vinyl::library_files(&root)
-        .filter(|path| path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("mp3")))
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("mp3"))
+        })
         .collect();
     paths.sort();
     paths
@@ -821,7 +880,10 @@ fn library_mp3s(request: ScanRequest) -> Vec<LibraryTrack> {
                 .map(|dir| dir.to_string_lossy().to_string())
                 .unwrap_or_default(),
             // The screen doesn't show the full tag list; leaving it out keeps the payload small.
-            track: TrackInfo { tags: Vec::new(), ..track_info_from_path(path) },
+            track: TrackInfo {
+                tags: Vec::new(),
+                ..track_info_from_path(path)
+            },
         })
         .collect()
 }
@@ -854,14 +916,21 @@ fn write_rekordbox_db(
     }
 
     // Refuses while rekordbox runs; backs master.db up before the first write.
-    let mut writer = Writer::open(location, root.join("_BACKUP_ORGANIZE").join("rekordbox-db")).map_err(err)?;
+    let mut writer =
+        Writer::open(location, root.join("_BACKUP_ORGANIZE").join("rekordbox-db")).map_err(err)?;
     let mut result = ExportDbResult::default();
 
     // Names are matched whatever they belong to. Stop before the first write if one is taken by
     // something else, instead of failing halfway.
     let kind_of = |id: &str| -> Result<i64, String> {
         let connection = writer.library().connection();
-        connection.query_row("SELECT Attribute FROM djmdPlaylist WHERE ID = ?1", [id], |r| r.get(0)).map_err(sql)
+        connection
+            .query_row(
+                "SELECT Attribute FROM djmdPlaylist WHERE ID = ?1",
+                [id],
+                |r| r.get(0),
+            )
+            .map_err(sql)
     };
     for (folder_name, playlist_name, _) in &groups {
         let Some(folder) = writer.child_named(ROOT, folder_name).map_err(err)? else {
@@ -888,15 +957,24 @@ fn write_rekordbox_db(
         let rows: Vec<(String, String)> = writer
             .library()
             .connection()
-            .prepare("SELECT ID, COALESCE(FolderPath, '') FROM djmdContent WHERE rb_local_deleted = 0")
+            .prepare(
+                "SELECT ID, COALESCE(FolderPath, '') FROM djmdContent WHERE rb_local_deleted = 0",
+            )
             .and_then(|mut stmt| {
                 stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
                     .collect::<Result<Vec<_>, _>>()
             })
             .map_err(sql)?;
-        let on_disk: HashSet<&Path> = groups.iter().flat_map(|(_, _, paths)| paths).map(PathBuf::as_path).collect();
+        let on_disk: HashSet<&Path> = groups
+            .iter()
+            .flat_map(|(_, _, paths)| paths)
+            .map(PathBuf::as_path)
+            .collect();
         let lowercase = |path: &Path| path.to_string_lossy().to_lowercase();
-        let by_lowercase: HashMap<String, &Path> = on_disk.iter().map(|path| (lowercase(path), *path)).collect();
+        let by_lowercase: HashMap<String, &Path> = on_disk
+            .iter()
+            .map(|path| (lowercase(path), *path))
+            .collect();
         let mut gone = Vec::new();
         for (id, stored) in rows {
             let stored = Path::new(&stored);
@@ -906,7 +984,10 @@ fn write_rekordbox_db(
             // Unreadable is not gone.
             if stored.try_exists().unwrap_or(true) {
                 // Still found after a rename from "pop" to "Pop", but the import compares the spelling.
-                if let Some(path) = by_lowercase.get(&lowercase(stored)).filter(|_| !on_disk.contains(stored)) {
+                if let Some(path) = by_lowercase
+                    .get(&lowercase(stored))
+                    .filter(|_| !on_disk.contains(stored))
+                {
                     if writer.track_id_at(path).map_err(err)?.is_none() {
                         writer.relocate(&id, path).map_err(err)?;
                         result.relocated_count += 1;
@@ -915,7 +996,11 @@ fn write_rekordbox_db(
                 continue;
             }
             let shared_folders = |path: &Path| {
-                path.components().rev().zip(stored.components().rev()).take_while(|(a, b)| a == b).count()
+                path.components()
+                    .rev()
+                    .zip(stored.components().rev())
+                    .take_while(|(a, b)| a == b)
+                    .count()
             };
             let mut candidates = Vec::new();
             for (_, _, paths) in &groups {
@@ -939,8 +1024,10 @@ fn write_rekordbox_db(
             result.removed_count = gone.len();
         }
     }
-    let on_disk: HashSet<(String, String)> =
-        groups.iter().map(|(folder, playlist, _)| (folder.clone(), playlist.clone())).collect();
+    let on_disk: HashSet<(String, String)> = groups
+        .iter()
+        .map(|(folder, playlist, _)| (folder.clone(), playlist.clone()))
+        .collect();
     // Folder name, its rekordbox id and the track ids filed under it this run.
     let mut folder_tracks: Vec<(String, String, Vec<String>)> = Vec::new();
 
@@ -976,12 +1063,17 @@ fn write_rekordbox_db(
         };
         let playlist = match writer.child_named(&folder, &playlist_name).map_err(err)? {
             Some(id) => id,
-            None => writer.create_playlist(&playlist_name, &folder).map_err(err)?,
+            None => writer
+                .create_playlist(&playlist_name, &folder)
+                .map_err(err)?,
         };
         // Exactly what is on disk, so a track moved to another folder leaves the playlist.
         writer.set_tracks(&playlist, &ids).map_err(err)?;
         result.playlist_count += 1;
-        match folder_tracks.iter_mut().find(|(name, _, _)| *name == folder_name) {
+        match folder_tracks
+            .iter_mut()
+            .find(|(name, _, _)| *name == folder_name)
+        {
             Some((_, _, all)) => all.extend(ids),
             None => folder_tracks.push((folder_name, folder, ids)),
         }
@@ -993,9 +1085,11 @@ fn write_rekordbox_db(
             let stars: i64 = writer
                 .library()
                 .connection()
-                .query_row("SELECT COALESCE(Rating, 0) FROM djmdContent WHERE ID = ?1", [id], |r| {
-                    r.get(0)
-                })
+                .query_row(
+                    "SELECT COALESCE(Rating, 0) FROM djmdContent WHERE ID = ?1",
+                    [id],
+                    |r| r.get(0),
+                )
                 .map_err(sql)?;
             if stars == 5 {
                 favs.push(id.clone());
@@ -1040,7 +1134,10 @@ fn write_rekordbox_db(
                 })
                 .map_err(sql)?;
             // No longer 5 stars, or no longer filed under this folder on disk.
-            let gone: Vec<String> = members.into_iter().filter(|id| !favs.contains(id)).collect();
+            let gone: Vec<String> = members
+                .into_iter()
+                .filter(|id| !favs.contains(id))
+                .collect();
             if !gone.is_empty() {
                 writer.remove_tracks(&playlist, &gone).map_err(err)?;
             }
@@ -1058,7 +1155,11 @@ fn write_rekordbox_db(
 
     // Only plain playlists named like a year (Commercial: like a genre): hand-made playlists and smart lists stay.
     let commercial = [COMMERCIAL_FOLDER.to_string()];
-    let folder_names = if library == Library::Commercial { &commercial[..] } else { genres };
+    let folder_names = if library == Library::Commercial {
+        &commercial[..]
+    } else {
+        genres
+    };
     for folder_name in folder_names {
         let Some(folder) = writer.child_named(ROOT, folder_name).map_err(err)? else {
             continue;
@@ -1210,7 +1311,11 @@ fn discover_genres(root: &Path) -> Result<Vec<String>, String> {
             continue;
         }
         let name = entry.file_name().to_string_lossy().to_string();
-        if name.starts_with('.') || SKIP_TOP_LEVEL.iter().any(|skip| skip.eq_ignore_ascii_case(&name)) {
+        if name.starts_with('.')
+            || SKIP_TOP_LEVEL
+                .iter()
+                .any(|skip| skip.eq_ignore_ascii_case(&name))
+        {
             continue;
         }
         if name.starts_with('_') {
@@ -1350,7 +1455,11 @@ fn stars_from_tag(value: &ItemValue) -> Option<u8> {
         }
         ItemValue::Text(text) => {
             let n: u32 = text.trim().parse().ok()?;
-            Some(if n <= 5 { n as u8 } else { ((n + 10) / 20).min(5) as u8 })
+            Some(if n <= 5 {
+                n as u8
+            } else {
+                ((n + 10) / 20).min(5) as u8
+            })
         }
         _ => None,
     }
@@ -1409,9 +1518,12 @@ fn three_band_overview(path: &Path) -> Result<Vec<u8>, symphonia::core::errors::
     let mut format = symphonia::default::get_probe()
         .format(&hint, source, &Default::default(), &Default::default())?
         .format;
-    let track = format.default_track().ok_or(Error::Unsupported("no audio track"))?;
+    let track = format
+        .default_track()
+        .ok_or(Error::Unsupported("no audio track"))?;
     let track_id = track.id;
-    let mut decoder = symphonia::default::get_codecs().make(&track.codec_params, &Default::default())?;
+    let mut decoder =
+        symphonia::default::get_codecs().make(&track.codec_params, &Default::default())?;
     let mut creator = None;
     let mut frames = Vec::new();
     loop {
@@ -1433,7 +1545,12 @@ fn three_band_overview(path: &Path) -> Result<Vec<u8>, symphonia::core::errors::
         let mut samples = SampleBuffer::<i16>::new(decoded.capacity() as u64, spec);
         samples.copy_interleaved_ref(decoded);
         frames.clear();
-        frames.extend(samples.samples().chunks_exact(channels).map(|f| [f[0], f[channels.min(2) - 1]]));
+        frames.extend(
+            samples
+                .samples()
+                .chunks_exact(channels)
+                .map(|f| [f[0], f[channels.min(2) - 1]]),
+        );
         creator
             .get_or_insert_with(|| rbl_analysis::wave_creator::WaveCreator::new(spec.rate))
             .push(&frames);
@@ -1660,11 +1777,13 @@ mod tests {
 
     #[test]
     fn three_band_overview_has_1200_columns() {
-        let path = std::env::temp_dir().join(format!("cratekeeper-wave-{}.wav", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("cratekeeper-wave-{}.wav", std::process::id()));
         // One second of a 440 Hz tone, 16-bit stereo, so every band has something to show.
         let frames: Vec<i16> = (0..44_100)
             .flat_map(|i| {
-                let v = ((i as f64 * 440.0 * std::f64::consts::TAU / 44_100.0).sin() * 12_000.0) as i16;
+                let v =
+                    ((i as f64 * 440.0 * std::f64::consts::TAU / 44_100.0).sin() * 12_000.0) as i16;
                 [v, v]
             })
             .collect();
@@ -1737,15 +1856,39 @@ mod tests {
         let groups = || genre_year_tracks(Library::Electronic, &dir, &genres).unwrap();
         let backup = dir.join("backup");
 
-        let first = write_rekordbox_db(location.clone(), Library::Electronic, &dir, &genres, groups()).unwrap();
+        let first = write_rekordbox_db(
+            location.clone(),
+            Library::Electronic,
+            &dir,
+            &genres,
+            groups(),
+        )
+        .unwrap();
         assert_eq!(first.refused, Vec::<String>::new());
-        assert_eq!((first.added_count, first.existing_count, first.playlist_count), (1, 0, 1));
+        assert_eq!(
+            (
+                first.added_count,
+                first.existing_count,
+                first.playlist_count
+            ),
+            (1, 0, 1)
+        );
 
-        let second = write_rekordbox_db(location.clone(), Library::Electronic, &dir, &genres, groups()).unwrap();
+        let second = write_rekordbox_db(
+            location.clone(),
+            Library::Electronic,
+            &dir,
+            &genres,
+            groups(),
+        )
+        .unwrap();
         assert_eq!((second.added_count, second.existing_count), (0, 1));
 
         let writer = rbl_db::write::Writer::open(location.clone(), &backup).unwrap();
-        let folder = writer.child_named(rbl_db::write::ROOT, "House").unwrap().unwrap();
+        let folder = writer
+            .child_named(rbl_db::write::ROOT, "House")
+            .unwrap()
+            .unwrap();
         let playlist = writer.child_named(&folder, "2024").unwrap().unwrap();
         let members: i64 = writer
             .library()
@@ -1761,7 +1904,14 @@ mod tests {
 
         // An older year exported on a later run must still come first.
         write_wav("2019");
-        write_rekordbox_db(location.clone(), Library::Electronic, &dir, &genres, groups()).unwrap();
+        write_rekordbox_db(
+            location.clone(),
+            Library::Electronic,
+            &dir,
+            &genres,
+            groups(),
+        )
+        .unwrap();
         let mut writer = rbl_db::write::Writer::open(location.clone(), &backup).unwrap();
         let years: Vec<String> = writer
             .library()
@@ -1778,13 +1928,26 @@ mod tests {
         writer.create_playlist("Favorites", &folder).unwrap();
         drop(writer);
         fs::remove_dir_all(dir.join("House").join("2019")).unwrap();
-        let third = write_rekordbox_db(location.clone(), Library::Electronic, &dir, &genres, groups()).unwrap();
+        let third = write_rekordbox_db(
+            location.clone(),
+            Library::Electronic,
+            &dir,
+            &genres,
+            groups(),
+        )
+        .unwrap();
         assert_eq!((third.deleted_count, third.removed_count), (1, 1));
         let writer = rbl_db::write::Writer::open(location.clone(), &backup).unwrap();
         assert!(writer.child_named(&folder, "2019").unwrap().is_none());
         assert!(writer.child_named(&folder, "2024").unwrap().is_some());
         assert!(writer.child_named(&folder, "Favorites").unwrap().is_some());
-        assert!(writer.child_named(&folder, FAVS_PLAYLIST).unwrap().is_none(), "no favs yet");
+        assert!(
+            writer
+                .child_named(&folder, FAVS_PLAYLIST)
+                .unwrap()
+                .is_none(),
+            "no favs yet"
+        );
 
         // A 5-star track lands in Alltime Favs, at the top; dropping below 5 takes it out.
         let track = dir.join("House").join("2024").join("track.wav");
@@ -1792,7 +1955,14 @@ mod tests {
         let id = writer.track_id_at(&track).unwrap().unwrap();
         writer.set_rating(&id, 5).unwrap();
         drop(writer);
-        let fourth = write_rekordbox_db(location.clone(), Library::Electronic, &dir, &genres, groups()).unwrap();
+        let fourth = write_rekordbox_db(
+            location.clone(),
+            Library::Electronic,
+            &dir,
+            &genres,
+            groups(),
+        )
+        .unwrap();
         assert_eq!(fourth.favorite_count, 1);
         let mut writer = rbl_db::write::Writer::open(location.clone(), &backup).unwrap();
         let names = |writer: &rbl_db::write::Writer| -> Vec<String> {
@@ -1824,14 +1994,28 @@ mod tests {
         // Rerunning with the track still at 5 stars reuses the playlist and drops stray copies.
         writer.create_playlist(FAVS_PLAYLIST, &folder).unwrap();
         drop(writer);
-        write_rekordbox_db(location.clone(), Library::Electronic, &dir, &genres, groups()).unwrap();
+        write_rekordbox_db(
+            location.clone(),
+            Library::Electronic,
+            &dir,
+            &genres,
+            groups(),
+        )
+        .unwrap();
         let mut writer = rbl_db::write::Writer::open(location.clone(), &backup).unwrap();
         assert_eq!(names(&writer), [FAVS_PLAYLIST, "2024", "Favorites"]);
         assert_eq!(fav_members(&writer), 1);
 
         writer.set_rating(&id, 3).unwrap();
         drop(writer);
-        write_rekordbox_db(location.clone(), Library::Electronic, &dir, &genres, groups()).unwrap();
+        write_rekordbox_db(
+            location.clone(),
+            Library::Electronic,
+            &dir,
+            &genres,
+            groups(),
+        )
+        .unwrap();
         let writer = rbl_db::write::Writer::open(location.clone(), &backup).unwrap();
         assert_eq!(fav_members(&writer), 0);
         drop(writer);
@@ -1840,8 +2024,22 @@ mod tests {
         fs::create_dir_all(dir.join("House").join("2023")).unwrap();
         let moved = dir.join("House").join("2023").join("track.wav");
         fs::rename(&track, &moved).unwrap();
-        let fifth = write_rekordbox_db(location.clone(), Library::Electronic, &dir, &genres, groups()).unwrap();
-        assert_eq!((fifth.relocated_count, fifth.removed_count, fifth.added_count), (1, 0, 0));
+        let fifth = write_rekordbox_db(
+            location.clone(),
+            Library::Electronic,
+            &dir,
+            &genres,
+            groups(),
+        )
+        .unwrap();
+        assert_eq!(
+            (
+                fifth.relocated_count,
+                fifth.removed_count,
+                fifth.added_count
+            ),
+            (1, 0, 0)
+        );
         let writer = rbl_db::write::Writer::open(location, &backup).unwrap();
         assert_eq!(writer.track_id_at(&moved).unwrap(), Some(id));
 
@@ -1851,16 +2049,34 @@ mod tests {
     #[test]
     fn duplicates_are_same_file_names_across_genre_year_folders() {
         let root = std::env::temp_dir().join(format!("cratekeeper-dupes-{}", std::process::id()));
-        for (dir, name) in [("House/2024", "a.mp3"), ("Techno/2023", "A.mp3"), ("House/2024", "b.mp3")] {
+        for (dir, name) in [
+            ("House/2024", "a.mp3"),
+            ("Techno/2023", "A.mp3"),
+            ("House/2024", "b.mp3"),
+        ] {
             fs::create_dir_all(root.join(dir)).unwrap();
             fs::write(root.join(dir).join(name), b"").unwrap();
         }
-        let groups = find_duplicates(SortedRequest { library: Library::Electronic, root: root.to_string_lossy().to_string() }).unwrap();
+        let groups = find_duplicates(SortedRequest {
+            library: Library::Electronic,
+            root: root.to_string_lossy().to_string(),
+        })
+        .unwrap();
         let found: Vec<Vec<(String, String)>> = groups
             .iter()
-            .map(|g| g.iter().map(|c| (c.genre.clone(), c.year.clone())).collect())
+            .map(|g| {
+                g.iter()
+                    .map(|c| (c.genre.clone(), c.year.clone()))
+                    .collect()
+            })
             .collect();
-        assert_eq!(found, [[("House".to_string(), "2024".to_string()), ("Techno".to_string(), "2023".to_string())]]);
+        assert_eq!(
+            found,
+            [[
+                ("House".to_string(), "2024".to_string()),
+                ("Techno".to_string(), "2023".to_string())
+            ]]
+        );
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -1869,15 +2085,33 @@ mod tests {
         let root = std::env::temp_dir().join(format!("cratekeeper-unrated-{}", std::process::id()));
         let mut frame = vec![0xFF, 0xFB, 0x90, 0x64];
         frame.resize(417, 0);
-        for file in ["House/2024/rated.mp3", "House/2024/unrated.MP3", "House/2024/other.wav", "00 New/new.mp3"] {
+        for file in [
+            "House/2024/rated.mp3",
+            "House/2024/unrated.MP3",
+            "House/2024/other.wav",
+            "00 New/new.mp3",
+        ] {
             let path = root.join(file);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, frame.repeat(20)).unwrap();
         }
         write_mp3_rating(&root.join("House/2024/rated.mp3"), 3).unwrap();
 
-        let found = find_unrated(SortedRequest { library: Library::Electronic, root: root.to_string_lossy().to_string() }).unwrap();
-        let names: Vec<_> = found.iter().map(|c| (c.genre.as_str(), c.year.as_str(), c.track.file_name.as_str())).collect();
+        let found = find_unrated(SortedRequest {
+            library: Library::Electronic,
+            root: root.to_string_lossy().to_string(),
+        })
+        .unwrap();
+        let names: Vec<_> = found
+            .iter()
+            .map(|c| {
+                (
+                    c.genre.as_str(),
+                    c.year.as_str(),
+                    c.track.file_name.as_str(),
+                )
+            })
+            .collect();
         assert_eq!(names, [("House", "2024", "unrated.MP3")]);
         fs::remove_dir_all(root).unwrap();
     }
@@ -1885,14 +2119,32 @@ mod tests {
     #[test]
     fn library_lists_every_mp3_by_folder_without_the_trash() {
         let root = std::env::temp_dir().join(format!("cratekeeper-library-{}", std::process::id()));
-        for file in ["House/2024/b.MP3", "House/2024/a.mp3", "House/2024/c.wav", "00 New/new.mp3", "_BACKUP_ORGANIZE/_TRASH/gone.mp3"] {
+        for file in [
+            "House/2024/b.MP3",
+            "House/2024/a.mp3",
+            "House/2024/c.wav",
+            "00 New/new.mp3",
+            "_BACKUP_ORGANIZE/_TRASH/gone.mp3",
+        ] {
             let path = root.join(file);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, b"").unwrap();
         }
-        let found = library_mp3s(ScanRequest { root: root.to_string_lossy().to_string() });
-        let names: Vec<_> = found.iter().map(|t| (t.location.as_str(), t.track.file_name.as_str())).collect();
-        assert_eq!(names, [("00 New", "new.mp3"), ("House/2024", "a.mp3"), ("House/2024", "b.MP3")]);
+        let found = library_mp3s(ScanRequest {
+            root: root.to_string_lossy().to_string(),
+        });
+        let names: Vec<_> = found
+            .iter()
+            .map(|t| (t.location.as_str(), t.track.file_name.as_str()))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("00 New", "new.mp3"),
+                ("House/2024", "a.mp3"),
+                ("House/2024", "b.MP3")
+            ]
+        );
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -1904,7 +2156,10 @@ mod tests {
         let status = |path: &Path| {
             let path = path.to_string_lossy().to_string();
             let found = detect_library_root(Library::Commercial, Some(path.clone())).unwrap();
-            assert_eq!((found.root, found.incoming_dir_name.as_str()), (path, "00 New"));
+            assert_eq!(
+                (found.root, found.incoming_dir_name.as_str()),
+                (path, "00 New")
+            );
             found.status
         };
         assert_eq!(status(&root), RootStatus::Ready);
@@ -1939,7 +2194,15 @@ mod tests {
 
     #[test]
     fn commercial_walk_has_one_group_per_genre_with_subfolders() {
-        let root = temp_library("flat", &["Pop/a.mp3", "Pop/2020/deep/b.MP3", "Schlager/c.mp3", "00 New/new.mp3"]);
+        let root = temp_library(
+            "flat",
+            &[
+                "Pop/a.mp3",
+                "Pop/2020/deep/b.MP3",
+                "Schlager/c.mp3",
+                "00 New/new.mp3",
+            ],
+        );
         fs::create_dir_all(root.join("Trance/empty")).unwrap();
         fs::write(root.join("Pop/cover.jpg"), b"").unwrap();
         let genres = ["Pop", "Schlager", "Trance"].map(String::from);
@@ -1947,8 +2210,16 @@ mod tests {
         assert_eq!(
             groups,
             [
-                ("Pop".into(), String::new(), vec![root.join("Pop/2020/deep/b.MP3"), root.join("Pop/a.mp3")]),
-                ("Schlager".into(), String::new(), vec![root.join("Schlager/c.mp3")]),
+                (
+                    "Pop".into(),
+                    String::new(),
+                    vec![root.join("Pop/2020/deep/b.MP3"), root.join("Pop/a.mp3")]
+                ),
+                (
+                    "Schlager".into(),
+                    String::new(),
+                    vec![root.join("Schlager/c.mp3")]
+                ),
             ]
         );
         fs::remove_dir_all(root).unwrap();
@@ -1968,32 +2239,69 @@ mod tests {
         };
         for year in ["", "2020"] {
             let free = plan(Library::Commercial, "Pop", year).unwrap();
-            assert_eq!((free.target_path, free.conflict), (text(&root.join("Pop/x.mp3")), false));
+            assert_eq!(
+                (free.target_path, free.conflict),
+                (text(&root.join("Pop/x.mp3")), false)
+            );
         }
         let taken = plan(Library::Commercial, "Schlager", "").unwrap();
         assert!(taken.conflict);
-        assert_eq!(taken.rename_candidate, text(&root.join("Schlager/x (1).mp3")));
+        assert_eq!(
+            taken.rename_candidate,
+            text(&root.join("Schlager/x (1).mp3"))
+        );
         assert!(plan(Library::Electronic, "Pop", "").is_err());
-        assert_eq!(plan(Library::Electronic, "Pop", "2020").unwrap().target_path, text(&root.join("Pop/2020/x.mp3")));
+        assert_eq!(
+            plan(Library::Electronic, "Pop", "2020")
+                .unwrap()
+                .target_path,
+            text(&root.join("Pop/2020/x.mp3"))
+        );
         fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn commercial_duplicates_span_genres_and_unrated_lists_flat_tracks() {
-        let root = temp_library("flat-checks", &["Pop/x.mp3", "Schlager/x.mp3", "Pop/a/same.mp3", "Pop/b/same.mp3"]);
+        let root = temp_library(
+            "flat-checks",
+            &[
+                "Pop/x.mp3",
+                "Schlager/x.mp3",
+                "Pop/a/same.mp3",
+                "Pop/b/same.mp3",
+            ],
+        );
         write_mp3(&root.join("Pop/rated.mp3"), 4);
-        let request = || SortedRequest { library: Library::Commercial, root: text(&root) };
+        let request = || SortedRequest {
+            library: Library::Commercial,
+            root: text(&root),
+        };
         let places = |copies: &[DuplicateCopy]| -> Vec<(String, String, String)> {
-            copies.iter().map(|c| (c.genre.clone(), c.year.clone(), c.track.file_name.clone())).collect()
+            copies
+                .iter()
+                .map(|c| (c.genre.clone(), c.year.clone(), c.track.file_name.clone()))
+                .collect()
         };
         let place = |genre: &str, name: &str| (genre.to_string(), String::new(), name.to_string());
 
         let duplicates = find_duplicates(request()).unwrap();
-        assert_eq!(duplicates.len(), 1, "two files of one genre are not duplicates");
-        assert_eq!(places(&duplicates[0]), [place("Pop", "x.mp3"), place("Schlager", "x.mp3")]);
+        assert_eq!(
+            duplicates.len(),
+            1,
+            "two files of one genre are not duplicates"
+        );
+        assert_eq!(
+            places(&duplicates[0]),
+            [place("Pop", "x.mp3"), place("Schlager", "x.mp3")]
+        );
         assert_eq!(
             places(&find_unrated(request()).unwrap()),
-            [place("Pop", "same.mp3"), place("Pop", "same.mp3"), place("Pop", "x.mp3"), place("Schlager", "x.mp3")]
+            [
+                place("Pop", "same.mp3"),
+                place("Pop", "same.mp3"),
+                place("Pop", "x.mp3"),
+                place("Schlager", "x.mp3")
+            ]
         );
         fs::remove_dir_all(root).unwrap();
     }
@@ -2016,7 +2324,13 @@ mod tests {
     fn overlapping_library_roots_are_refused() {
         let base = temp_library("overlap", &["one/Pop/a.mp3", "one-more/Pop/a.mp3"]);
         std::os::unix::fs::symlink(base.join("one"), base.join("link")).unwrap();
-        let check = |root: &str| check_library_root(Library::Commercial, text(&base.join(root)), Some(text(&base.join("one"))));
+        let check = |root: &str| {
+            check_library_root(
+                Library::Commercial,
+                text(&base.join(root)),
+                Some(text(&base.join("one"))),
+            )
+        };
         for overlapping in ["one", "one/Pop", "", "link", "link/Pop"] {
             assert!(check(overlapping).is_err(), "{overlapping}");
         }
@@ -2032,9 +2346,15 @@ mod tests {
     }
 
     /// Every playlist below the top-level folder with its tracks as (name, [(path, rating)]), in order.
-    fn playlists_in(location: &rbl_db::LibraryLocation, backup: &Path, folder: &str) -> Vec<(String, Vec<(String, i64)>)> {
+    fn playlists_in(
+        location: &rbl_db::LibraryLocation,
+        backup: &Path,
+        folder: &str,
+    ) -> Vec<(String, Vec<(String, i64)>)> {
         let writer = rbl_db::write::Writer::open(location.clone(), backup).unwrap();
-        let Some(folder) = writer.child_named(rbl_db::write::ROOT, folder).unwrap() else { return Vec::new() };
+        let Some(folder) = writer.child_named(rbl_db::write::ROOT, folder).unwrap() else {
+            return Vec::new();
+        };
         let connection = writer.library().connection();
         let playlists: Vec<(String, String)> = connection
             .prepare("SELECT ID, Name FROM djmdPlaylist WHERE ParentID = ?1 AND rb_local_deleted = 0 ORDER BY Seq")
@@ -2070,7 +2390,10 @@ mod tests {
 
     #[test]
     fn commercial_export_files_genres_under_one_folder() {
-        let dir = temp_library("commercial-db", &["lib/Pop/a.mp3", "lib/Trance/t.mp3", "lib/Dance/d.mp3"]);
+        let dir = temp_library(
+            "commercial-db",
+            &["lib/Pop/a.mp3", "lib/Trance/t.mp3", "lib/Dance/d.mp3"],
+        );
         let (root, backup) = (dir.join("lib"), dir.join("backup"));
         write_mp3(&root.join("Pop/fav.mp3"), 5);
         write_mp3(&root.join("Schlager/fav2.mp3"), 5);
@@ -2079,11 +2402,17 @@ mod tests {
         let track = |path: &str, stars: i64| (text(&root.join(path)), stars);
         let list = |name: &str, tracks: Vec<(String, i64)>| (name.to_string(), tracks);
 
-        assert_eq!(export(&location, Library::Commercial, &root).playlist_count, 4);
+        assert_eq!(
+            export(&location, Library::Commercial, &root).playlist_count,
+            4
+        );
         assert_eq!(
             playlists_in(&location, &backup, "Commercial"),
             [
-                list(FAVS_PLAYLIST, vec![track("Pop/fav.mp3", 5), track("Schlager/fav2.mp3", 5)]),
+                list(
+                    FAVS_PLAYLIST,
+                    vec![track("Pop/fav.mp3", 5), track("Schlager/fav2.mp3", 5)]
+                ),
                 list("Dance", vec![track("Dance/d.mp3", 0)]),
                 list("Pop", vec![track("Pop/a.mp3", 0), track("Pop/fav.mp3", 5)]),
                 list("Schlager", vec![track("Schlager/fav2.mp3", 5)]),
@@ -2093,29 +2422,54 @@ mod tests {
 
         // A hand-made playlist, a genre emptied, one deleted in Finder, and a track sorted into another genre.
         let mut writer = rbl_db::write::Writer::open(location.clone(), &backup).unwrap();
-        let folder = writer.child_named(rbl_db::write::ROOT, "Commercial").unwrap().unwrap();
-        let id = writer.track_id_at(&root.join("Pop/fav.mp3")).unwrap().unwrap();
+        let folder = writer
+            .child_named(rbl_db::write::ROOT, "Commercial")
+            .unwrap()
+            .unwrap();
+        let id = writer
+            .track_id_at(&root.join("Pop/fav.mp3"))
+            .unwrap()
+            .unwrap();
         let by_hand = writer.create_playlist("Opening set", &folder).unwrap();
-        writer.set_tracks(&by_hand, std::slice::from_ref(&id)).unwrap();
+        writer
+            .set_tracks(&by_hand, std::slice::from_ref(&id))
+            .unwrap();
         drop(writer);
         fs::remove_file(root.join("Trance/t.mp3")).unwrap();
         fs::remove_dir_all(root.join("Dance")).unwrap();
         fs::rename(root.join("Pop/fav.mp3"), root.join("Schlager/fav.mp3")).unwrap();
 
         let second = export(&location, Library::Commercial, &root);
-        assert_eq!((second.relocated_count, second.added_count, second.deleted_count), (1, 0, 1));
+        assert_eq!(
+            (
+                second.relocated_count,
+                second.added_count,
+                second.deleted_count
+            ),
+            (1, 0, 1)
+        );
         assert_eq!(
             playlists_in(&location, &backup, "Commercial"),
             [
-                list(FAVS_PLAYLIST, vec![track("Schlager/fav.mp3", 5), track("Schlager/fav2.mp3", 5)]),
+                list(
+                    FAVS_PLAYLIST,
+                    vec![track("Schlager/fav.mp3", 5), track("Schlager/fav2.mp3", 5)]
+                ),
                 list("Dance", vec![]),
                 list("Opening set", vec![track("Schlager/fav.mp3", 5)]),
                 list("Pop", vec![track("Pop/a.mp3", 0)]),
-                list("Schlager", vec![track("Schlager/fav.mp3", 5), track("Schlager/fav2.mp3", 5)]),
+                list(
+                    "Schlager",
+                    vec![track("Schlager/fav.mp3", 5), track("Schlager/fav2.mp3", 5)]
+                ),
             ]
         );
         let writer = rbl_db::write::Writer::open(location.clone(), &backup).unwrap();
-        assert_eq!(writer.track_id_at(&root.join("Schlager/fav.mp3")).unwrap(), Some(id), "keeps its row and cues");
+        assert_eq!(
+            writer.track_id_at(&root.join("Schlager/fav.mp3")).unwrap(),
+            Some(id),
+            "keeps its row and cues"
+        );
         drop(writer);
         fs::remove_dir_all(dir).unwrap();
     }
@@ -2123,16 +2477,26 @@ mod tests {
     #[test]
     fn exports_leave_the_other_library_alone() {
         for commercial_first in [false, true] {
-            let dir = temp_library(&format!("both-{commercial_first}"), &["e/House/2024/a.mp3", "c/House/b.mp3"]);
+            let dir = temp_library(
+                &format!("both-{commercial_first}"),
+                &["e/House/2024/a.mp3", "c/House/b.mp3"],
+            );
             write_mp3(&dir.join("e/House/2024/fav-e.mp3"), 5);
             write_mp3(&dir.join("c/House/fav-c.mp3"), 5);
             fs::create_dir_all(dir.join("db")).unwrap();
             let location = rbl_db::fixture::build(&dir.join("db"), Default::default()).unwrap();
             let electronic = (Library::Electronic, dir.join("e"), "House");
             let commercial = (Library::Commercial, dir.join("c"), "Commercial");
-            let (first, second) = if commercial_first { (commercial, electronic) } else { (electronic, commercial) };
+            let (first, second) = if commercial_first {
+                (commercial, electronic)
+            } else {
+                (electronic, commercial)
+            };
             let names = |folder: &str| -> Vec<(String, usize)> {
-                playlists_in(&location, &dir.join("backup"), folder).into_iter().map(|(name, tracks)| (name, tracks.len())).collect()
+                playlists_in(&location, &dir.join("backup"), folder)
+                    .into_iter()
+                    .map(|(name, tracks)| (name, tracks.len()))
+                    .collect()
             };
             let list = |name: &str, tracks: usize| (name.to_string(), tracks);
 
@@ -2141,16 +2505,33 @@ mod tests {
             // The second run also has something to clean up.
             for _ in 0..2 {
                 export(&location, second.0, &second.1);
-                assert_eq!(playlists_in(&location, &dir.join("backup"), first.2), before);
+                assert_eq!(
+                    playlists_in(&location, &dir.join("backup"), first.2),
+                    before
+                );
                 fs::remove_file(walk_first(&second.1)).unwrap();
             }
             assert_eq!(names(first.2).len(), 2);
             let again = export(&location, first.0, &first.1);
-            assert_eq!((again.added_count, again.removed_count, again.relocated_count, again.deleted_count), (0, 0, 0, 0));
-            assert_eq!(playlists_in(&location, &dir.join("backup"), first.2), before);
+            assert_eq!(
+                (
+                    again.added_count,
+                    again.removed_count,
+                    again.relocated_count,
+                    again.deleted_count
+                ),
+                (0, 0, 0, 0)
+            );
+            assert_eq!(
+                playlists_in(&location, &dir.join("backup"), first.2),
+                before
+            );
 
             let year_or_genre = if commercial_first { "House" } else { "2024" };
-            assert_eq!(names(first.2), [list(FAVS_PLAYLIST, 1), list(year_or_genre, 2)]);
+            assert_eq!(
+                names(first.2),
+                [list(FAVS_PLAYLIST, 1), list(year_or_genre, 2)]
+            );
             fs::remove_dir_all(dir).unwrap();
         }
     }
@@ -2164,7 +2545,14 @@ mod tests {
     #[test]
     fn unreadable_folders_stop_the_export_and_lose_nothing() {
         use std::os::unix::fs::PermissionsExt;
-        let dir = temp_library("unreadable", &["c/Pop/sub/a.mp3", "e/House/2024/sub/b.mp3", "c/00 New/new.mp3"]);
+        let dir = temp_library(
+            "unreadable",
+            &[
+                "c/Pop/sub/a.mp3",
+                "e/House/2024/sub/b.mp3",
+                "c/00 New/new.mp3",
+            ],
+        );
         fs::create_dir_all(dir.join("db")).unwrap();
         let location = rbl_db::fixture::build(&dir.join("db"), Default::default()).unwrap();
         for (library, root, folder, locked) in [
@@ -2175,13 +2563,18 @@ mod tests {
             let root = dir.join(root);
             export(&location, library, &root);
             let before = playlists_in(&location, &dir.join("backup"), folder);
-            let set_mode = |mode| fs::set_permissions(root.join(locked), fs::Permissions::from_mode(mode)).unwrap();
+            let set_mode = |mode| {
+                fs::set_permissions(root.join(locked), fs::Permissions::from_mode(mode)).unwrap()
+            };
             set_mode(0o000);
             let refused = export_groups(library, &root).is_err();
             set_mode(0o755);
             assert!(refused, "{locked}");
             let again = export(&location, library, &root);
-            assert_eq!((again.added_count, again.removed_count, again.deleted_count), (0, 0, 0));
+            assert_eq!(
+                (again.added_count, again.removed_count, again.deleted_count),
+                (0, 0, 0)
+            );
             assert_eq!(playlists_in(&location, &dir.join("backup"), folder), before);
         }
         fs::remove_dir_all(dir).unwrap();
@@ -2192,7 +2585,11 @@ mod tests {
         use rbl_db::write::{Writer, ROOT};
         let dir = temp_library("taken", &["lib/Dance/d.mp3", "lib/Pop/a.mp3"]);
         let root = dir.join("lib");
-        for case in ["genre is a folder", "favourites is a folder", "Commercial is a playlist"] {
+        for case in [
+            "genre is a folder",
+            "favourites is a folder",
+            "Commercial is a playlist",
+        ] {
             let db = dir.join(case);
             fs::create_dir_all(&db).unwrap();
             let location = rbl_db::fixture::build(&db, Default::default()).unwrap();
@@ -2201,21 +2598,45 @@ mod tests {
                 writer.create_playlist("Commercial", ROOT).unwrap();
             } else {
                 let folder = writer.create_folder("Commercial", ROOT).unwrap();
-                writer.create_folder(if case.starts_with("genre") { "Pop" } else { FAVS_PLAYLIST }, &folder).unwrap();
+                writer
+                    .create_folder(
+                        if case.starts_with("genre") {
+                            "Pop"
+                        } else {
+                            FAVS_PLAYLIST
+                        },
+                        &folder,
+                    )
+                    .unwrap();
             }
             drop(writer);
             let (genres, groups) = export_groups(Library::Commercial, &root).unwrap();
-            let error = write_rekordbox_db(location.clone(), Library::Commercial, &root, &genres, groups).err().unwrap();
+            let error = write_rekordbox_db(
+                location.clone(),
+                Library::Commercial,
+                &root,
+                &genres,
+                groups,
+            )
+            .err()
+            .unwrap();
             assert!(error.contains("Rename it in rekordbox"), "{case}: {error}");
             let writer = Writer::open(location, dir.join("backup")).unwrap();
-            assert_eq!(writer.track_id_at(&root.join("Dance/d.mp3")).unwrap(), None, "{case}");
+            assert_eq!(
+                writer.track_id_at(&root.join("Dance/d.mp3")).unwrap(),
+                None,
+                "{case}"
+            );
         }
         fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn renamed_genres_keep_their_rekordbox_rows() {
-        let dir = temp_library("renamed", &["lib/Pop/A/i.mp3", "lib/Pop/B/i.mp3", "lib/trance/t.mp3"]);
+        let dir = temp_library(
+            "renamed",
+            &["lib/Pop/A/i.mp3", "lib/Pop/B/i.mp3", "lib/trance/t.mp3"],
+        );
         let (root, backup) = (dir.join("lib"), dir.join("backup"));
         fs::create_dir_all(dir.join("db")).unwrap();
         let location = rbl_db::fixture::build(&dir.join("db"), Default::default()).unwrap();
@@ -2228,8 +2649,18 @@ mod tests {
         fs::rename(root.join("Pop"), root.join("Hits")).unwrap();
         fs::rename(root.join("trance"), root.join("Trance")).unwrap();
         let result = export(&location, Library::Commercial, &root);
-        assert_eq!((result.relocated_count, result.added_count, result.removed_count), (3, 0, 0));
-        assert_eq!(ids(["Hits/A/i.mp3", "Hits/B/i.mp3", "Trance/t.mp3"]), before);
+        assert_eq!(
+            (
+                result.relocated_count,
+                result.added_count,
+                result.removed_count
+            ),
+            (3, 0, 0)
+        );
+        assert_eq!(
+            ids(["Hits/A/i.mp3", "Hits/B/i.mp3", "Trance/t.mp3"]),
+            before
+        );
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -2246,9 +2677,22 @@ mod tests {
     fn xml_export_maps_commercial_and_refuses_the_reserved_genre() {
         let root = temp_library("xml", &["Pop/a.mp3", "Schlager/b.mp3"]);
         let output = root.join("rekordbox.xml");
-        let run = |library| export_rekordbox_xml(ExportXmlRequest { library, root: text(&root), output_path: text(&output) });
+        let run = |library| {
+            export_rekordbox_xml(ExportXmlRequest {
+                library,
+                root: text(&root),
+                output_path: text(&output),
+            })
+        };
         let result = run(Library::Commercial).unwrap();
-        assert_eq!((result.folder_count, result.playlist_count, result.track_count), (1, 2, 2));
+        assert_eq!(
+            (
+                result.folder_count,
+                result.playlist_count,
+                result.track_count
+            ),
+            (1, 2, 2)
+        );
         let xml = fs::read_to_string(&output).unwrap();
         assert!(xml.contains(r#"<NODE Type="0" Name="Commercial" Count="2">"#));
         assert!(xml.contains(r#"<NODE Type="1" Name="Pop" KeyType="0" Entries="1">"#));
@@ -2256,9 +2700,17 @@ mod tests {
         // Any letter case, and both exports go through export_groups before they write.
         write_mp3(&root.join("commercial/2024/c.mp3"), 0);
         fs::remove_file(&output).unwrap();
-        assert!(run(Library::Electronic).err().unwrap().contains("Rename the genre folder"));
+        assert!(run(Library::Electronic)
+            .err()
+            .unwrap()
+            .contains("Rename the genre folder"));
         assert!(!output.exists());
-        let refused = export_rekordbox_db(SortedRequest { library: Library::Electronic, root: text(&root) }).err().unwrap();
+        let refused = export_rekordbox_db(SortedRequest {
+            library: Library::Electronic,
+            root: text(&root),
+        })
+        .err()
+        .unwrap();
         assert!(refused.contains("Rename the genre folder"));
         assert!(!root.join("_BACKUP_ORGANIZE").exists());
         fs::remove_dir_all(root).unwrap();
@@ -2287,21 +2739,37 @@ mod tests {
         frame.resize(417, 0);
         fs::write(&path, frame.repeat(20)).unwrap();
 
-        let mut file = MpegFile::read_from(&mut fs::File::open(&path).unwrap(), ParseOptions::new()).unwrap();
+        let mut file =
+            MpegFile::read_from(&mut fs::File::open(&path).unwrap(), ParseOptions::new()).unwrap();
         let mut tag = Id3v2Tag::default();
         tag.set_title("Keep me".to_string());
         file.set_id3v2(tag);
         file.save_to_path(&path, WriteOptions::default()).unwrap();
 
-        set_track_rating(RatingRequest { path: path.to_string_lossy().to_string(), stars: 4 }).unwrap();
+        set_track_rating(RatingRequest {
+            path: path.to_string_lossy().to_string(),
+            stars: 4,
+        })
+        .unwrap();
         assert_eq!(file_stars(&path), 4);
-        assert_eq!(track_info_from_path(&path).title.as_deref(), Some("Keep me"));
+        assert_eq!(
+            track_info_from_path(&path).title.as_deref(),
+            Some("Keep me")
+        );
 
-        set_track_rating(RatingRequest { path: path.to_string_lossy().to_string(), stars: 0 }).unwrap();
+        set_track_rating(RatingRequest {
+            path: path.to_string_lossy().to_string(),
+            stars: 0,
+        })
+        .unwrap();
         assert_eq!(file_stars(&path), 0);
 
         let wav = dir.join("track.wav");
-        assert!(set_track_rating(RatingRequest { path: wav.to_string_lossy().to_string(), stars: 3 }).is_err());
+        assert!(set_track_rating(RatingRequest {
+            path: wav.to_string_lossy().to_string(),
+            stars: 3
+        })
+        .is_err());
 
         fs::remove_dir_all(dir).unwrap();
     }
@@ -2322,7 +2790,9 @@ mod tests {
 
         let genres = ["Techno".to_string()];
         let groups = genre_year_tracks(Library::Electronic, &dir, &genres).unwrap();
-        let result = write_rekordbox_db(location.clone(), Library::Electronic, &dir, &genres, groups).unwrap();
+        let result =
+            write_rekordbox_db(location.clone(), Library::Electronic, &dir, &genres, groups)
+                .unwrap();
         assert_eq!(result.refused, Vec::<String>::new());
         assert_eq!((result.added_count, result.favorite_count), (1, 1));
 
