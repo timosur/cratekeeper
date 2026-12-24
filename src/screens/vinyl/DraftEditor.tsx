@@ -18,7 +18,7 @@ export function DraftEditor({ tools, ...options }: DraftOptions & { tools: Tools
   const tableRef = useRef<HTMLTableElement>(null)
   const lastPlayedRef = useRef<HTMLAudioElement | null>(null)
   const dir = `${root}/_VINYL/drafts/${draft.id}`
-  const panelHasAudio = panel?.mode === 'record' || panel?.mode === 'cut'
+  const panelHasAudio = panel?.mode === 'record' || panel?.mode === 'cut' || !!panel?.source
 
   // Space continues the snippet played last, or starts the first one.
   useSpaceToggle(() => {
@@ -98,7 +98,11 @@ export function DraftEditor({ tools, ...options }: DraftOptions & { tools: Tools
           draft={draft}
           track={panel.track}
           fail={fail}
-          onLoaded={(source) => saveWhole(panel.track, source)}
+          source={panel.source}
+          saving={saving !== null}
+          onLoaded={(source) => openPanel({ ...panel, source })}
+          onSave={(source, start, end) => void save(panel.track, source, start, end)}
+          onBack={() => setPanel({ ...panel, source: undefined })}
           onRecord={() => openPanel({ ...panel, mode: 'record' })}
           onClose={() => setPanel(null)}
         />

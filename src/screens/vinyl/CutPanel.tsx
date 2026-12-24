@@ -8,10 +8,18 @@ import vinyl from './vinyl.module.css'
 
 const REGION_COLOUR = 'rgba(47, 155, 255, 0.25)'
 
-type Props = { source: string; label: string; busy: string; onSave: (start: number, end: number) => void; onClose: () => void }
+type Props = {
+  source: string
+  label: string
+  busy: string
+  onSave: (start: number, end: number) => void
+  onClose: () => void
+  // Audio that is not the snippet yet: it can be saved whole, or rejected.
+  preview?: { onSaveWhole: () => void; onBack: () => void }
+}
 
-/** Keeps the selected part of a track's audio. */
-export function CutPanel({ source, label, busy, onSave, onClose }: Props) {
+/** Keeps the selected part of a track's audio, or all of a previewed one. */
+export function CutPanel({ source, label, busy, onSave, onClose, preview }: Props) {
   const waveRef = useRef<HTMLDivElement>(null)
   const wsRef = useRef<WaveSurfer | null>(null)
   const regionRef = useRef<Region | null>(null)
@@ -56,13 +64,24 @@ export function CutPanel({ source, label, busy, onSave, onClose }: Props) {
     else void ws.play()
   }
 
+  const clear = () => {
+    // Removing the region leaves its stop point behind; pausing drops it.
+    wsRef.current?.pause()
+    regionRef.current?.remove()
+    regionRef.current = null
+    setSelection(null)
+  }
+
   useSpaceToggle(toggle)
 
+  const title = `${preview ? 'Preview' : 'Cut'} ${label}`
+  const saveLabel = !preview ? 'Save snippet' : selection ? 'Save selection' : 'Save whole track'
+
   return (
-    <section className={vinyl.panel} aria-label={`Cut ${label}`}>
+    <section className={vinyl.panel} aria-label={title}>
       <header>
-        <h4>Cut {label}</h4>
-        <button type="button" className="ghost" onClick={onClose}>
+        <h4>{title}</h4>
+        <button type="button" className="ghost" disabled={!!busy} onClick={onClose}>
           Close
         </button>
       </header>
@@ -74,9 +93,24 @@ export function CutPanel({ source, label, busy, onSave, onClose }: Props) {
         <span className={vinyl.times}>
           {selection ? `${clock(selection.start)} – ${clock(selection.end)} (${clock(selection.end - selection.start)})` : 'Drag on the waveform to select'}
         </span>
+        {selection && (
+          <button type="button" className="ghost" onClick={clear}>
+            Clear selection
+          </button>
+        )}
         <span className={vinyl.spacer} />
-        <button type="button" className="primary" disabled={!selection || !!busy} onClick={() => selection && onSave(selection.start, selection.end)}>
-          {busy || 'Save snippet'}
+        {preview && (
+          <button type="button" className="ghost" disabled={!!busy} onClick={preview.onBack}>
+            Back to results
+          </button>
+        )}
+        <button
+          type="button"
+          className="primary"
+          disabled={(!selection && !preview) || !!busy}
+          onClick={() => (selection ? onSave(selection.start, selection.end) : preview?.onSaveWhole())}
+        >
+          {busy || saveLabel}
         </button>
       </div>
     </section>
