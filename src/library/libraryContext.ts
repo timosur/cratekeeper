@@ -1,6 +1,6 @@
 import type { RefObject } from 'react'
-import type { SetStatus as RowSetStatus } from './TrackRow'
-import type { ActionEntry, LibraryId, Page, UndoEntry } from './tracks'
+import type { SetStatus as RowSetStatus } from '../shared/TrackRow'
+import type { ActionEntry, LibraryId, Page, UndoEntry } from '../shared/tracks'
 import type { LibraryData } from './useLibraryData'
 
 /** Reports on the shown screen, or on the one named in `on`. */

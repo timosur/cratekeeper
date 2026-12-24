@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import type { LibraryContext } from './libraryContext'
-import { byName, fileNameFromPath, folderOf, LIBRARIES, restoreUnrated, trashPathFor, type DuplicateCopy, type TrackInfo, type UndoEntry } from './tracks'
+import { byName, fileNameFromPath, folderOf, LIBRARIES, restoreUnrated, trashPathFor, type DuplicateCopy, type TrackInfo, type UndoEntry } from '../shared/tracks'
 
 type MovePlan = { target_dir: string; target_path: string; rename_candidate: string; conflict: boolean }
 type MoveResult = { status: string; moved_to?: string }

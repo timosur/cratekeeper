@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useEffect, useState } from 'react'
 import type { SetStatus } from './libraryContext'
-import { LIBRARIES, type LibraryId } from './tracks'
+import { LIBRARIES, type LibraryId } from '../shared/tracks'
 
 type DetectedRoot = { root: string; incoming_dir_name: string; status: 'ready' | 'no_incoming' | 'missing' }
 

@@ -2,8 +2,8 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { useEffect, useState } from 'react'
-import type { LibraryContext } from './libraryContext'
-import type { TrackInfo } from './tracks'
+import type { LibraryContext } from '../../library/libraryContext'
+import type { TrackInfo } from '../../shared/tracks'
 
 type ReleaseMatch = { title: string; artist: string; year: string; score: string }
 

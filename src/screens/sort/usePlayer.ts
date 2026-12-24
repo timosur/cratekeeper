@@ -1,9 +1,9 @@
 import { convertFileSrc, invoke } from '@tauri-apps/api/core'
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import WaveSurfer from 'wavesurfer.js'
-import type { SetStatus } from './libraryContext'
-import type { Page, TrackInfo } from './tracks'
-import { drawBands } from './waveform'
+import type { SetStatus } from '../../library/libraryContext'
+import type { Page, TrackInfo } from '../../shared/tracks'
+import { drawBands } from '../../shared/waveform'
 
 /** The Sort screen's player: loads the selected track and plays it while that screen is shown. */
 export function usePlayer(selectedTrack: TrackInfo | undefined, pageRef: RefObject<Page>, setStatus: SetStatus) {

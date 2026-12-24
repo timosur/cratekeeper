@@ -1,5 +1,5 @@
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { TrackRow, type SetStatus } from './TrackRow'
+import { TrackRow, type SetStatus } from '../shared/TrackRow'
 
 /** `location` is the folder below the root: "Genre/Year", in Commercial "Genre", or the incoming folder. */
 export type LibraryTrack = {

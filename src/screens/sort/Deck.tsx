@@ -1,4 +1,4 @@
-import { formatDuration, type ActionEntry, type TrackInfo } from './tracks'
+import { formatDuration, type ActionEntry, type TrackInfo } from '../../shared/tracks'
 import type { Player } from './usePlayer'
 
 type Props = {

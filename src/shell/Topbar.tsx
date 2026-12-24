@@ -1,6 +1,6 @@
-import { keepKeyOnButton } from './keys'
+import { keepKeyOnButton } from '../shared/keys'
 import { ThemeButton } from './ThemeButton'
-import { LIBRARIES, type LibraryId } from './tracks'
+import { LIBRARIES, type LibraryId } from '../shared/tracks'
 
 // Jog-wheel ring with level bars sorted low to high; the bars pump while a track plays.
 function Logo({ live }: { live: boolean }) {

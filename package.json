@@ -9,7 +9,7 @@
     "build": "tsc -b && vite build",
     "prepare": "git config core.hooksPath .githooks || true",
     "lint": "oxlint",
-    "test": "node --test src/*.test.ts",
+    "test": "node --test \"src/**/*.test.ts\"",
     "check": "npm run build && npm run lint && npm test && npm run check:rust",
     "check:rust": "cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && RBXPORT_TEST=1 cargo test",
     "preview": "vite preview",

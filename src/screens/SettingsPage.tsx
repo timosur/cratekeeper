@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { LIBRARIES, type LibraryId } from './tracks'
+import { LIBRARIES, type LibraryId } from '../shared/tracks'
 
 type Props = {
   libraryId: LibraryId

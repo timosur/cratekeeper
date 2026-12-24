@@ -1,4 +1,4 @@
-import { formatDuration, type TrackInfo } from './tracks'
+import { formatDuration, type TrackInfo } from '../../shared/tracks'
 
 /** Sort screen: every tag of the selected track. */
 export function TrackMeta({ track }: { track: TrackInfo | undefined }) {

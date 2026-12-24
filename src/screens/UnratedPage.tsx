@@ -1,8 +1,8 @@
-import { rateUnrated } from './libraryActions'
-import type { LibraryContext } from './libraryContext'
-import { RatingStars } from './RatingStars'
-import { TrackRow } from './TrackRow'
-import { formatDuration, LIBRARIES } from './tracks'
+import { rateUnrated } from '../library/libraryActions'
+import type { LibraryContext } from '../library/libraryContext'
+import { RatingStars } from '../shared/RatingStars'
+import { TrackRow } from '../shared/TrackRow'
+import { formatDuration, LIBRARIES } from '../shared/tracks'
 
 /** Sorted MP3s without stars, one at a time. */
 export function UnratedPage({ ctx }: { ctx: LibraryContext }) {

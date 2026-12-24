@@ -1,7 +1,7 @@
-import { keepDuplicate } from './libraryActions'
-import type { LibraryContext } from './libraryContext'
-import { TrackRow } from './TrackRow'
-import { folderOf, formatDuration, LIBRARIES } from './tracks'
+import { keepDuplicate } from '../library/libraryActions'
+import type { LibraryContext } from '../library/libraryContext'
+import { TrackRow } from '../shared/TrackRow'
+import { folderOf, formatDuration, LIBRARIES } from '../shared/tracks'
 
 /** Tracks that are in more than one genre folder, one group at a time. */
 export function DuplicatesPage({ ctx, dupeIndex, setDupeIndex }: { ctx: LibraryContext; dupeIndex: number; setDupeIndex: (update: (index: number) => number) => void }) {

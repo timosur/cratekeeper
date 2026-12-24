@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import type { Page } from './tracks'
+import type { Page } from '../shared/tracks'
 
 const SCREENS: { page: Page; name: string; title: string; hotkey: string; icon: ReactNode }[] = [
   {

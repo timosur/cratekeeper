@@ -1,8 +1,8 @@
 import { invoke } from '@tauri-apps/api/core'
 import { useRef, useState } from 'react'
-import type { LibraryTrack } from './Library'
+import type { LibraryTrack } from '../screens/LibraryPage'
 import type { SetStatus } from './libraryContext'
-import type { DuplicateCopy, LibraryId, TrackInfo } from './tracks'
+import type { DuplicateCopy, LibraryId, TrackInfo } from '../shared/tracks'
 
 type ScanResult = { tracks: TrackInfo[]; genres: string[]; incoming_path: string }
 

@@ -1,6 +1,6 @@
-import { keepKeyOnButton } from './keys'
-import { LIBRARIES, type LibraryId } from './tracks'
-import type { RootProblem } from './useLibraryRoot'
+import { keepKeyOnButton } from '../shared/keys'
+import { LIBRARIES, type LibraryId } from '../shared/tracks'
+import type { RootProblem } from '../library/useLibraryRoot'
 
 type Props = {
   libraryId: LibraryId

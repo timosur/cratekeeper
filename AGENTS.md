@@ -6,16 +6,18 @@ macOS app (Tauri 2: Rust in `src-tauri/`, React in `src/`) that sorts a DJ's mus
 
 | Looking for | Read |
 |---|---|
-| App shell, status bar, global hotkeys | `src/App.tsx`, `src/Topbar.tsx`, `src/SideNav.tsx` |
-| Sort screen and its hotkeys / Duplicates / Unrated / Settings | `src/SortPage.tsx` / `src/DuplicatesPage.tsx` / `src/UnratedPage.tsx` / `src/SettingsPage.tsx` |
-| Moving, deleting, rating, undo and export from the UI | `src/libraryActions.ts` |
-| Opening a library folder / what was read from it / the player | `src/useLibraryRoot.ts` / `src/useLibraryData.ts` / `src/usePlayer.ts` |
-| Rules without React or Tauri, with tests | `src/tracks.ts` |
-| Library screen / shared track row | `src/Library.tsx` / `src/TrackRow.tsx` |
-| Vinyls and Add vinyl / sticker printing | `src/Vinyl.tsx` / `src/PrintStickers.tsx`, `src/sticker.ts` |
+| App shell, status bar, global hotkeys | `src/App.tsx`, `src/shell/Topbar.tsx`, `src/shell/SideNav.tsx` |
+| Sort screen and its hotkeys / Duplicates / Unrated / Settings | `src/screens/sort/SortPage.tsx` / `src/screens/DuplicatesPage.tsx` / `src/screens/UnratedPage.tsx` / `src/screens/SettingsPage.tsx` |
+| Moving, deleting, rating, undo and export from the UI | `src/library/libraryActions.ts` |
+| Opening a library folder / what was read from it / the player | `src/library/useLibraryRoot.ts` / `src/library/useLibraryData.ts` / `src/screens/sort/usePlayer.ts` |
+| Rules without React or Tauri, with tests | `src/shared/tracks.ts` |
+| Library screen / shared track row | `src/screens/LibraryPage.tsx` / `src/shared/TrackRow.tsx` |
+| Vinyls and Add vinyl / sticker printing | `src/screens/vinyl/Vinyl.tsx` / `src/screens/vinyl/PrintStickers.tsx`, `src/screens/vinyl/sticker.ts` |
 | Scanning, moves, undo, tags, waveforms, rekordbox XML and database | `src-tauri/src/lib.rs` |
 | Discogs, drafts, snippets, recording, vinyl records | `src-tauri/src/vinyl.rs` |
 | NAS backup | `src-tauri/src/backup.rs` |
+
+Frontend folders: `src/shell/` is the frame around the screens, `src/screens/` has one file per screen, or a folder when a screen has parts of its own, `src/library/` is the open library's state and actions, `src/shared/` is what several screens use. Tests sit next to the file they test.
 
 ## Checks
 

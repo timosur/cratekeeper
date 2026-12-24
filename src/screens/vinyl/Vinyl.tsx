@@ -5,8 +5,8 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import WaveSurfer from 'wavesurfer.js'
 import RegionsPlugin, { type Region } from 'wavesurfer.js/dist/plugins/regions.esm.js'
 import type { StickerRecord, StickerTrack } from './sticker'
-import { TrackRow, type SetStatus } from './TrackRow'
-import { drawLevels } from './waveform'
+import { TrackRow, type SetStatus } from '../../shared/TrackRow'
+import { drawLevels } from '../../shared/waveform'
 
 type Video = { url: string; title: string; channel: string; duration_seconds?: number | null }
 // rating/bpm/key come from the vinyl-manager import and are written at Finish.

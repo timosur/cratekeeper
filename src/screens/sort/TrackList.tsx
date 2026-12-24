@@ -1,4 +1,4 @@
-import { formatDuration, type ActionEntry, type SortMode, type TrackInfo } from './tracks'
+import { formatDuration, type ActionEntry, type SortMode, type TrackInfo } from '../../shared/tracks'
 
 export type TrackListState = {
   search: string

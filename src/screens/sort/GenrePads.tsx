@@ -1,5 +1,5 @@
 import { useState, type CSSProperties } from 'react'
-import { SLOT_COUNT } from './tracks'
+import { SLOT_COUNT } from '../../shared/tracks'
 
 // rekordbox hot-cue colours (pink, red, orange, yellow, green, aqua, blue, purple) plus white.
 const CUE_COLORS = ['#f870b6', '#ff4d5e', '#ff9a3c', '#f4d23c', '#45d483', '#2fd2d6', '#2f9bff', '#9a6bff', '#d9dde3']

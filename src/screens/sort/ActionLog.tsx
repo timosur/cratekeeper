@@ -1,4 +1,4 @@
-import type { ActionEntry } from './tracks'
+import type { ActionEntry } from '../../shared/tracks'
 
 /** Sort screen: what happened last. */
 export function ActionLog({ actionLog }: { actionLog: ActionEntry[] }) {
