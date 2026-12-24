@@ -1,0 +1,12 @@
+#!/bin/sh
+# Pushing to main runs what CI runs. Skip with: git push --no-verify
+while read -r _ local_sha remote_ref _; do
+  [ "$remote_ref" = refs/heads/main ] || continue
+  case $local_sha in *[!0]*) ;; *) continue ;; esac # deletes main, nothing to check
+  # The check reads the files on disk, so they have to be what is pushed.
+  if [ "$local_sha" != "$(git rev-parse HEAD)" ] || [ -n "$(git status --porcelain)" ]; then
+    echo "pre-push: check out the commit you push to main, without uncommitted changes, so it can be checked." >&2
+    exit 1
+  fi
+  npm run check </dev/null || exit 1
+done

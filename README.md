@@ -188,6 +188,8 @@ Everything CI checks on pull requests (types, lint, formatting, tests); any warn
 npm run check
 ```
 
+`npm install` sets up a Git hook that runs the same before a push to `main`.
+
 Larger changes are planned with [OpenSpec](https://github.com/Fission-AI/OpenSpec) and built with Claude Code: `/opsx:propose`, `/implement-change`, `/complete-change`. See [`AGENTS.md`](AGENTS.md).
 
 Build the app and install it into `/Applications`:
