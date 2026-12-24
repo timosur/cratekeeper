@@ -7,10 +7,11 @@ import WaveSurfer from 'wavesurfer.js'
 import { drawBands } from './waveform'
 import { LibraryPage, type LibraryTrack } from './Library'
 import { TrackRow, type SetStatus as RowSetStatus } from './TrackRow'
+import { PrintStickers } from './PrintStickers'
 import { VinylCollection, VinylPage } from './Vinyl'
 import './App.css'
 
-type Page = 'library' | 'sort' | 'duplicates' | 'vinyls' | 'vinyl' | 'unrated' | 'settings'
+type Page = 'library' | 'sort' | 'duplicates' | 'vinyls' | 'stickers' | 'vinyl' | 'unrated' | 'settings'
 
 // Commercial has genre folders without years. Vinyls live in Electronic only, so record IDs keep one sequence.
 type LibraryId = 'electronic' | 'commercial'
@@ -23,7 +24,7 @@ const keepKeyOnButton = (event: KeyboardEvent) => {
   if (event.key === 'Enter' || event.key === ' ') event.stopPropagation()
 }
 const ACTIVE_LIBRARY_KEY = 'activeLibrary'
-const isVinylPage = (page: Page) => page === 'vinyls' || page === 'vinyl'
+const isVinylPage = (page: Page) => page === 'vinyls' || page === 'stickers' || page === 'vinyl'
 
 type DetectedRoot = { root: string; incoming_dir_name: string; status: 'ready' | 'no_incoming' | 'missing' }
 
@@ -175,10 +176,13 @@ type LibraryScreensProps = {
   /** Goes up when vinyl files were added or deleted, maybe by a mount from before a switch. */
   vinylChanges: number
   onVinylChanged: () => void
+  /** Records sent to the printer but not confirmed yet; the question survives a change of screen or library. */
+  askPrinted: string[]
+  setAskPrinted: (ids: string[]) => void
 }
 
 /** Every screen for one library. App mounts it with the library as key, so no state outlives a switch. */
-function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndoStack, onToast, backup, onBackUp, onDismissBackup, vinylChanges, onVinylChanged }: LibraryScreensProps) {
+function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndoStack, onToast, backup, onBackUp, onDismissBackup, vinylChanges, onVinylChanged, askPrinted, setAskPrinted }: LibraryScreensProps) {
   const { label, rootKey, other } = LIBRARIES[libraryId]
   const hasYears = libraryId === 'electronic'
   const mountedRef = useRef(true)
@@ -220,6 +224,7 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
     setStatuses((all) => ({ ...all, [on]: typeof message === 'string' ? message : message(all[on] ?? '') }))
   }, [])
   const setVinylsStatus = useCallback((message: string) => setStatus(message, 'vinyls'), [setStatus])
+  const setStickersStatus = useCallback((message: string) => setStatus(message, 'stickers'), [setStatus])
   const setVinylStatus = useCallback((message: string) => setStatus(message, 'vinyl'), [setStatus])
   const [library, setLibrary] = useState<LibraryTrack[] | null>(null)
   const libraryLoadRef = useRef(0)
@@ -328,6 +333,7 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
       if (configured) localStorage.setItem(rootKey, configured)
       else localStorage.removeItem(rootKey)
       setRoot(detected.root)
+      if (picked && hasYears) setAskPrinted([])
       setIncomingName(detected.incoming_dir_name)
       await refresh(detected.root)
     } catch (error) {
@@ -1084,7 +1090,7 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
     if (page === 'sort') return tracks.length ? `${label}: ${count(tracks.length, 'track')} to sort in ${incomingName}` : `${label}: nothing to sort in ${incomingName}`
     if (page === 'duplicates') return `${label}: ${duplicates.length ? `${count(duplicates.length, 'duplicate')} to resolve` : 'no duplicates'}`
     if (page === 'unrated') return !unratedFound ? `${label}: checking ratings…` : `${label}: ${unrated.length ? `${count(unrated.length, 'track')} to rate` : 'no missing ratings'}`
-    if (page === 'vinyls') {
+    if (page === 'vinyls' || page === 'stickers') {
       const ids = library.flatMap((entry) => entry.track.file_name.match(/^\[VINYL (\d{6})-/)?.[1] ?? [])
       return `${count(new Set(ids).size, 'record')}, ${count(ids.length, 'vinyl track')}`
     }
@@ -1205,8 +1211,8 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
         </button>
         <button
           type="button"
-          className={page === 'vinyls' ? 'active' : ''}
-          aria-current={page === 'vinyls' ? 'page' : undefined}
+          className={page === 'vinyls' || page === 'stickers' ? 'active' : ''}
+          aria-current={page === 'vinyls' || page === 'stickers' ? 'page' : undefined}
           title={hasYears ? 'Vinyls (⌘5)' : 'Vinyls are only in Electronic'}
           disabled={!hasYears}
           onClick={() => goTo('vinyls')}
@@ -1261,8 +1267,9 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
         <LibraryPage hasYears={hasYears} tracks={library} setStatus={setStatus} onDelete={(path) => void deleteLibraryTrack(path)} />
       )}
       {shownPage === 'vinyls' && (
-        <VinylCollection root={root} setStatus={setVinylsStatus} onAdd={() => goTo('vinyl')} onChanged={onVinylChanged} />
+        <VinylCollection root={root} setStatus={setVinylsStatus} onAdd={() => goTo('vinyl')} onPrint={() => goTo('stickers')} onChanged={onVinylChanged} />
       )}
+      {shownPage === 'stickers' && <PrintStickers root={root} setStatus={setStickersStatus} askPrinted={askPrinted} setAskPrinted={setAskPrinted} />}
       {shownPage === 'vinyl' && <VinylPage root={root} setStatus={setVinylStatus} onFinished={onVinylChanged} onFinishFailed={(message) => !mountedRef.current && onToast(`Finishing the vinyl in ${label} failed: ${message}`)} />}
       {page === 'settings' && (
         <section className="dupes-page">
@@ -1778,6 +1785,7 @@ function App() {
   const backingUpRef = useRef(false)
   const [vinylChanges, setVinylChanges] = useState(0)
   const refocusRef = useRef(false)
+  const [askPrinted, setAskPrinted] = useState<string[]>([])
 
   const showToast = (message: string) => setToast({ id: Date.now() + Math.random(), message })
 
@@ -1848,6 +1856,8 @@ function App() {
         onBackUp={backUp}
         onDismissBackup={() => setBackup((current) => (current?.running ? current : null))}
         vinylChanges={vinylChanges}
+        askPrinted={askPrinted}
+        setAskPrinted={setAskPrinted}
         onVinylChanged={() => setVinylChanges((count) => count + 1)}
       />
       {toast && <div className="toast">{toast.message}</div>}

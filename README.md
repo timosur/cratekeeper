@@ -58,7 +58,7 @@ Folders starting with `_` or `.` are never treated as genres.
 - **Duplicates** (`⌘3`) lists file names that exist in more than one `Genre/Year` folder, in Commercial in more than one genre. The two libraries are not compared with each other.
 - Undo the last move; each library has its own undo history while the app is running
 - Light and dark mode: **Auto** follows macOS, or switch to **Light** / **Dark** in the header
-- **Vinyls** (`⌘5`) lists every vinyl record in the library; **Add vinyl** (`⌘6`): see [Add vinyl](#add-vinyl). Both are only available in Electronic.
+- **Vinyls** (`⌘5`) lists every vinyl record in the library; **Add vinyl** (`⌘6`): see [Add vinyl](#add-vinyl). **Print stickers** on the Vinyls screen: see [Print stickers](#print-stickers). All of these are only available in Electronic.
 - **Write to Rekordbox DB**: see below
 - **Export Rekordbox XML**: writes the active library to `<library root>/rekordbox.xml` for rekordbox's XML import, with the same folders and playlists as below but without `★ Alltime Favs`
 - **Back up**: copies the active library to a NAS file share, see [Back up to a NAS](#back-up-to-a-nas)
@@ -132,6 +132,23 @@ Drafts survive restarts. Each draft is a folder `<library root>/_VINYL/drafts/<i
 
 Every field is optional. A track's `snippet` is a file in the same folder whose name starts with `snippet-`, or `null` when it still needs one. `notes`, `discogs_url`, `format` and `styles` end up in the MP3's comment.
 
+## Print stickers
+
+Prints a sleeve sticker per vinyl record: the record ID, label and release, then one line per track with position, stars, key, BPM, genre, artist and title. Empty fields are left out. Open it with **Print stickers** on the Vinyls screen (`⌘5`).
+
+The sheets are A4 with 12 stickers, 2 × 6 without gaps, 97 × 42.3 mm each.
+
+1. Click **Test page** and print it on plain paper, on **A4 at 100% scale** (not "fit to page"). Hold it against a sticker sheet; if the outlines are off, adjust `--sheet-left` and `--sheet-top` in `src/App.css`.
+2. Pick records, or click **Select not printed**.
+3. On a partly used sheet, set **First free sticker on the sheet** (1–12, counted left to right, top to bottom).
+4. Click **Print**, again on A4 at 100%. Afterwards answer "Did it print?"; **Yes** marks the records as printed.
+
+Text shrinks from 9 to 6 pt to fit. A record that is still too long continues on the next sticker, marked `(1/2)`, `(2/2)`.
+
+The genre is the folder the track is sorted into, so after re-sorting or re-rating just print again. Key and BPM come from the file's tags or, when those are empty, from rekordbox's analysis of the file (read only, rekordbox may be running). Keys are printed in Camelot notation.
+
+Printed record IDs are kept in `<library root>/_VINYL/printed.json`.
+
 ## Hotkeys
 
 - `Space`: play/pause selected track
@@ -159,6 +176,7 @@ npm run tauri:dev
 Tests (`RBXPORT_TEST=1` stops them from writing to your real rekordbox library):
 
 ```bash
+npm test
 cd src-tauri && RBXPORT_TEST=1 cargo test
 ```
 
