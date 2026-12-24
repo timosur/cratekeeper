@@ -455,16 +455,22 @@ fn existing_release(root: &Path, label: &str, catno: &str) -> Option<String> {
     None
 }
 
-/// Every vinyl file in the library with its record ID. Trashed tracks (`_BACKUP_ORGANIZE/_TRASH`)
+/// Every file in the library. Trashed tracks (`_BACKUP_ORGANIZE/_TRASH`)
 /// and other top-level `_`/`.` folders are not part of the library.
-fn library_vinyl_files(root: &Path) -> Vec<(u32, PathBuf)> {
+pub fn library_files(root: &Path) -> impl Iterator<Item = PathBuf> {
     let in_library = |entry: &walkdir::DirEntry| entry.depth() != 1 || !entry.file_name().to_string_lossy().starts_with(['_', '.']);
     WalkDir::new(root)
         .into_iter()
         .filter_entry(in_library)
         .filter_map(Result::ok)
         .filter(|entry| entry.file_type().is_file())
-        .filter_map(|entry| Some((vinyl_id_of(&entry.file_name().to_string_lossy())?, entry.into_path())))
+        .map(|entry| entry.into_path())
+}
+
+/// Every vinyl file in the library with its record ID.
+fn library_vinyl_files(root: &Path) -> Vec<(u32, PathBuf)> {
+    library_files(root)
+        .filter_map(|path| Some((vinyl_id_of(&path.file_name()?.to_string_lossy())?, path)))
         .collect()
 }
 

@@ -2,13 +2,15 @@ import { convertFileSrc, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { open } from '@tauri-apps/plugin-dialog'
 import { openUrl } from '@tauri-apps/plugin-opener'
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import WaveSurfer from 'wavesurfer.js'
 import { drawBands } from './waveform'
+import { LibraryPage, type LibraryTrack } from './Library'
+import { TrackRow } from './TrackRow'
 import { VinylCollection, VinylPage } from './Vinyl'
 import './App.css'
 
-type Page = 'sort' | 'duplicates' | 'vinyls' | 'vinyl' | 'unrated'
+type Page = 'library' | 'sort' | 'duplicates' | 'vinyls' | 'vinyl' | 'unrated'
 
 type TagField = { key: string; value: string }
 
@@ -128,82 +130,6 @@ function RatingStars({ rating, disabled, onRate }: { rating: number; disabled?: 
   )
 }
 
-// One library track (duplicate copy or unrated track): play/pause, its details, and a 3-band overview to click-seek.
-function DupeCopyRow({ path, label, info, action }: { path: string; label: string; info: ReactNode; action: ReactNode }) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null)
-  const audioRef = useRef<HTMLAudioElement | null>(null)
-  const playedRef = useRef<HTMLDivElement | null>(null)
-  const [bands, setBands] = useState<Uint8Array | null>(null)
-  const [playing, setPlaying] = useState(false)
-
-  useEffect(() => {
-    let current = true
-    setBands(null)
-    invoke<number[]>('track_waveform', { path })
-      .then((data) => current && setBands(Uint8Array.from(data)))
-      .catch(() => current && setBands(new Uint8Array()))
-    return () => {
-      current = false
-    }
-  }, [path])
-
-  useEffect(() => {
-    const canvas = canvasRef.current
-    if (!canvas) return
-    const draw = () => drawBands(canvas, bands ?? new Uint8Array())
-    draw()
-    const observer = new ResizeObserver(draw)
-    observer.observe(canvas)
-    return () => observer.disconnect()
-  }, [bands])
-
-  return (
-    <li>
-      <button
-        type="button"
-        className="primary dupe-play"
-        aria-label={`${playing ? 'Pause' : 'Play'} ${label}`}
-        onClick={() => {
-          const audio = audioRef.current
-          if (audio) void (audio.paused ? audio.play() : audio.pause())
-        }}
-      >
-        {playing ? '❚❚' : '▶'}
-      </button>
-      {info}
-      <div
-        className="wave dupe-wave"
-        onClick={(event) => {
-          const audio = audioRef.current
-          if (!audio || !audio.duration) return
-          const box = event.currentTarget.getBoundingClientRect()
-          audio.currentTime = ((event.clientX - box.left) / box.width) * audio.duration
-          void audio.play()
-        }}
-      >
-        <canvas ref={canvasRef} />
-        <div ref={playedRef} className="wave-played" />
-      </div>
-      {action}
-      <audio
-        ref={audioRef}
-        preload="metadata"
-        src={convertFileSrc(path)}
-        onTimeUpdate={(event) => {
-          const audio = event.currentTarget
-          if (playedRef.current) playedRef.current.style.width = audio.duration ? `${(audio.currentTime / audio.duration) * 100}%` : '0'
-        }}
-        onPlay={(event) => {
-          setPlaying(true)
-          document.querySelectorAll('audio').forEach((audio) => audio !== event.currentTarget && audio.pause())
-        }}
-        onPause={() => setPlaying(false)}
-        onEnded={() => setPlaying(false)}
-      />
-    </li>
-  )
-}
-
 const ROOT_STORAGE_KEY = 'libraryRoot'
 
 function formatDuration(seconds?: number) {
@@ -237,7 +163,11 @@ function App() {
   const [releaseMatches, setReleaseMatches] = useState<ReleaseMatch[]>([])
   const [manualMoveYear, setManualMoveYear] = useState<string | undefined>()
   const [isLookingUpRelease, setIsLookingUpRelease] = useState(false)
-  const [page, setPage] = useState<Page>('sort')
+  const [page, setPage] = useState<Page>('library')
+  const pageRef = useRef(page)
+  pageRef.current = page
+  const [library, setLibrary] = useState<LibraryTrack[] | null>(null)
+  const libraryLoadRef = useRef(0)
   const [duplicates, setDuplicates] = useState<DuplicateCopy[][]>([])
   const [dupeIndex, setDupeIndex] = useState(0)
   const dupeGroup = duplicates[Math.min(dupeIndex, duplicates.length - 1)]
@@ -359,7 +289,7 @@ function App() {
 
     const src = convertFileSrc(selectedTrack.path)
     setAudioReady(false)
-    setStatus(`Loading audio: ${selectedTrack.file_name}`)
+    if (pageRef.current === 'sort') setStatus(`Loading audio: ${selectedTrack.file_name}`)
 
     const ws = WaveSurfer.create({
       container: waveRef.current,
@@ -382,6 +312,8 @@ function App() {
     ws.on('finish', () => setIsPlaying(false))
     ws.on('ready', () => {
       setAudioReady(true)
+      // Sort stays mounted behind the other screens; it must not start playing there.
+      if (pageRef.current !== 'sort') return
       setStatus(`Loaded: ${selectedTrack.file_name} (autoplay)`)
       void Promise.resolve(ws.play()).catch((error) => {
         setStatus(`Loaded: ${selectedTrack.file_name}. Autoplay blocked: ${String(error)}`)
@@ -490,6 +422,8 @@ function App() {
     wsRef.current?.pause()
     document.querySelectorAll('audio').forEach((audio) => audio.pause())
     setPage(next)
+    // Tracks may have been moved, rated or deleted on another screen.
+    if (next === 'library' && page !== 'library') void loadLibrary()
   }
 
   useEffect(() => {
@@ -511,8 +445,8 @@ function App() {
         void undoLastMove()
         return
       }
-      const target = ({ '1': 'sort', '2': 'duplicates', '3': 'vinyls', '4': 'vinyl', '5': 'unrated' } as const)[
-        event.key as '1' | '2' | '3' | '4' | '5'
+      const target = ({ '1': 'library', '2': 'sort', '3': 'duplicates', '4': 'unrated', '5': 'vinyls', '6': 'vinyl' } as const)[
+        event.key as '1' | '2' | '3' | '4' | '5' | '6'
       ]
       if (!target) return
       event.preventDefault()
@@ -528,8 +462,45 @@ function App() {
     setGenres(result.genres)
     setSelectedIndex(0)
     setStatus(`Loaded ${result.tracks.length} tracks from ${result.incoming_path}`)
+    void loadLibrary(rootPath)
     void loadUnrated(rootPath)
     await loadDuplicates(rootPath)
+  }
+
+  const loadLibrary = async (rootPath = root) => {
+    const load = ++libraryLoadRef.current
+    try {
+      const found = await invoke<LibraryTrack[]>('library_mp3s', { request: { root: rootPath } })
+      // A newer load or a delete makes this answer outdated.
+      if (load === libraryLoadRef.current) setLibrary(found)
+    } catch (error) {
+      setStatus(`Reading the library failed: ${String(error)}`)
+    }
+  }
+
+  const deleteLibraryTrack = async (path: string) => {
+    const name = fileNameFromPath(path)
+    try {
+      const trashTarget = trashPathFor(path)
+      const result = await invoke<{ status: string; moved_to?: string }>('execute_move', {
+        request: { source_path: path, target_path: trashTarget, rename_candidate: trashTarget, conflict: false },
+      })
+      const movedTo = result.moved_to
+      if (!movedTo) throw new Error(`Trash move returned: ${result.status}`)
+      setUndoStack((stack) => [{ from_path: movedTo, to_path: path }, ...stack].slice(0, 100))
+      setLibrary((current) => current && current.filter((entry) => entry.track.path !== path))
+      setTracks((current) => current.filter((track) => track.path !== path))
+      appendAction({ label: 'Moved to Trash', detail: movedTo, trackPath: path, trackName: name })
+      showToast(`Moved to trash: ${name}`)
+      setStatus(`Moved to trash: ${name}`)
+      void loadLibrary()
+      void loadUnrated()
+      void loadDuplicates()
+    } catch (error) {
+      const message = `Delete failed: ${String(error)}`
+      showToast(message)
+      setStatus(message)
+    }
   }
 
   const loadUnrated = async (rootPath = root) => {
@@ -573,7 +544,7 @@ function App() {
   // Exports copy duplicates into rekordbox as they are, so that is when to point at them.
   const warnDuplicates = () => {
     if (duplicates.length)
-      showToast(`${duplicates.length} duplicate track${duplicates.length > 1 ? 's' : ''} were exported as is. Resolve them under Duplicates (⌘2).`)
+      showToast(`${duplicates.length} duplicate track${duplicates.length > 1 ? 's' : ''} were exported as is. Resolve them under Duplicates (⌘3).`)
   }
 
   // Unique name in _BACKUP_ORGANIZE/_TRASH so the move never conflicts and undo can restore it.
@@ -768,6 +739,7 @@ function App() {
           return [...others.slice(0, index), rated, ...others.slice(index)]
         })
         setUnratedIndex(index)
+        if (page === 'library') void loadLibrary()
         showToast(`Undo: rating of ${rated.track.title || rated.track.file_name} removed`)
         return
       }
@@ -963,36 +935,63 @@ function App() {
       <nav className="side-nav" aria-label="Screens">
         <button
           type="button"
+          className={page === 'library' ? 'active' : ''}
+          aria-current={page === 'library' ? 'page' : undefined}
+          title="Library (⌘1)"
+          onClick={() => goTo('library')}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M3 2.5v11M6.5 2.5v11M9.5 3l3.5 10.2" />
+          </svg>
+          <span>Library</span>
+          <kbd>⌘1</kbd>
+        </button>
+        <button
+          type="button"
           className={page === 'sort' ? 'active' : ''}
           aria-current={page === 'sort' ? 'page' : undefined}
-          title="Sort (⌘1)"
+          title="Sort (⌘2)"
           onClick={() => goTo('sort')}
         >
           <svg viewBox="0 0 16 16" aria-hidden="true">
             <path d="M2.5 3.5h11M2.5 8h7M2.5 12.5h4M12 7v6.5M9.8 11.3 12 13.5l2.2-2.2" />
           </svg>
           <span>Sort</span>
-          <kbd>⌘1</kbd>
+          <kbd>⌘2</kbd>
         </button>
         <button
           type="button"
           className={page === 'duplicates' ? 'active' : ''}
           aria-current={page === 'duplicates' ? 'page' : undefined}
-          title="Duplicates (⌘2)"
+          title="Duplicates (⌘3)"
           onClick={() => goTo('duplicates')}
         >
           <svg viewBox="0 0 16 16" aria-hidden="true">
             <path d="M5.5 5.5h8v8h-8zM10.5 5.5v-3h-8v8h3" />
           </svg>
           <span>Duplicates</span>
-          <kbd>⌘2</kbd>
+          <kbd>⌘3</kbd>
           {duplicates.length > 0 && <span className="nav-badge" aria-label={`${duplicates.length} to resolve`}>{duplicates.length}</span>}
+        </button>
+        <button
+          type="button"
+          className={page === 'unrated' ? 'active' : ''}
+          aria-current={page === 'unrated' ? 'page' : undefined}
+          title="Missing ratings (⌘4)"
+          onClick={() => goTo('unrated')}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M8 2.2l1.8 3.7 4 .6-2.9 2.8.7 4L8 11.4l-3.6 1.9.7-4L2.2 6.5l4-.6z" />
+          </svg>
+          <span>Unrated</span>
+          <kbd>⌘4</kbd>
+          {unrated.length > 0 && <span className="nav-badge" aria-label={`${unrated.length} to rate`}>{unrated.length}</span>}
         </button>
         <button
           type="button"
           className={page === 'vinyls' ? 'active' : ''}
           aria-current={page === 'vinyls' ? 'page' : undefined}
-          title="Vinyls (⌘3)"
+          title="Vinyls (⌘5)"
           onClick={() => goTo('vinyls')}
         >
           <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -1000,13 +999,13 @@ function App() {
             <circle cx="8" cy="8" r="1.5" />
           </svg>
           <span>Vinyls</span>
-          <kbd>⌘3</kbd>
+          <kbd>⌘5</kbd>
         </button>
         <button
           type="button"
           className={page === 'vinyl' ? 'active' : ''}
           aria-current={page === 'vinyl' ? 'page' : undefined}
-          title="Add vinyl (⌘4)"
+          title="Add vinyl (⌘6)"
           onClick={() => goTo('vinyl')}
         >
           <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -1014,23 +1013,12 @@ function App() {
             <path d="M8 5.5v5M5.5 8h5" />
           </svg>
           <span>Add vinyl</span>
-          <kbd>⌘4</kbd>
-        </button>
-        <button
-          type="button"
-          className={page === 'unrated' ? 'active' : ''}
-          aria-current={page === 'unrated' ? 'page' : undefined}
-          title="Missing ratings (⌘5)"
-          onClick={() => goTo('unrated')}
-        >
-          <svg viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M8 2.2l1.8 3.7 4 .6-2.9 2.8.7 4L8 11.4l-3.6 1.9.7-4L2.2 6.5l4-.6z" />
-          </svg>
-          <span>Unrated</span>
-          <kbd>⌘5</kbd>
-          {unrated.length > 0 && <span className="nav-badge" aria-label={`${unrated.length} to rate`}>{unrated.length}</span>}
+          <kbd>⌘6</kbd>
         </button>
       </nav>
+      {page === 'library' && (
+        <LibraryPage tracks={library} onDelete={(path) => void deleteLibraryTrack(path)} />
+      )}
       {page === 'vinyls' && (
         <VinylCollection root={root} setStatus={setStatus} onAdd={() => goTo('vinyl')} onChanged={() => void refresh()} />
       )}
@@ -1071,7 +1059,7 @@ function App() {
               </header>
               <ul>
                 {dupeGroup.map((copy) => (
-                  <DupeCopyRow
+                  <TrackRow
                     key={copy.track.path}
                     path={copy.track.path}
                     label={`${copy.genre} ${copy.year}`}
@@ -1161,7 +1149,7 @@ function App() {
                 </nav>
               </header>
               <ul>
-                <DupeCopyRow
+                <TrackRow
                   key={unratedCopy.track.path}
                   path={unratedCopy.track.path}
                   label={unratedCopy.track.title || unratedCopy.track.file_name}

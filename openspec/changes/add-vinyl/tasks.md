@@ -32,7 +32,7 @@
 ## 6. Vinyls collection
 
 - [x] 6.1 Add `vinyl_records` (group library vinyl files by ID, skip the trash) and `vinyl_delete_record` (move a record's files to the trash), and make "already added" ignore the trash; verify with the finish unit test covering listing, deleting and ID reuse
-- [ ] 6.2 Add the Vinyls screen (⌘3, Add vinyl moves to ⌘4): filter, play, Delete record with confirmation; verify in the built app
+- [ ] 6.2 Add the Vinyls screen (⌘5, Add vinyl moves to ⌘6): filter, play, Delete record with confirmation; verify in the built app
 
 ## 7. Docs
 

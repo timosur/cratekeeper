@@ -200,6 +200,13 @@ struct DuplicateCopy {
     track: TrackInfo,
 }
 
+#[derive(Serialize)]
+struct LibraryTrack {
+    /// Folder below the root: "Genre/Year" or the incoming folder.
+    location: String,
+    track: TrackInfo,
+}
+
 type Playlist = (String, String, Vec<usize>);
 type GenreYearTracks = (String, String, Vec<PathBuf>);
 type GenrePlaylists = (String, Vec<(String, Vec<usize>)>);
@@ -682,6 +689,29 @@ fn find_unrated(request: ScanRequest) -> Result<Vec<DuplicateCopy>, String> {
         }
     }
     Ok(unrated)
+}
+
+/// Every MP3 in the library, incoming ones included, ordered by path.
+// async: reads the tags of every MP3 in the library, so it must not block the window.
+#[tauri::command(async)]
+fn library_mp3s(request: ScanRequest) -> Vec<LibraryTrack> {
+    let root = PathBuf::from(&request.root);
+    let mut paths: Vec<PathBuf> = vinyl::library_files(&root)
+        .filter(|path| path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("mp3")))
+        .collect();
+    paths.sort();
+    paths
+        .iter()
+        .map(|path| LibraryTrack {
+            location: path
+                .parent()
+                .and_then(|dir| dir.strip_prefix(&root).ok())
+                .map(|dir| dir.to_string_lossy().to_string())
+                .unwrap_or_default(),
+            // The screen doesn't show the full tag list; leaving it out keeps the payload small.
+            track: TrackInfo { tags: Vec::new(), ..track_info_from_path(path) },
+        })
+        .collect()
 }
 
 /// Playlist in each genre folder holding its 5-star tracks.
@@ -1385,6 +1415,7 @@ pub fn run() {
             export_rekordbox_db,
             find_duplicates,
             find_unrated,
+            library_mp3s,
             set_track_rating,
             track_waveform,
             vinyl::vinyl_tools,
@@ -1682,6 +1713,20 @@ mod tests {
         let found = find_unrated(ScanRequest { root: root.to_string_lossy().to_string() }).unwrap();
         let names: Vec<_> = found.iter().map(|c| (c.genre.as_str(), c.year.as_str(), c.track.file_name.as_str())).collect();
         assert_eq!(names, [("House", "2024", "unrated.MP3")]);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn library_lists_every_mp3_by_folder_without_the_trash() {
+        let root = std::env::temp_dir().join(format!("cratekeeper-library-{}", std::process::id()));
+        for file in ["House/2024/b.MP3", "House/2024/a.mp3", "House/2024/c.wav", "00 New/new.mp3", "_BACKUP_ORGANIZE/_TRASH/gone.mp3"] {
+            let path = root.join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, b"").unwrap();
+        }
+        let found = library_mp3s(ScanRequest { root: root.to_string_lossy().to_string() });
+        let names: Vec<_> = found.iter().map(|t| (t.location.as_str(), t.track.file_name.as_str())).collect();
+        assert_eq!(names, [("00 New", "new.mp3"), ("House/2024", "a.mp3"), ("House/2024", "b.MP3")]);
         fs::remove_dir_all(root).unwrap();
     }
 

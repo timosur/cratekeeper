@@ -1338,7 +1338,7 @@ code {
   font-size: 14px;
 }
 
-.vinyl-drafts li > button {
+.vinyl-drafts > ul > li > button {
   width: 100%;
   display: flex;
   align-items: center;
@@ -1346,7 +1346,7 @@ code {
   text-align: left;
 }
 
-.vinyl-drafts li > button span {
+.vinyl-drafts > ul > li > button span {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -1354,7 +1354,7 @@ code {
   white-space: nowrap;
 }
 
-.vinyl-drafts li > button.active {
+.vinyl-drafts > ul > li > button.active {
   border-color: var(--deck-blue);
 }
 
@@ -1525,4 +1525,61 @@ code {
 .vinyl-drafts > input {
   width: 100%;
   margin-bottom: 8px;
+}
+
+/* Library: the duplicate cards, with lower rows */
+.library-filters {
+  display: flex;
+  gap: 8px;
+}
+
+.library-filters select {
+  width: 180px;
+  flex-shrink: 0;
+}
+
+.library-card {
+  flex-shrink: 0;
+}
+
+.library-card > header > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.library-card > header > input {
+  width: 240px;
+}
+
+.library-card > .vinyl-empty {
+  padding: 16px 20px;
+}
+
+.library-card li {
+  grid-template-columns: 40px 280px minmax(0, 1fr) auto;
+  padding: 10px 20px;
+}
+
+.library-card .dupe-info {
+  min-width: 0;
+}
+
+.library-name {
+  display: flex;
+  flex-direction: column;
+}
+
+.library-name > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.library-name span {
+  color: var(--ink-dim);
+  font-size: 12px;
+}
+
+.library-card .wave.dupe-wave {
+  height: 56px;
 }

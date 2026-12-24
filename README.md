@@ -41,17 +41,18 @@ Folders starting with `_` or `.` are never treated as genres.
 
 ## Features
 
+- **Library** (`⌘1`, the start screen) lists every MP3 in the library, incoming ones included, grouped by genre with 10 tracks per page. Filter by genre, year or text at the top, or by text within one genre; click a track's waveform to play from there, or delete it to `_BACKUP_ORGANIZE/_TRASH`
 - Waveform preview with play/pause
 - Queue from the incoming folder, with filtering and sorting
 - Read-only track info panel with the core fields and every tag found in the file
 - Genre target via fuzzy search, genre tag suggestion and quick slots `1`–`9`
 - Move into `Genre/Year`. The year comes from the track's year tag; you can override it by typing a year, clicking **Current year**, or clicking **Find** and picking a MusicBrainz result (it searches by the title and artist tags, retrying if MusicBrainz is busy, and opens a Google search when tags are missing or nothing is found). **Reset** goes back to the tag year.
 - Star rating (1–5) saved into the file's tags (MP3 only). An MP3 needs a rating before it can be moved; other formats can't store one and move without. Click the current star count again to clear it.
-- **Unrated** (`⌘5`) lists sorted MP3s in `Genre/Year` that have no star rating, one at a time: listen, click the stars or press `1`–`5`, and the next one follows. Tracks already in rekordbox keep the rating they have there.
+- **Unrated** (`⌘4`) lists sorted MP3s in `Genre/Year` that have no star rating, one at a time: listen, click the stars or press `1`–`5`, and the next one follows. Tracks already in rekordbox keep the rating they have there.
 - Conflict handling per track: skip, rename or overwrite
 - Undo the last move
 - Light and dark mode: **Auto** follows macOS, or switch to **Light** / **Dark** in the header
-- **Vinyls** (`⌘3`) lists every vinyl record in the library; **Add vinyl** (`⌘4`): see [Add vinyl](#add-vinyl)
+- **Vinyls** (`⌘5`) lists every vinyl record in the library; **Add vinyl** (`⌘6`): see [Add vinyl](#add-vinyl)
 - **Write to Rekordbox DB**: see below
 - **Export Rekordbox XML**: writes `<library root>/rekordbox.xml` for rekordbox's XML import
 
@@ -90,7 +91,7 @@ How it works:
 3. For each track, **Record** it from an audio input. Then select the part to keep on the waveform and **Save snippet**.
 4. When every track has a snippet, **Finish** writes `[VINYL 000123-A1] Artist - Title.mp3` per track into the incoming folder and removes the draft. The title tag is `[VINYL 000123-A1] Title`, so the record ID shows on the CDJ. Genre and rating are left for you to set while sorting.
 
-Finished vinyls are just these MP3 files; there is no separate database. The **Vinyls** screen (`⌘3`) reads them from the library, groups them by record ID and shows where each track is sorted. **Delete record** moves all of a record's tracks to `_BACKUP_ORGANIZE/_TRASH`, like Delete in Sort. Trashed tracks no longer count as "already added", but their record ID is never handed out again, since it may already be on a sticker.
+Finished vinyls are just these MP3 files; there is no separate database. The **Vinyls** screen (`⌘5`) reads them from the library, groups them by record ID and shows where each track is sorted. **Delete record** moves all of a record's tracks to `_BACKUP_ORGANIZE/_TRASH`, like Delete in Sort. Trashed tracks no longer count as "already added", but their record ID is never handed out again, since it may already be on a sticker.
 
 Drafts survive restarts. Each draft is a folder `<library root>/_VINYL/drafts/<id>/` with a `draft.json` and the cut snippets:
 
@@ -115,8 +116,8 @@ Every field is optional. A track's `snippet` is a file in the same folder whose 
 - `1`–`9`: move selected track into that quick slot genre
 - `Delete` / `Backspace`: delete selected track (moved to `_BACKUP_ORGANIZE/_TRASH` if it cannot be deleted)
 - `1`–`5` on the Unrated screen: rate the track
-- `Cmd/Ctrl+Z`: undo last move or Unrated rating
-- `Cmd+1` … `Cmd+5`: Sort, Duplicates, Vinyls, Add vinyl, Unrated
+- `Cmd/Ctrl+Z`: undo last move, delete or Unrated rating
+- `Cmd+1` … `Cmd+6`: Library, Sort, Duplicates, Unrated, Vinyls, Add vinyl
 
 Hotkeys are ignored while typing in a text field.
 
