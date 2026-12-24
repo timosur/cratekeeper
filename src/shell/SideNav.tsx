@@ -56,6 +56,13 @@ const SCREENS: { page: Page; name: string; title: string; hotkey: string; icon: 
     ),
   },
   {
+    page: 'music',
+    name: 'Get music',
+    title: 'Get music',
+    hotkey: '⌘7',
+    icon: <path d="M8 2.5v7M5 6.5l3 3 3-3M2.5 9.5v4h11v-4" />,
+  },
+  {
     page: 'settings',
     name: 'Settings',
     title: 'Settings',

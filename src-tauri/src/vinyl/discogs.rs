@@ -53,7 +53,7 @@ pub(crate) fn vinyl_clear_token() -> Result<(), String> {
     }
 }
 
-fn http() -> Result<reqwest::blocking::Client, String> {
+pub(crate) fn http() -> Result<reqwest::blocking::Client, String> {
     reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(20))
         .user_agent(USER_AGENT)
@@ -61,38 +61,46 @@ fn http() -> Result<reqwest::blocking::Client, String> {
         .map_err(|e| e.to_string())
 }
 
-pub(crate) fn discogs_get(path: &str, query: &[(&str, String)]) -> Result<Value, String> {
-    let token = token()?;
-    let client = http()?;
-    // Discogs answers 429 when its rate limit is hit and the odd 5xx; both clear within seconds.
+/// Sends again on a rate limit, a 5xx or a timeout, which all clear within seconds.
+pub(crate) fn send_retrying(
+    request: impl Fn() -> reqwest::blocking::RequestBuilder,
+) -> reqwest::Result<reqwest::blocking::Response> {
     const ATTEMPTS: u32 = 4;
-    for attempt in 1..=ATTEMPTS {
-        let sent = client
-            .get(format!("https://api.discogs.com{path}"))
-            .query(query)
-            .header("Authorization", format!("Discogs token={token}"))
-            .send();
+    let mut attempt = 1;
+    loop {
+        let sent = request().send();
         let transient = match &sent {
             Ok(r) => {
                 r.status().is_server_error() || r.status() == reqwest::StatusCode::TOO_MANY_REQUESTS
             }
             Err(e) => e.is_timeout() || e.is_connect(),
         };
-        if transient && attempt < ATTEMPTS {
-            thread::sleep(Duration::from_secs(1 << attempt));
-            continue;
+        if !transient || attempt == ATTEMPTS {
+            return sent;
         }
-        let response = sent.map_err(|e| format!("Discogs request failed: {e}"))?;
-        if response.status() == reqwest::StatusCode::UNAUTHORIZED {
-            return Err(format!("{TOKEN_REJECTED} Enter a new one."));
-        }
-        return response
-            .error_for_status()
-            .map_err(|e| format!("Discogs request failed: {e}"))?
-            .json()
-            .map_err(|e| format!("Could not read the Discogs response: {e}"));
+        thread::sleep(Duration::from_secs(1 << attempt));
+        attempt += 1;
     }
-    unreachable!()
+}
+
+pub(crate) fn discogs_get(path: &str, query: &[(&str, String)]) -> Result<Value, String> {
+    let token = token()?;
+    let client = http()?;
+    let response = send_retrying(|| {
+        client
+            .get(format!("https://api.discogs.com{path}"))
+            .query(query)
+            .header("Authorization", format!("Discogs token={token}"))
+    })
+    .map_err(|e| format!("Discogs request failed: {e}"))?;
+    if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+        return Err(format!("{TOKEN_REJECTED} Enter a new one."));
+    }
+    response
+        .error_for_status()
+        .map_err(|e| format!("Discogs request failed: {e}"))?
+        .json()
+        .map_err(|e| format!("Could not read the Discogs response: {e}"))
 }
 
 pub(crate) fn text(value: &Value) -> String {
@@ -275,5 +283,27 @@ pub(crate) fn download_cover(url: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rate_limited_request_is_sent_again() {
+        use std::io::{Read, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", server.local_addr().unwrap());
+        thread::spawn(move || {
+            for status in ["429 Too Many Requests", "200 OK"] {
+                let (mut stream, _) = server.accept().unwrap();
+                let _ = stream.read(&mut [0; 1024]);
+                let answer =
+                    format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                stream.write_all(answer.as_bytes()).unwrap();
+            }
+        });
+        let client = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap();
+        let response = send_retrying(|| client.get(&url)).unwrap();
+        assert_eq!(response.status(), reqwest::StatusCode::OK);
+    }
 
 }

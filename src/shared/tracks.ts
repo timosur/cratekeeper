@@ -1,6 +1,6 @@
 // Types and rules shared by the screens. No React or Tauri in here, so it can be tested on its own.
 
-export type Page = 'library' | 'sort' | 'duplicates' | 'vinyls' | 'stickers' | 'vinyl' | 'unrated' | 'settings'
+export type Page = 'library' | 'sort' | 'duplicates' | 'vinyls' | 'stickers' | 'vinyl' | 'unrated' | 'music' | 'settings'
 
 export type LibraryId = 'electronic' | 'commercial'
 // Commercial has genre folders without years.
@@ -54,6 +54,8 @@ export type SortMode = 'name' | 'genre' | 'created' | 'modified'
 export const SLOT_COUNT = 9
 
 export const folderOf = (genre: string, year: string) => (year ? `${genre}/${year}` : genre)
+/** Spotify joins artists with a comma and a no-break space, so "Tyler, The Creator" stays whole. */
+export const artistNames = (artists: string) => artists.split(',\u00a0')
 export const fileNameFromPath = (path: string) => path.split('/').pop() || path
 export const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base' })
 
@@ -92,6 +94,15 @@ export function indexWithout(shown: TrackInfo[], index: number, path: string) {
   const selected = Math.min(index, Math.max(shown.length - 1, 0))
   const removed = shown.findIndex((track) => track.path === path)
   return removed >= 0 && removed < selected ? selected - 1 : selected
+}
+
+/** The selected index once `added` has joined the list: the same track stays selected. */
+export function indexWith(shown: TrackInfo[], index: number, added: TrackInfo[], search: string, sortMode: SortMode) {
+  const selected = shown[Math.min(index, shown.length - 1)]
+  if (!selected) return 0
+  const paths = new Set(added.map((track) => track.path))
+  const next = filterTracks([...shown.filter((track) => !paths.has(track.path)), ...added], search, sortMode)
+  return next.findIndex((track) => track.path === selected.path)
 }
 
 const fourDigits = (year?: string) => (year && /^\d{4}$/.test(year) ? year : undefined)
@@ -188,6 +199,7 @@ export function statusSummary({ page, label, notOpen, isLoading, incomingName, t
   if (isLoading || !library) return `${label}: reading the library…`
   if (page === 'sort') return trackCount ? `${label}: ${count(trackCount, 'track')} to sort in ${incomingName}` : `${label}: nothing to sort in ${incomingName}`
   if (page === 'duplicates') return duplicateCount === null ? `${label}: checking for duplicates…` : `${label}: ${duplicateCount ? `${count(duplicateCount, 'duplicate')} to resolve` : 'no duplicates'}`
+  if (page === 'music') return `${label}: playlist tracks are checked against this library`
   if (page === 'unrated') return unratedCount === null ? `${label}: checking ratings…` : `${label}: ${unratedCount ? `${count(unratedCount, 'track')} to rate` : 'no missing ratings'}`
   if (page === 'vinyls' || page === 'stickers') {
     const ids = library.flatMap((entry) => entry.track.file_name.match(/^\[VINYL (\d{6})-/)?.[1] ?? [])

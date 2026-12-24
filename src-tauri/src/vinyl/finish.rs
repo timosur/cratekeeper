@@ -21,15 +21,12 @@ fn vinyl_file_name(draft: &Draft, track: &DraftTrack) -> String {
         "[VINYL {}-{}] {} - {}.mp3",
         draft.id, track.position, track.artist, track.title
     );
-    name.chars()
-        .map(|c| {
-            if matches!(c, '/' | ':' | '\0') {
-                '-'
-            } else {
-                c
-            }
-        })
-        .collect()
+    safe_file_name(&name)
+}
+
+/// Without the characters a macOS file name can't have.
+pub(crate) fn safe_file_name(name: &str) -> String {
+    name.replace(['/', ':', '\0'], "-")
 }
 
 pub(crate) fn write_vinyl_tags(

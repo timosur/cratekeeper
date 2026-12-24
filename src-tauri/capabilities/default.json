@@ -15,6 +15,15 @@
           "url": "https://www.google.com/search*"
         },
         {
+          "url": "https://www.beatport.com/search/tracks*"
+        },
+        {
+          "url": "https://bandcamp.com/search*"
+        },
+        {
+          "url": "https://*.bandcamp.com/*"
+        },
+        {
           "url": "https://www.discogs.com/settings/developers"
         }
       ]

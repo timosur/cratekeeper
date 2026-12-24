@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { duplicatesIntro, filterTracks, formatDuration, isIncoming, moveRequirements, openOtherFolder, restoreUnrated, statusAfterRescan, statusSummary, takeLatest, trashPathFor, withoutCheckFailure, type DuplicateCopy, type TrackInfo } from './tracks.ts'
+import { filterTracks, formatDuration, indexWith, isIncoming, moveRequirements, restoreUnrated, statusSummary, trashPathFor, duplicatesIntro, openOtherFolder, statusAfterRescan, takeLatest, withoutCheckFailure, type DuplicateCopy, type TrackInfo } from './tracks.ts'
 
 const track = (file_name: string, fields: Partial<TrackInfo> = {}): TrackInfo => ({
   path: `/m/00 New/${file_name}`,
@@ -88,6 +88,35 @@ void test('the status bar sums up the library', () => {
   assert.equal(statusSummary({ ...state, library, duplicatesError: 'Permission denied' }), 'Electronic: 3 MP3s, 2 sorted, 1 in 00 New')
   assert.equal(statusSummary({ ...state, library: null }), 'Electronic: reading the library…')
   assert.equal(statusSummary({ ...state, library: null, notOpen: true }), 'Electronic is not open')
+})
+
+void test('the status bar of Get music names the library the playlist is compared with', () => {
+  const state = { page: 'music' as const, label: 'Commercial', notOpen: false, isLoading: false, incomingName: '00 New', trackCount: 0, duplicateCount: 0, duplicatesError: null, unratedCount: 0, library: [] }
+  assert.equal(statusSummary(state), 'Commercial: playlist tracks are checked against this library')
+  assert.equal(statusSummary({ ...state, notOpen: true }), 'Commercial is not open')
+  assert.equal(statusSummary({ ...state, library: null }), 'Commercial: reading the library…')
+})
+
+void test('the selected track stays selected when tracks are added, in every order and with a search', () => {
+  const shownIn = (tracks: TrackInfo[], search: string, sortMode: 'name' | 'genre' | 'created' | 'modified') => filterTracks(tracks, search, sortMode)
+  const old = [track('b.mp3', { genre: 'House', created_epoch: 2, modified_epoch: 2 }), track('d.mp3', { genre: 'Techno', created_epoch: 1, modified_epoch: 1 })]
+  const added = [track('a.mp3', { genre: 'Ambient', created_epoch: 9, modified_epoch: 9 }), track('c.mp3', { genre: 'House', created_epoch: 8, modified_epoch: 8 })]
+  for (const sortMode of ['name', 'genre', 'created', 'modified'] as const) {
+    for (const search of ['', 'mp3', 'd']) {
+      const shown = shownIn([...old], search, sortMode)
+      shown.forEach((selected, index) => {
+        const next = indexWith(shown, index, added, search, sortMode)
+        assert.equal(shownIn([...old, ...added], search, sortMode)[next]?.path, selected.path, `${sortMode} "${search}" ${selected.file_name}`)
+      })
+    }
+  }
+})
+
+void test('an index past the end stands for the last track, and an empty list selects the first', () => {
+  const shown = [track('b.mp3'), track('c.mp3')]
+  assert.equal(indexWith(shown, 7, [track('a.mp3')], '', 'name'), 2)
+  assert.equal(indexWith([], 0, [track('a.mp3')], '', 'name'), 0)
+  assert.equal(indexWith(shown, 0, [track('b.mp3'), track('a.mp3')], '', 'name'), 1)
 })
 
 void test('Duplicates says there are none only once a check has found nothing', () => {

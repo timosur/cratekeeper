@@ -60,10 +60,40 @@ Folders starting with `_` or `.` are never treated as genres.
 - Undo the last move, or a rating made on Library or Unrated; each library has its own undo history while the app is running. If the moved file is no longer there, the app says so and drops that step, so you can still undo the ones before it. A move to the other library is undone from the library the track came from
 - Light and dark mode: **Auto** follows macOS, or switch to **Light** / **Dark** in the header
 - **Vinyls** (`⌘5`) lists every vinyl record in the library; **Add vinyl** (`⌘6`): see [Add vinyl](#add-vinyl). **Print stickers** on the Vinyls screen: see [Print stickers](#print-stickers).
+- **Get music** (`⌘7`) shows which tracks of a Spotify playlist the library still lacks and where to buy them, see [Get music](#get-music)
 - Counters on the screen icons show what is left to do: tracks to sort, duplicates, unrated tracks and vinyl drafts
 - **Write to Rekordbox DB**: see below
 - **Export Rekordbox XML**: writes the active library to `<library root>/rekordbox.xml` for rekordbox's XML import, with the same folders and playlists as below but without `★ Alltime Favs`
 - **Back up**: copies the active library to a NAS file share, see [Back up to a NAS](#back-up-to-a-nas)
+
+## Get music
+
+Paste the link of a Spotify playlist and click **Load**: the screen lists its tracks in playlist order with artists, title and length, and says how many are not in the library. No Spotify login is needed, so the playlist has to be one Spotify shows without a login (public). Podcast episodes are left out.
+
+A track is marked **In library** with its folder when the active library has an MP3, or its incoming folder any audio file, whose tags have the same title and at least one of the same artists. "Original Mix", "Extended Mix", "Radio Edit" and "(feat. …)" in a title make no difference; another remix is another track. An "Extended Remix" counts as the "Remix" of the same name. An MP3 lying directly in the library's folder is shown as **In library: no genre folder**, unless there is a copy in a genre or the incoming folder. Vinyl snippets don't count. Files without artist and title tags aren't recognised, and the other library isn't searched.
+
+Limits:
+
+- Spotify's public page gives at most 100 tracks of a playlist. The screen says when yours may be longer; put the rest in a second playlist.
+- The app reads Spotify's public page for embedding a playlist, which is not an official interface. If Spotify changes it, loading fails until Cratekeeper is updated.
+
+The list and its results stay while you use other screens. Only the last loaded link is remembered; after a restart or a switch of library it is filled in, ready to load.
+
+### Shops
+
+After loading, the app looks up every track that is not in the library on Bandcamp, one after the other (**Checking Bandcamp… 12 of 40**). Every track, marked ones too, has these buttons; they open a page in your browser:
+
+- **Buy on Bandcamp** opens the track's page when Bandcamp has that title by one of its artists. Otherwise the button is **Search Bandcamp**: nothing matching was found (bootlegs and other versions don't count), the page is on an artist's own domain, or the track wasn't looked up.
+- **Search Beatport** searches Beatport for the artists and title. It is only a search link, and the app can't tell whether Beatport has the track: Beatport blocks automated requests and gives its API only to partners.
+- **Search Google** searches Google for the track to buy on Beatport, Bandcamp, Traxsource or Juno Download. The app doesn't read the results.
+
+If Bandcamp refuses or can't be reached, the lookups stop with **Bandcamp check stopped** and the reason; **Continue** takes them up again. The lookup uses Bandcamp's own search box, which is not an official interface either.
+
+### Add files
+
+**Add files…** copies the audio files you pick (MP3, M4A, WAV, AIFF, FLAC, OGG), such as your purchases in Downloads, into the active library's incoming folder. They then show up on Sort, without moving the selection or stopping what plays there. The originals stay where they are and are not changed. Unpack ZIP files first; the app doesn't.
+
+A file of the same name in the incoming folder is kept and the copy gets a number (`x (1).mp3`). A file that is already inside the active library is not copied. If a file can't be copied, the others still are, and the app says which failed and why.
 
 ## Write to Rekordbox DB
 
@@ -163,7 +193,7 @@ Printed record IDs are kept in `<library root>/_VINYL/printed.json`.
 - `Delete` / `Backspace`: move selected track to `_BACKUP_ORGANIZE/_TRASH`
 - `1`–`5` on the Unrated screen: rate the track
 - `Cmd/Ctrl+Z`: undo last move (also to the other library), delete, or rating on Library or Unrated
-- `Cmd+1` … `Cmd+6`: Library, Sort, Duplicates, Unrated, Vinyls, Add vinyl
+- `Cmd+1` … `Cmd+7`: Library, Sort, Duplicates, Unrated, Vinyls, Add vinyl, Get music
 - `Cmd+,`: Settings
 
 Hotkeys are ignored while typing in a text field.

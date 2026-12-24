@@ -10,6 +10,8 @@ macOS app (Tauri 2: Rust in `src-tauri/`, React in `src/`) that sorts a DJ's mus
 | Sort screen and its hotkeys / Duplicates / Unrated / Settings | `src/screens/sort/SortPage.tsx` / `src/screens/DuplicatesPage.tsx` / `src/screens/UnratedPage.tsx` / `src/screens/SettingsPage.tsx` |
 | Moving, deleting, rating, undo and export from the UI | `src/library/libraryActions.ts` |
 | Opening a library folder / what was read from it / the player | `src/library/useLibraryRoot.ts` / `src/library/useLibraryData.ts` / `src/screens/sort/usePlayer.ts` |
+| Get music screen / which playlist tracks the library has, with tests | `src/screens/music/MusicPage.tsx` / `match.ts` in the same folder |
+| Loading a playlist and its Bandcamp lookups / shop search links, with tests | `src/screens/music/session.ts` / `shops.ts` |
 | Rules without React or Tauri, with tests | `src/shared/tracks.ts` |
 | Library screen / shared track row | `src/screens/LibraryPage.tsx` / `src/shared/TrackRow.tsx` |
 | Vinyls / sticker printing | `src/screens/vinyl/VinylCollection.tsx` / `src/screens/vinyl/PrintStickers.tsx`, `src/screens/vinyl/sticker.ts` |
@@ -19,6 +21,7 @@ macOS app (Tauri 2: Rust in `src-tauri/`, React in `src/`) that sorts a DJ's mus
 | Release years from MusicBrainz / waveform overview | `src-tauri/src/release_year.rs` / `src-tauri/src/waveform.rs` |
 | rekordbox: what is exported / XML / `master.db` | `src-tauri/src/export/mod.rs` / `xml.rs` / `db.rs` in the same folder |
 | Vinyl: Discogs, drafts and IDs, snippets, recording, finishing, records, stickers | one file each in `src-tauri/src/vinyl/` |
+| Get music: the Spotify playlist / Bandcamp lookup / Add files | `src-tauri/src/intake/spotify.rs` / `bandcamp.rs` / `files.rs` in the same folder |
 | NAS backup | `src-tauri/src/backup.rs` |
 
 Frontend folders: `src/shell/` is the frame around the screens, `src/screens/` has one file per screen, or a folder when a screen has parts of its own, `src/library/` is the open library's state and actions, `src/shared/` is what several screens use. Tests sit next to the file they test.
@@ -47,7 +50,7 @@ Backend: `src-tauri/src/lib.rs` only registers the commands; each module holds i
 
 ## Threat model
 
-Untrusted: Discogs and MusicBrainz responses, pasted URLs, audio files with their tags and file names, `draft.json` and other files in the library folder. Watch for paths built from them that leave the library root, arguments to `ffmpeg` that start with `-`, and unescaped values in the rekordbox XML. The Discogs token stays in the Keychain and out of logs and error messages. Trusted: folders the user picks in the app.
+Untrusted: Spotify, Bandcamp, Discogs and MusicBrainz responses, pasted URLs, audio files with their tags and file names, `draft.json` and other files in the library folder. Watch for paths built from them that leave the library root, arguments to `ffmpeg` that start with `-`, and unescaped values in the rekordbox XML. The Discogs token stays in the Keychain and out of logs and error messages. Trusted: folders the user picks in the app.
 
 ## Making a change
 

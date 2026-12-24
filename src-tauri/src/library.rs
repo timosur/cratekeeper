@@ -242,6 +242,17 @@ pub(crate) fn find_incoming_dir(root: &Path) -> Result<PathBuf, String> {
     Err("No incoming folder found. Expected 00 New or 00_NEW_IN.".to_string())
 }
 
+/// The incoming folder of a library that new files go into; says so when the library itself is gone.
+pub(crate) fn open_incoming_dir(root: &Path) -> Result<PathBuf, String> {
+    if !root.is_dir() {
+        return Err(format!(
+            "{} was not found. Connect its disk.",
+            root.display()
+        ));
+    }
+    find_incoming_dir(root)
+}
+
 pub(crate) fn discover_genres(root: &Path) -> Result<Vec<String>, String> {
     let entries = fs::read_dir(root).map_err(|e| e.to_string())?;
     let mut genres = Vec::new();

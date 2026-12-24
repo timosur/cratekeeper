@@ -1,5 +1,6 @@
 mod backup;
 mod export;
+mod intake;
 mod library;
 mod moves;
 mod release_year;
@@ -47,6 +48,9 @@ pub fn run() {
             tags::set_track_rating,
             waveform::track_waveform,
             backup::backup_library,
+            intake::spotify::load_playlist,
+            intake::bandcamp::bandcamp_search,
+            intake::files::add_files,
             vinyl::tools::vinyl_tools,
             vinyl::discogs::vinyl_has_token,
             vinyl::discogs::vinyl_set_token,

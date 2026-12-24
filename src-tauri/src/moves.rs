@@ -244,7 +244,7 @@ pub(crate) fn undo_move(request: UndoMoveRequest) -> Result<bool, String> {
     Ok(true)
 }
 
-fn rename_with_retry(source: &Path, target: &Path) -> std::io::Result<()> {
+pub(crate) fn rename_with_retry(source: &Path, target: &Path) -> std::io::Result<()> {
     for attempt in 0..6 {
         match fs::rename(source, target) {
             Ok(()) => return Ok(()),
@@ -266,6 +266,24 @@ fn rename_with_retry(source: &Path, target: &Path) -> std::io::Result<()> {
 
 /// Copies, then removes the original, which stays untouched until the whole copy is in place.
 fn move_across_disks(source: &Path, target: &Path) -> io::Result<()> {
+    copy_into_place(source, target)?;
+    // Puts the new name on disk before the old one goes; not every file system can.
+    if let Some(parent) = target.parent() {
+        let _ = fs::File::open(parent).and_then(|dir| dir.sync_all());
+    }
+    match fs::remove_file(source) {
+        // Already gone: the copy is then the only one and has to stay.
+        Err(error) if error.kind() != ErrorKind::NotFound => {
+            let _ = fs::remove_file(target);
+            Err(error)
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Copies to a hidden file that takes the name `target` only once it is complete and on disk.
+/// A failure leaves neither, and a file already at `target` stays.
+pub(crate) fn copy_into_place(source: &Path, target: &Path) -> io::Result<()> {
     let partial = partial_path(target);
     let placed = copy_to_partial(source, &partial)
         .and_then(|()| fs::File::open(&partial)?.sync_all())
@@ -280,22 +298,10 @@ fn move_across_disks(source: &Path, target: &Path) -> io::Result<()> {
             }
             fs::rename(&partial, target)
         });
-    if let Err(error) = placed {
+    if placed.is_err() {
         let _ = fs::remove_file(&partial);
-        return Err(error);
     }
-    // Puts the new name on disk before the old one goes; not every file system can.
-    if let Some(parent) = target.parent() {
-        let _ = fs::File::open(parent).and_then(|dir| dir.sync_all());
-    }
-    match fs::remove_file(source) {
-        // Already gone: the copy is then the only one and has to stay.
-        Err(error) if error.kind() != ErrorKind::NotFound => {
-            let _ = fs::remove_file(target);
-            Err(error)
-        }
-        _ => Ok(()),
-    }
+    placed
 }
 
 /// Hidden and without a media extension, so no scan lists it; unique, so two copies never share one.

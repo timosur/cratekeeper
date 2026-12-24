@@ -1,6 +1,6 @@
 import type { RefObject } from 'react'
 import type { SetStatus as RowSetStatus } from '../shared/TrackRow'
-import type { ActionEntry, LibraryId, Page, TrackInfo, UndoEntry } from '../shared/tracks'
+import type { ActionEntry, LibraryId, Page, SortMode, TrackInfo, UndoEntry } from '../shared/tracks'
 import type { LibraryData } from './useLibraryData'
 
 /** Reports on the shown screen, or on the one named in `on`. */
@@ -14,6 +14,8 @@ export type LibraryContext = {
   data: LibraryData
   /** The Sort screen's list as last rendered, for actions that finish long after they started. */
   shownTracksRef: RefObject<TrackInfo[]>
+  /** The open folder and how the Sort list shows it, as last rendered. */
+  listViewRef: RefObject<{ root: string; search: string; sortMode: SortMode }>
   undoStack: UndoEntry[]
   setUndoStack: (update: (stack: UndoEntry[]) => UndoEntry[]) => void
   appendAction: (entry: Omit<ActionEntry, 'id' | 'at'>) => void

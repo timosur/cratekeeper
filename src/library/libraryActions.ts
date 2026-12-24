@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
+import { open } from '@tauri-apps/plugin-dialog'
 import type { LibraryContext } from './libraryContext'
-import { byName, fileNameFromPath, folderOf, indexWithout, LIBRARIES, restoreUnrated, trashPathFor, type DuplicateCopy, type TrackInfo, type UndoEntry } from '../shared/tracks.ts'
+import { artistNames, byName, fileNameFromPath, folderOf, indexWith, indexWithout, LIBRARIES, restoreUnrated, trashPathFor, type DuplicateCopy, type TrackInfo, type UndoEntry } from '../shared/tracks.ts'
 
 type MovePlan = { target_dir: string; target_path: string; rename_candidate: string; conflict: boolean }
 type MoveResult = { status: string; moved_to?: string }
@@ -274,6 +275,61 @@ export async function keepDuplicate(ctx: LibraryContext, group: DuplicateCopy[],
     void ctx.data.loadUnrated()
   }
 }
+
+// The library on screen, which after switching away and back is not the one an action started with.
+let onScreen: LibraryContext | null = null
+export const showsLibrary = (ctx: LibraryContext | null) => {
+  onScreen = ctx
+}
+
+/**
+ * Lists tracks that have just arrived in the incoming folder. Not `refresh`, which selects the first track
+ * and so interrupts playback on Sort.
+ */
+function showAdded(started: LibraryContext, added: TrackInfo[]) {
+  const ctx = onScreen ?? started
+  // As the list is now: the user may have searched, re-sorted or opened another folder meanwhile.
+  const { root, search, sortMode } = ctx.listViewRef.current
+  if (!ctx.mountedRef.current || root !== started.root) return
+  const shown = ctx.shownTracksRef.current
+  const paths = new Set(added.map((track) => track.path))
+  ctx.data.setSelectedIndex((index) => indexWith(shown, index, added, search, sortMode))
+  ctx.data.setTracks((current) => [...current.filter((track) => !paths.has(track.path)), ...added])
+  void ctx.data.loadLibrary()
+}
+
+function addedMessage(added: number, present: string[], failed: string[], incomingName: string) {
+  const sentences = present.map((name) => `${name} is already in this library.`)
+  if (added || failed.length) {
+    const failures = failed.length ? `, ${failed.length} failed: ${failed.join('; ')}` : ''
+    const counted = `Added ${added} file${added === 1 ? '' : 's'} to ${incomingName}${failures}`
+    sentences.unshift(sentences.length ? `${counted}.` : counted)
+  }
+  return sentences.join(' ')
+}
+
+// Work goes on when the user switches libraries; then only the app can still say what happened.
+const reportOrToast = (ctx: LibraryContext, message: string) =>
+  ctx.mountedRef.current ? report(ctx, message) : ctx.onToast(`${LIBRARIES[ctx.libraryId].label}: ${message}`)
+
+/** Get music: copies picked audio files into the incoming folder. */
+export async function addFiles(ctx: LibraryContext, incomingName: string) {
+  const say = (message: string) => reportOrToast(ctx, message)
+  try {
+    const paths = await open({ multiple: true, title: 'Add audio files', filters: [{ name: 'Audio', extensions: ['mp3', 'm4a', 'wav', 'aiff', 'flac', 'ogg'] }] })
+    if (!paths) return
+    const { added, present, failed } = await invoke<{ added: TrackInfo[]; present: string[]; failed: string[] }>('add_files', { root: ctx.root, paths })
+    if (added.length) showAdded(ctx, added)
+    say(addedMessage(added.length, present, failed, incomingName))
+  } catch (error) {
+    say(`Adding files failed: ${String(error)}`)
+  }
+}
+
+// The track being downloaded, one at a time. Outside React: it goes on when the panel closes or the library is switched.
+let downloading: { artists: string; title: string } | null = null
+const downloadListeners = new Set<() => void>()
+export const currentDownload = () => downloading
 
 /** Sort screen: moves the selected incoming track into the other library's incoming folder. */
 export async function moveToOtherLibrary(ctx: LibraryContext, track: TrackInfo) {

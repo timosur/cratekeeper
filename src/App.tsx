@@ -4,7 +4,8 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DuplicatesPage } from './screens/DuplicatesPage'
 import { LibraryPage } from './screens/LibraryPage'
-import { deleteLibraryTrack, exportDb, exportXml, moveBackToSorting, rateLibraryTrack, rateUnrated, undoLast } from './library/libraryActions'
+import { MusicPage } from './screens/music/MusicPage'
+import { addFiles, deleteLibraryTrack, downloadTrack, showsLibrary, exportDb, exportXml, rateUnrated, undoLast, moveBackToSorting, rateLibraryTrack } from './library/libraryActions'
 import type { LibraryContext, SetStatus } from './library/libraryContext'
 import { PrintStickers } from './screens/vinyl/PrintStickers'
 import { RootNotice } from './shell/RootNotice'
@@ -67,8 +68,8 @@ function useGlobalHotkeys(ctx: LibraryContext, goTo: (page: Page) => void) {
         void undoLast(ctx)
         return
       }
-      const target = ({ '1': 'library', '2': 'sort', '3': 'duplicates', '4': 'unrated', '5': 'vinyls', '6': 'vinyl', ',': 'settings' } as const)[
-        event.key as '1' | '2' | '3' | '4' | '5' | '6' | ','
+      const target = ({ '1': 'library', '2': 'sort', '3': 'duplicates', '4': 'unrated', '5': 'vinyls', '6': 'vinyl', '7': 'music', ',': 'settings' } as const)[
+        event.key as '1' | '2' | '3' | '4' | '5' | '6' | '7' | ','
       ]
       if (!target) return
       event.preventDefault()
@@ -107,19 +108,8 @@ function useBackupFolder() {
   return { backupFolder, pickBackupFolder }
 }
 
-/** The Sort screen's list. */
-function useTrackList(incoming: LibraryContext['data']['tracks']) {
-  const [search, setSearch] = useState('')
-  const [sortMode, setSortMode] = useState<SortMode>('name')
-  const tracks = useMemo(() => filterTracks(incoming, search, sortMode), [incoming, search, sortMode])
-  const shownRef = useRef(tracks)
-  shownRef.current = tracks
-  return { search, setSearch, sortMode, setSortMode, tracks, shownRef }
-}
-
-/** Every screen for one library. App mounts it with the library as key, so no state outlives a switch. */
-function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndoStack, onToast, backup, onBackUp, onDismissBackup, vinylChanges, onVinylChanged, askPrinted, setAskPrinted }: LibraryScreensProps) {
-  const { label, other, hasYears } = LIBRARIES[libraryId]
+/** False once the user has switched to the other library. */
+function useMounted() {
   const mountedRef = useRef(true)
   useEffect(() => {
     mountedRef.current = true
@@ -127,6 +117,34 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
       mountedRef.current = false
     }
   }, [])
+  return mountedRef
+}
+
+/** Lets work that outlived a switch list its files in the library that is on screen now. */
+function useOpenLibrary(ctx: LibraryContext) {
+  useEffect(() => {
+    showsLibrary(ctx)
+    return () => showsLibrary(null)
+  })
+  return ctx
+}
+
+/** The Sort screen's list. */
+function useTrackList(root: string, incoming: LibraryContext['data']['tracks']) {
+  const [search, setSearch] = useState('')
+  const [sortMode, setSortMode] = useState<SortMode>('name')
+  const tracks = useMemo(() => filterTracks(incoming, search, sortMode), [incoming, search, sortMode])
+  const shownRef = useRef(tracks)
+  shownRef.current = tracks
+  const viewRef = useRef({ root, search, sortMode })
+  viewRef.current = { root, search, sortMode }
+  return { search, setSearch, sortMode, setSortMode, tracks, shownRef, viewRef }
+}
+
+/** Every screen for one library. App mounts it with the library as key, so no state outlives a switch. */
+function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndoStack, onToast, backup, onBackUp, onDismissBackup, vinylChanges, onVinylChanged, askPrinted, setAskPrinted }: LibraryScreensProps) {
+  const { label, other, hasYears } = LIBRARIES[libraryId]
+  const mountedRef = useMounted()
   const { statuses, pageRef, setStatus, setVinylsStatus, setStickersStatus, setVinylStatus } = useStatuses(page)
   const { backupFolder, pickBackupFolder } = useBackupFolder()
   const backingUp = backup?.running ?? false
@@ -142,7 +160,7 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
     setStatus,
     onPicked: () => setAskPrinted([]),
   })
-  const list = useTrackList(data.tracks)
+  const list = useTrackList(root, data.tracks)
   const selectedTrack = list.tracks[Math.min(data.selectedIndex, Math.max(list.tracks.length - 1, 0))]
   const player = usePlayer(selectedTrack, pageRef, setStatus)
 
@@ -160,7 +178,7 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
     if (mountedRef.current) onToast(message)
   }
 
-  const ctx: LibraryContext = { libraryId, root, page, data, undoStack, setUndoStack, appendAction, showToast, setStatus, onToast, mountedRef, shownTracksRef: list.shownRef }
+  const ctx = useOpenLibrary({ libraryId, root, page, data, undoStack, setUndoStack, appendAction, showToast, setStatus, onToast, mountedRef, shownTracksRef: list.shownRef, listViewRef: list.viewRef })
 
   const goTo = (next: Page) => {
     // Only one thing plays at a time, whichever screen is showing.
@@ -174,7 +192,7 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
       if (root) setRootProblem(null)
     }
     // Tracks may have been moved, rated or deleted on another screen.
-    if (next === 'library' && page !== 'library' && root) void data.loadLibrary()
+    if ((next === 'library' || next === 'music') && next !== page && root) void data.loadLibrary()
   }
 
   useGlobalHotkeys(ctx, goTo)
@@ -257,6 +275,7 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
       )}
       {shownPage === 'stickers' && <PrintStickers root={root} setStatus={setStickersStatus} askPrinted={askPrinted} setAskPrinted={setAskPrinted} />}
       {shownPage === 'vinyl' && <VinylPage libraryId={libraryId} otherRootKey={LIBRARIES[other].rootKey} root={root} setStatus={setVinylStatus} onDraftCount={data.setDraftCount} onFinished={onVinylChanged} onFinishFailed={(message) => !mountedRef.current && onToast(`Finishing the vinyl in ${label} failed: ${message}`)} />}
+      <MusicPage shown={shownPage === 'music'} library={data.library} incoming={data.tracks} incomingName={incomingName} setStatus={setStatus} canAdd={!!root} onAddFiles={() => addFiles(ctx, incomingName)} onDownload={(track, url) => void downloadTrack(ctx, track, url, incomingName)} />
       {page === 'settings' && (
         <SettingsPage
           libraryId={libraryId}
