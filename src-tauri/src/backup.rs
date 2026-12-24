@@ -1,7 +1,7 @@
 //! One-way backup of the library to a folder on a mounted file share (or any other volume).
 //! `Library/` mirrors the library; replaced and deleted files are kept under `Removed/<date>/`.
 
-use crate::Library;
+use crate::library::{find_incoming_dir, Library};
 use serde::Serialize;
 use std::fs::{self, File};
 use std::io::{self, ErrorKind};
@@ -115,7 +115,7 @@ fn mirror(
     progress: impl Fn(&str, usize, usize),
 ) -> Result<BackupResult, String> {
     // An empty or wrong root must not clear out the backup.
-    crate::find_incoming_dir(root)?;
+    find_incoming_dir(root)?;
     let library = backup.join("Library");
     let removed = backup.join("Removed").join(date);
     fs::create_dir_all(&library)

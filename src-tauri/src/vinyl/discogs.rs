@@ -1,0 +1,279 @@
+//! The Discogs token, search and releases.
+
+use crate::vinyl::drafts::{Draft, DraftTrack, Video};
+use serde::Serialize;
+use serde_json::Value;
+use std::thread;
+use std::time::Duration;
+
+const KEYCHAIN_SERVICE: &str = "cratekeeper";
+
+const KEYCHAIN_USER: &str = "discogs";
+
+const USER_AGENT: &str = concat!(
+    "Cratekeeper/",
+    env!("CARGO_PKG_VERSION"),
+    " +https://github.com/timosur/cratekeeper"
+);
+
+const TOKEN_REJECTED: &str = "Discogs rejected the token.";
+
+fn token_entry() -> Result<keyring::Entry, String> {
+    keyring::Entry::new(KEYCHAIN_SERVICE, KEYCHAIN_USER)
+        .map_err(|e| format!("Keychain not available: {e}"))
+}
+
+fn token() -> Result<String, String> {
+    token_entry()?
+        .get_password()
+        .map_err(|_| "No Discogs token saved.".to_string())
+}
+
+#[tauri::command]
+pub(crate) fn vinyl_has_token() -> bool {
+    token().is_ok()
+}
+
+#[tauri::command]
+pub(crate) fn vinyl_set_token(token: String) -> Result<(), String> {
+    let token = token.trim();
+    if token.is_empty() {
+        return Err("Enter a Discogs token.".to_string());
+    }
+    token_entry()?
+        .set_password(token)
+        .map_err(|e| format!("Could not save the token in the Keychain: {e}"))
+}
+
+#[tauri::command]
+pub(crate) fn vinyl_clear_token() -> Result<(), String> {
+    match token_entry()?.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(format!("Could not remove the token: {e}")),
+    }
+}
+
+fn http() -> Result<reqwest::blocking::Client, String> {
+    reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .user_agent(USER_AGENT)
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+pub(crate) fn discogs_get(path: &str, query: &[(&str, String)]) -> Result<Value, String> {
+    let token = token()?;
+    let client = http()?;
+    // Discogs answers 429 when its rate limit is hit and the odd 5xx; both clear within seconds.
+    const ATTEMPTS: u32 = 4;
+    for attempt in 1..=ATTEMPTS {
+        let sent = client
+            .get(format!("https://api.discogs.com{path}"))
+            .query(query)
+            .header("Authorization", format!("Discogs token={token}"))
+            .send();
+        let transient = match &sent {
+            Ok(r) => {
+                r.status().is_server_error() || r.status() == reqwest::StatusCode::TOO_MANY_REQUESTS
+            }
+            Err(e) => e.is_timeout() || e.is_connect(),
+        };
+        if transient && attempt < ATTEMPTS {
+            thread::sleep(Duration::from_secs(1 << attempt));
+            continue;
+        }
+        let response = sent.map_err(|e| format!("Discogs request failed: {e}"))?;
+        if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+            return Err(format!("{TOKEN_REJECTED} Enter a new one."));
+        }
+        return response
+            .error_for_status()
+            .map_err(|e| format!("Discogs request failed: {e}"))?
+            .json()
+            .map_err(|e| format!("Could not read the Discogs response: {e}"));
+    }
+    unreachable!()
+}
+
+pub(crate) fn text(value: &Value) -> String {
+    match value {
+        Value::String(s) => s.trim().to_string(),
+        Value::Number(n) => n.to_string(),
+        _ => String::new(),
+    }
+}
+
+fn texts(value: &Value, separator: &str) -> String {
+    let parts: Vec<String> = value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(text)
+        .filter(|s| !s.is_empty())
+        .collect();
+    parts.join(separator)
+}
+
+/// Discogs tells same-named artists and labels apart as "Name (2)".
+fn clean_name(name: &str) -> String {
+    let name = name.trim();
+    if let Some(open) = name.rfind(" (") {
+        let inner = &name[open + 2..name.len().saturating_sub(1)];
+        if name.ends_with(')') && !inner.is_empty() && inner.bytes().all(|b| b.is_ascii_digit()) {
+            return name[..open].to_string();
+        }
+    }
+    name.to_string()
+}
+
+fn join_artists(artists: &Value) -> String {
+    let mut out = String::new();
+    for artist in artists.as_array().into_iter().flatten() {
+        let name = artist["anv"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .or(artist["name"].as_str())
+            .unwrap_or_default();
+        out.push_str(&clean_name(name));
+        match artist["join"].as_str().map(str::trim).unwrap_or_default() {
+            "" => {}
+            "," => out.push_str(", "),
+            join => out.push_str(&format!(" {join} ")),
+        }
+    }
+    out.trim().to_string()
+}
+
+pub(crate) fn draft_from_release(id: String, release: &Value) -> Draft {
+    let artist = join_artists(&release["artists"]);
+    let label = &release["labels"][0];
+    let tracks = release["tracklist"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|t| t["type_"].as_str().unwrap_or("track") == "track")
+        .map(|t| {
+            let own = join_artists(&t["artists"]);
+            DraftTrack {
+                position: text(&t["position"]),
+                artist: if own.is_empty() { artist.clone() } else { own },
+                title: text(&t["title"]),
+                ..Default::default()
+            }
+        })
+        .collect();
+    let videos = release["videos"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|v| Video {
+            url: text(&v["uri"]),
+            title: text(&v["title"]),
+            channel: "Discogs".to_string(),
+            duration_seconds: v["duration"].as_u64(),
+        })
+        .filter(|v| !v.url.is_empty())
+        .collect();
+    let format = release["formats"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|f| {
+            [text(&f["name"]), texts(&f["descriptions"], ", ")]
+                .iter()
+                .filter(|s| !s.is_empty())
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
+        .collect::<Vec<_>>()
+        .join(" + ");
+    let images = release["images"].as_array().cloned().unwrap_or_default();
+    let cover = images
+        .iter()
+        .find(|i| i["type"] == "primary")
+        .or(images.first())
+        .map(|i| text(&i["uri"]))
+        .unwrap_or_default();
+    Draft {
+        id,
+        discogs_id: release["id"].as_u64(),
+        discogs_url: text(&release["uri"]),
+        artist,
+        title: text(&release["title"]),
+        label: clean_name(&text(&label["name"])),
+        catno: text(&label["catno"]),
+        year: release["year"]
+            .as_u64()
+            .filter(|y| *y > 0)
+            .map(|y| y.to_string())
+            .unwrap_or_default(),
+        format,
+        styles: texts(&release["styles"], ", "),
+        notes: String::new(),
+        cover_url: cover,
+        videos,
+        tracks,
+    }
+}
+
+#[derive(Serialize)]
+pub(crate) struct DiscogsResult {
+    id: u64,
+    title: String,
+    label: String,
+    catno: String,
+    year: String,
+    format: String,
+    thumb: String,
+}
+
+#[tauri::command(async)]
+pub(crate) fn vinyl_search(query: String) -> Result<Vec<DiscogsResult>, String> {
+    let query = query.trim();
+    if query.is_empty() {
+        return Ok(Vec::new());
+    }
+    let found = discogs_get(
+        "/database/search",
+        &[
+            ("q", query.to_string()),
+            ("type", "release".to_string()),
+            ("per_page", "15".to_string()),
+        ],
+    )?;
+    Ok(found["results"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| {
+            Some(DiscogsResult {
+                id: r["id"].as_u64()?,
+                title: text(&r["title"]),
+                label: r["label"]
+                    .as_array()
+                    .and_then(|l| l.first())
+                    .map(|l| clean_name(&text(l)))
+                    .unwrap_or_default(),
+                catno: text(&r["catno"]),
+                year: text(&r["year"]),
+                format: texts(&r["format"], ", "),
+                thumb: text(&r["thumb"]),
+            })
+        })
+        .collect())
+}
+
+pub(crate) fn download_cover(url: &str) -> Option<Vec<u8>> {
+    if url.is_empty() {
+        return None;
+    }
+    let response = http().ok()?.get(url).send().ok()?.error_for_status().ok()?;
+    response.bytes().ok().map(|b| b.to_vec())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+}

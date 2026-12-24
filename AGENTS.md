@@ -13,11 +13,16 @@ macOS app (Tauri 2: Rust in `src-tauri/`, React in `src/`) that sorts a DJ's mus
 | Rules without React or Tauri, with tests | `src/shared/tracks.ts` |
 | Library screen / shared track row | `src/screens/LibraryPage.tsx` / `src/shared/TrackRow.tsx` |
 | Vinyls and Add vinyl / sticker printing | `src/screens/vinyl/Vinyl.tsx` / `src/screens/vinyl/PrintStickers.tsx`, `src/screens/vinyl/sticker.ts` |
-| Scanning, moves, undo, tags, waveforms, rekordbox XML and database | `src-tauri/src/lib.rs` |
-| Discogs, drafts, snippets, recording, vinyl records | `src-tauri/src/vinyl.rs` |
+| Library folder, genres, incoming / what the screens list | `src-tauri/src/library.rs` / `src-tauri/src/scan.rs` |
+| Moves, trash, undo / tags and ratings | `src-tauri/src/moves.rs` / `src-tauri/src/tags.rs` |
+| Release years from MusicBrainz / waveform overview | `src-tauri/src/release_year.rs` / `src-tauri/src/waveform.rs` |
+| rekordbox: what is exported / XML / `master.db` | `src-tauri/src/export/mod.rs` / `xml.rs` / `db.rs` in the same folder |
+| Vinyl: Discogs, drafts and IDs, snippets, recording, finishing, records, stickers | one file each in `src-tauri/src/vinyl/` |
 | NAS backup | `src-tauri/src/backup.rs` |
 
 Frontend folders: `src/shell/` is the frame around the screens, `src/screens/` has one file per screen, or a folder when a screen has parts of its own, `src/library/` is the open library's state and actions, `src/shared/` is what several screens use. Tests sit next to the file they test.
+
+Backend: `src-tauri/src/lib.rs` only registers the commands; each module holds its commands, their request and result types, and its tests. Helpers for tests are in `test_support.rs`.
 
 ## Checks
 
