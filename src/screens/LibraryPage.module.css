@@ -36,6 +36,18 @@
   min-width: 0;
 }
 
+/* Smaller than on Sort and Unrated, to fit the info column. */
+.rating button {
+  width: 20px;
+  height: 20px;
+  font-size: 17px;
+}
+
+.actions {
+  display: flex;
+  gap: 4px;
+}
+
 .name {
   display: flex;
   flex-direction: column;

@@ -1,4 +1,4 @@
-import { moveUnratedToIncoming, rateUnrated } from '../library/libraryActions'
+import { moveBackToSorting, rateUnrated } from '../library/libraryActions'
 import type { LibraryContext } from '../library/libraryContext'
 import { keepKeyOnButton } from '../shared/keys'
 import { RatingStars } from '../shared/RatingStars'
@@ -73,7 +73,7 @@ export function UnratedPage({ ctx }: { ctx: LibraryContext }) {
             <button
               type="button"
               title="Moves the file to the incoming folder. Sort it again before the next rekordbox export, or rekordbox loses its cues."
-              onClick={() => void moveUnratedToIncoming(ctx)}
+              onClick={() => void moveBackToSorting(ctx, unratedCopy.track.path)}
             >
               Back to sorting
             </button>

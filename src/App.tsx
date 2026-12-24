@@ -4,7 +4,7 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DuplicatesPage } from './screens/DuplicatesPage'
 import { LibraryPage } from './screens/LibraryPage'
-import { deleteLibraryTrack, exportDb, exportXml, rateUnrated, undoLast } from './library/libraryActions'
+import { deleteLibraryTrack, exportDb, exportXml, moveBackToSorting, rateLibraryTrack, rateUnrated, undoLast } from './library/libraryActions'
 import type { LibraryContext, SetStatus } from './library/libraryContext'
 import { PrintStickers } from './screens/vinyl/PrintStickers'
 import { RootNotice } from './shell/RootNotice'
@@ -249,7 +249,7 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
         </section>
       )}
       {shownPage === 'library' && (
-        <LibraryPage hasYears={hasYears} incomingName={incomingName} tracks={data.library} setStatus={setStatus} onDelete={(path) => void deleteLibraryTrack(ctx, path)} />
+        <LibraryPage hasYears={hasYears} incomingName={incomingName} tracks={data.library} setStatus={setStatus} onDelete={(path) => void deleteLibraryTrack(ctx, path)} onRate={(path, stars) => void rateLibraryTrack(ctx, path, stars)} onBackToSorting={(path) => void moveBackToSorting(ctx, path)} />
       )}
       {shownPage === 'vinyls' && (
         <VinylCollection root={root} setStatus={setVinylsStatus} onAdd={() => goTo('vinyl')} onPrint={() => goTo('stickers')} onChanged={onVinylChanged} />

@@ -33,7 +33,7 @@ export function refusedWhileMoving(ctx: LibraryContext, path?: string) {
 export async function deleteLibraryTrack(ctx: LibraryContext, path: string) {
   const { data } = ctx
   const name = fileNameFromPath(path)
-  if (refusedWhileMoving(ctx, path)) return
+  if (data.ratingBusyRef.current || refusedWhileMoving(ctx, path)) return
   try {
     const result = await moveToTrash(ctx.root, path)
     const movedTo = result.moved_to
@@ -108,27 +108,63 @@ export async function moveIncomingTrack(ctx: LibraryContext, track: TrackInfo, g
   }
 }
 
+const ratedMessage = (path: string, stars: number) =>
+  stars ? `Rated ${fileNameFromPath(path)}: ${stars} star${stars > 1 ? 's' : ''}` : `Cleared rating: ${fileNameFromPath(path)}`
+
 export async function rateIncomingTrack(ctx: LibraryContext, path: string, stars: number) {
   if (refusedWhileMoving(ctx, path)) return
   try {
     await invoke('set_track_rating', { request: { path, stars } })
     ctx.data.setTracks((current) => current.map((track) => (track.path === path ? { ...track, rating: stars } : track)))
-    ctx.setStatus(stars ? `Rated ${fileNameFromPath(path)}: ${stars} star${stars > 1 ? 's' : ''}` : `Cleared rating: ${fileNameFromPath(path)}`)
+    ctx.setStatus(ratedMessage(path, stars))
   } catch (error) {
     ctx.setStatus(String(error))
   }
 }
 
+function showLibraryStars({ data }: LibraryContext, path: string, stars: number) {
+  data.setLibrary((current) => current && current.map((entry) => (entry.track.path === path ? { ...entry, track: { ...entry.track, rating: stars } } : entry)))
+}
+
+/** Saves a sorted track's stars, shows them in its Library row and reads the lists that carry ratings again. */
+async function saveLibraryRating(ctx: LibraryContext, path: string, stars: number) {
+  const { data } = ctx
+  await invoke('set_track_rating', { request: { path, stars } })
+  showLibraryStars(ctx, path, stars)
+  void data.loadLibrary()
+  void data.loadUnrated()
+  void data.loadDuplicates()
+}
+
+/** Library screen: rates any sorted MP3 of the library; 0 stars clears the rating. */
+export async function rateLibraryTrack(ctx: LibraryContext, path: string, stars: number) {
+  const { library, ratingBusyRef } = ctx.data
+  const previous = library?.find((entry) => entry.track.path === path)?.track.rating
+  if (previous === undefined || ratingBusyRef.current || refusedWhileMoving(ctx, path)) return
+  ratingBusyRef.current = true
+  try {
+    await saveLibraryRating(ctx, path, stars)
+    pushUndo(ctx, { path, stars: previous })
+    ctx.setStatus(ratedMessage(path, stars))
+  } catch (error) {
+    report(ctx, String(error))
+  } finally {
+    ratingBusyRef.current = false
+  }
+}
+
 /** Rates the shown unrated track. It leaves the list, so the next one moves into its place. */
 export async function rateUnrated(ctx: LibraryContext, stars: number) {
-  const { unratedCopy, unratedPos, ratingBusyRef, setUnrated, setUnratedIndex, recheckUnrated } = ctx.data
+  const { unratedCopy, unratedPos, ratingBusyRef, setUnrated, setUnratedIndex, recheckUnrated, recheckLibrary } = ctx.data
   if (!unratedCopy || ratingBusyRef.current) return
   const { path, file_name, title } = unratedCopy.track
   ratingBusyRef.current = true
   try {
     await invoke('set_track_rating', { request: { path, stars } })
+    showLibraryStars(ctx, path, stars)
     setUnrated((current) => current && current.filter((copy) => copy.track.path !== path))
     recheckUnrated()
+    recheckLibrary()
     setUnratedIndex(unratedPos)
     pushUndo(ctx, { rated: unratedCopy, index: unratedPos })
     ctx.setStatus(`Rated ${title || file_name}: ${stars} star${stars > 1 ? 's' : ''}`)
@@ -139,17 +175,19 @@ export async function rateUnrated(ctx: LibraryContext, stars: number) {
   }
 }
 
-/** Moves the shown unrated track back into the incoming folder, to be sorted again. */
-export async function moveUnratedToIncoming(ctx: LibraryContext) {
-  const { unratedCopy, unratedPos, ratingBusyRef, setUnrated, setUnratedIndex, refresh } = ctx.data
-  if (!unratedCopy || ratingBusyRef.current) return
-  const { path, file_name: name } = unratedCopy.track
+/** Library and Unrated: moves a sorted track back into the incoming folder, to be sorted again. */
+export async function moveBackToSorting(ctx: LibraryContext, path: string) {
+  const { unrated, unratedPos, ratingBusyRef, setLibrary, setUnrated, setUnratedIndex, refresh } = ctx.data
+  if (ratingBusyRef.current) return
+  const name = fileNameFromPath(path)
   ratingBusyRef.current = true
   try {
     const { moved_to: movedTo } = await invoke<{ moved_to: string }>('move_to_incoming', { root: ctx.root, path })
     pushUndo(ctx, { from_path: movedTo, to_path: path })
+    setLibrary((current) => current && current.filter((entry) => entry.track.path !== path))
     setUnrated((current) => current && current.filter((copy) => copy.track.path !== path))
-    setUnratedIndex(unratedPos)
+    // Unrated keeps showing its track; if that one left, the next follows.
+    setUnratedIndex(Math.max(0, indexWithout(unrated.map((copy) => copy.track), unratedPos, path)))
     ctx.appendAction({ label: 'Back to sorting', detail: movedTo, trackPath: path, trackName: name })
     report(ctx, `Back to sorting: ${fileNameFromPath(movedTo)}`)
   } catch (error) {
@@ -246,8 +284,9 @@ export async function moveToOtherLibrary(ctx: LibraryContext, track: TrackInfo) 
 let undoing = false
 
 export async function undoLast(ctx: LibraryContext) {
-  if (undoing) return
   const { data, setStatus } = ctx
+  // A rating or move replaces or renames the file; overlapping them on one file can leave two copies.
+  if (undoing || data.ratingBusyRef.current) return
   const [last] = ctx.undoStack
   if (!last) {
     setStatus('Nothing to undo.')
@@ -258,20 +297,37 @@ export async function undoLast(ctx: LibraryContext) {
     return
   }
   undoing = true
+  data.ratingBusyRef.current = true
+  let holding = true
+  // Only once: after an early release, a rating or move started meanwhile may hold the ref.
+  const release = () => {
+    if (holding) data.ratingBusyRef.current = false
+    holding = false
+  }
   try {
     if ('rated' in last) {
       const { rated, index } = last
       await invoke('set_track_rating', { request: { path: rated.track.path, stars: 0 } })
+      showLibraryStars(ctx, rated.track.path, 0)
       ctx.setUndoStack((stack) => stack.filter((entry) => entry !== last))
       data.setUnrated((current) => current && restoreUnrated(current, rated, index))
       data.recheckUnrated()
       data.setUnratedIndex(index)
       if (ctx.page === 'library') void data.loadLibrary()
+      else data.recheckLibrary()
       report(ctx, `Undo: rating of ${rated.track.title || rated.track.file_name} removed`)
+      return
+    }
+    if ('stars' in last) {
+      await saveLibraryRating(ctx, last.path, last.stars)
+      ctx.setUndoStack((stack) => stack.filter((entry) => entry !== last))
+      report(ctx, `Undo: rating of ${fileNameFromPath(last.path)} restored`)
       return
     }
     const restoredName = fileNameFromPath(last.to_path)
     const moved = await invoke<boolean>('undo_move', { request: last })
+    // The file is back, so it can be rated or moved while the lists reload.
+    release()
     ctx.setUndoStack((stack) => stack.filter((entry) => entry !== last))
     if (!moved) {
       report(ctx, `Undo: ${restoredName} is no longer where it was moved to`)
@@ -285,6 +341,7 @@ export async function undoLast(ctx: LibraryContext) {
     setStatus(String(error))
   } finally {
     undoing = false
+    release()
   }
 }
 

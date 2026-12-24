@@ -13,7 +13,7 @@ export function useLibraryData(libraryId: LibraryId, root: string, setStatus: Se
   const [genres, setGenres] = useState<string[]>([])
   const [selectedIndex, setSelectedIndex] = useState(0)
   const [library, setLibrary] = useState<LibraryTrack[] | null>(null)
-  const libraryLoadRef = useRef(0)
+  const libraryLoadRef = useRef({ latest: 0, pending: false })
   const [duplicates, setDuplicates] = useState<DuplicateCopy[][]>([])
   // null until the first check is done
   const [unratedFound, setUnrated] = useState<DuplicateCopy[] | null>(null)
@@ -22,14 +22,23 @@ export function useLibraryData(libraryId: LibraryId, root: string, setStatus: Se
   const ratingBusyRef = useRef(false)
 
   const loadLibrary = async (rootPath = root) => {
-    const load = ++libraryLoadRef.current
+    const load = ++libraryLoadRef.current.latest
+    libraryLoadRef.current.pending = true
     try {
       const found = await invoke<LibraryTrack[]>('library_mp3s', { request: { root: rootPath } })
       // A newer load or a delete makes this answer outdated.
-      if (load === libraryLoadRef.current) setLibrary(found)
+      if (load !== libraryLoadRef.current.latest) return
+      libraryLoadRef.current.pending = false
+      setLibrary(found)
     } catch (error) {
+      if (load === libraryLoadRef.current.latest) libraryLoadRef.current.pending = false
       setStatus(`Reading the library failed: ${String(error)}`, 'library')
     }
+  }
+
+  // Likewise for a library read; without one there is nothing to repeat, and reading every tag is slow.
+  const recheckLibrary = () => {
+    if (libraryLoadRef.current.pending) void loadLibrary()
   }
 
   const loadUnrated = async (rootPath = root) => {
@@ -96,6 +105,7 @@ export function useLibraryData(libraryId: LibraryId, root: string, setStatus: Se
     library,
     setLibrary,
     loadLibrary,
+    recheckLibrary,
     duplicates,
     loadDuplicates,
     unrated,

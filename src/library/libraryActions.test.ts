@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { filterTracks, type DuplicateCopy, type TrackInfo, type UndoEntry } from '../shared/tracks.ts'
-import { deleteIncomingTrack, deleteLibraryTrack, moveIncomingTrack, moveToOtherLibrary, moveUnratedToIncoming, rateIncomingTrack, rateUnrated, undoLast } from './libraryActions.ts'
+import { deleteIncomingTrack, deleteLibraryTrack, moveIncomingTrack, moveBackToSorting, moveToOtherLibrary, rateIncomingTrack, rateLibraryTrack, rateUnrated, undoLast } from './libraryActions.ts'
 import type { LibraryContext } from './libraryContext.ts'
 
 /** Answers `invoke` in place of the Tauri backend. */
@@ -20,7 +20,7 @@ function context(stack: UndoEntry[]) {
     setUndoStack: (update: (current: UndoEntry[]) => UndoEntry[]) => {
       ctx.undoStack = update(ctx.undoStack)
     },
-    data: { refresh: async () => {} },
+    data: { refresh: async () => {}, ratingBusyRef: { current: false }, recheckLibrary: () => {} },
     appendAction: () => {},
     showToast: () => {},
     setStatus: (message: string) => status.push(message),
@@ -274,6 +274,8 @@ function unratedContext() {
   Object.assign(ctx.data, {
     unratedCopy: copy('x.mp3'),
     unratedPos: 0,
+    unrated: [copy('x.mp3'), copy('y.mp3')],
+    setLibrary: () => {},
     ratingBusyRef: { current: false },
     setUnrated: (update: (current: DuplicateCopy[] | null) => DuplicateCopy[] | null) => {
       unrated = update(unrated)
@@ -293,7 +295,7 @@ void test('an unrated track moved back to sorting leaves the list, is named as i
     return command === 'undo_move' ? true : { status: 'moved', moved_to: '/m/00 New/x (1).mp3' }
   })
 
-  await moveUnratedToIncoming(ctx)
+  await moveBackToSorting(ctx, '/m/House/2019/x.mp3')
 
   const step = { from_path: '/m/00 New/x (1).mp3', to_path: '/m/House/2019/x.mp3' }
   assert.deepEqual(asked, [['move_to_incoming', { root: '/m', path: '/m/House/2019/x.mp3' }]])
@@ -316,7 +318,7 @@ void test('a second click or a rating while a track moves back to sorting does n
     return { status: 'moved', moved_to: '/m/00 New/x.mp3' }
   })
 
-  await Promise.all([moveUnratedToIncoming(ctx), moveUnratedToIncoming(ctx), rateUnrated(ctx, 3)])
+  await Promise.all([moveBackToSorting(ctx, '/m/House/2019/x.mp3'), moveBackToSorting(ctx, '/m/House/2019/x.mp3'), rateUnrated(ctx, 3)])
   assert.deepEqual(commands, ['move_to_incoming'])
   assert.equal(ctx.data.ratingBusyRef.current, false)
 })
@@ -327,7 +329,7 @@ void test('a failed move back to sorting says why and changes neither the list n
     throw 'Source file no longer exists.'
   })
 
-  await moveUnratedToIncoming(ctx)
+  await moveBackToSorting(ctx, '/m/House/2019/x.mp3')
 
   assert.deepEqual(listed(), ['x.mp3', 'y.mp3'])
   assert.deepEqual(ctx.undoStack, [])
@@ -343,8 +345,386 @@ void test('a failed refresh after moving back to sorting is not reported as a fa
   }
   mockInvoke(() => ({ status: 'moved', moved_to: '/m/00 New/x.mp3' }))
 
-  await moveUnratedToIncoming(ctx)
+  await moveBackToSorting(ctx, '/m/House/2019/x.mp3')
 
   assert.equal(ctx.undoStack.length, 1)
   assert.deepEqual(status, ['Back to sorting: x.mp3', 'Reading the library failed: Permission denied'])
+})
+
+/** A Library screen listing one track with `rating` stars. */
+function libraryContext(rating: number) {
+  const { ctx, status } = context([])
+  let library = [{ location: 'House/2019', track: { path: '/m/House/2019/x.mp3', file_name: 'x.mp3', rating } }]
+  const reads: string[] = []
+  Object.defineProperty(ctx.data, 'library', { get: () => library })
+  Object.assign(ctx.data, {
+    ratingBusyRef: { current: false },
+    setLibrary: (update: (current: typeof library) => typeof library) => {
+      library = update(library)
+    },
+    loadLibrary: async () => void reads.push('library'),
+    loadUnrated: async () => void reads.push('unrated'),
+    loadDuplicates: async () => void reads.push('duplicates'),
+  })
+  return { ctx, status, reads, path: '/m/House/2019/x.mp3', paths: () => library.map((listed) => listed.track.path), stars: () => library[0]?.track.rating }
+}
+
+/** Records what is asked of the backend and lets it succeed. */
+function recordInvoke() {
+  const asked: unknown[] = []
+  mockInvoke((command, args) => void asked.push([command, args.request]))
+  return asked
+}
+
+void test('a rating changed on Library shows in its row, rereads the lists and undo writes the previous stars', async () => {
+  const { ctx, status, reads, path, stars } = libraryContext(3)
+  const asked = recordInvoke()
+
+  await rateLibraryTrack(ctx, path, 5)
+
+  assert.deepEqual(asked, [['set_track_rating', { path, stars: 5 }]])
+  assert.equal(stars(), 5)
+  assert.equal(status.at(-1), 'Rated x.mp3: 5 stars')
+  assert.deepEqual(reads, ['library', 'unrated', 'duplicates'])
+  assert.deepEqual(ctx.undoStack, [{ path, stars: 3 }])
+
+  await undoLast(ctx)
+
+  assert.deepEqual(asked.at(-1), ['set_track_rating', { path, stars: 3 }])
+  assert.equal(stars(), 3)
+  assert.equal(status.at(-1), 'Undo: rating of x.mp3 restored')
+  assert.deepEqual(reads.slice(3), ['library', 'unrated', 'duplicates'])
+  assert.deepEqual(ctx.undoStack, [])
+})
+
+void test('a rating cleared on Library empties the row and rereads the Unrated list', async () => {
+  const { ctx, status, reads, path, stars } = libraryContext(3)
+  recordInvoke()
+
+  await rateLibraryTrack(ctx, path, 0)
+
+  assert.equal(stars(), 0)
+  assert.equal(status.at(-1), 'Cleared rating: x.mp3')
+  assert.ok(reads.includes('unrated'))
+})
+
+void test('a rating that cannot be saved on Library says why and changes neither the row nor undo', async () => {
+  const { ctx, status, path, stars } = libraryContext(3)
+  mockInvoke(() => {
+    throw 'File no longer exists.'
+  })
+
+  await rateLibraryTrack(ctx, path, 5)
+
+  assert.equal(stars(), 3)
+  assert.deepEqual(ctx.undoStack, [])
+  assert.equal(status.at(-1), 'File no longer exists.')
+  assert.equal(ctx.data.ratingBusyRef.current, false)
+})
+
+void test('a failed undo of a Library rating says why and keeps the step', async () => {
+  const { ctx, status, path, stars } = libraryContext(3)
+  recordInvoke()
+  await rateLibraryTrack(ctx, path, 5)
+  mockInvoke(() => {
+    throw 'File no longer exists.'
+  })
+
+  await undoLast(ctx)
+
+  assert.equal(stars(), 5)
+  assert.deepEqual(ctx.undoStack, [{ path, stars: 3 }])
+  assert.equal(status.at(-1), 'File no longer exists.')
+})
+
+void test('a second click on a Library star while a rating runs does nothing', async () => {
+  const { ctx, path } = libraryContext(3)
+  const asked = recordInvoke()
+
+  await Promise.all([rateLibraryTrack(ctx, path, 5), rateLibraryTrack(ctx, path, 4)])
+
+  assert.equal(asked.length, 1)
+})
+
+/** The Library screen's track, while Unrated shows the second of its two tracks. */
+function backFromLibraryContext() {
+  const library = libraryContext(4)
+  const copy = (path: string) => ({ genre: 'House', year: '2019', track: { path } }) as DuplicateCopy
+  let unrated = [copy('/m/House/2019/a.mp3'), copy('/m/House/2019/b.mp3')]
+  let index = 1
+  const refreshes: string[] = []
+  Object.assign(library.ctx.data, {
+    unrated,
+    unratedPos: index,
+    setUnrated: (update: (current: DuplicateCopy[]) => DuplicateCopy[]) => {
+      unrated = update(unrated)
+    },
+    setUnratedIndex: (next: number) => {
+      index = next
+    },
+    refresh: async () => void refreshes.push('refresh'),
+  })
+  return { ...library, refreshes, unrated: () => unrated.map((left) => left.track.path), index: () => index }
+}
+
+void test('a track moved back to sorting from Library leaves its list, is named as it arrived, keeps Unrated as it was and can be undone', async () => {
+  const { ctx, status, path, paths, refreshes, unrated, index } = backFromLibraryContext()
+  const asked: unknown[] = []
+  mockInvoke((command, args) => {
+    asked.push([command, args])
+    return command === 'undo_move' ? true : { status: 'moved', moved_to: '/m/00 New/x (1).mp3' }
+  })
+
+  await moveBackToSorting(ctx, path)
+
+  const step = { from_path: '/m/00 New/x (1).mp3', to_path: path }
+  assert.deepEqual(asked, [['move_to_incoming', { root: '/m', path }]])
+  assert.deepEqual(paths(), [])
+  assert.deepEqual(unrated(), ['/m/House/2019/a.mp3', '/m/House/2019/b.mp3'])
+  assert.equal(index(), 1)
+  assert.equal(status.at(-1), 'Back to sorting: x (1).mp3')
+  assert.deepEqual(ctx.undoStack, [step])
+  assert.equal(refreshes.length, 1)
+
+  await undoLast(ctx)
+  assert.deepEqual(asked.at(-1), ['undo_move', { request: step }])
+  assert.deepEqual(ctx.undoStack, [])
+  assert.equal(refreshes.length, 2)
+})
+
+void test('the track shown on Unrated stays shown when one listed before it moves back to sorting from Library', async () => {
+  const { ctx, unrated, index } = backFromLibraryContext()
+  mockInvoke(() => ({ status: 'moved', moved_to: '/m/00 New/a.mp3' }))
+
+  await moveBackToSorting(ctx, '/m/House/2019/a.mp3')
+
+  assert.deepEqual(unrated(), ['/m/House/2019/b.mp3'])
+  assert.equal(index(), 0)
+})
+
+void test('a failed move back to sorting from Library says why and changes neither the list nor undo', async () => {
+  const { ctx, status, path, paths } = backFromLibraryContext()
+  mockInvoke(() => {
+    throw 'No incoming folder found. Expected 00 New or 00_NEW_IN.'
+  })
+
+  await moveBackToSorting(ctx, path)
+
+  assert.deepEqual(paths(), [path])
+  assert.deepEqual(ctx.undoStack, [])
+  assert.equal(status.at(-1), 'Moving back to sorting failed: No incoming folder found. Expected 00 New or 00_NEW_IN.')
+})
+
+void test('a second click or a star while a Library track moves back to sorting does nothing', async () => {
+  const { ctx, path } = backFromLibraryContext()
+  const commands: string[] = []
+  mockInvoke((command) => {
+    commands.push(command)
+    return { status: 'moved', moved_to: '/m/00 New/x.mp3' }
+  })
+
+  await Promise.all([moveBackToSorting(ctx, path), moveBackToSorting(ctx, path), rateLibraryTrack(ctx, path, 5)])
+  assert.deepEqual(commands, ['move_to_incoming'])
+})
+
+void test('Back to sorting while a Library rating runs does nothing', async () => {
+  const { ctx, path } = backFromLibraryContext()
+  const asked = recordInvoke()
+
+  await Promise.all([rateLibraryTrack(ctx, path, 5), moveBackToSorting(ctx, path)])
+  assert.deepEqual(asked, [['set_track_rating', { path, stars: 5 }]])
+})
+
+const STEP = entry('below.mp3')
+
+void test('undo during a move back to sorting does nothing and keeps its step', async () => {
+  const { ctx, path } = backFromLibraryContext()
+  ctx.undoStack = [STEP]
+  const commands: string[] = []
+  mockInvoke((command) => {
+    commands.push(command)
+    return { status: 'moved', moved_to: '/m/00 New/x.mp3' }
+  })
+
+  await Promise.all([moveBackToSorting(ctx, path), undoLast(ctx)])
+
+  assert.deepEqual(commands, ['move_to_incoming'])
+  assert.deepEqual(ctx.undoStack.at(-1), STEP)
+})
+
+void test('undo during a rating does nothing and keeps its step', async () => {
+  const { ctx, path } = libraryContext(3)
+  ctx.undoStack = [STEP]
+  const asked = recordInvoke()
+
+  await Promise.all([rateLibraryTrack(ctx, path, 5), undoLast(ctx)])
+
+  assert.deepEqual(asked, [['set_track_rating', { path, stars: 5 }]])
+  assert.deepEqual(ctx.undoStack, [{ path, stars: 3 }, STEP])
+})
+
+void test('a star or Back to sorting during an undo does nothing', async () => {
+  const { ctx, path } = backFromLibraryContext()
+  ctx.undoStack = [STEP]
+  const commands: string[] = []
+  mockInvoke((command) => {
+    commands.push(command)
+    return true
+  })
+
+  await Promise.all([undoLast(ctx), rateLibraryTrack(ctx, path, 5), moveBackToSorting(ctx, path)])
+
+  assert.deepEqual(commands, ['undo_move'])
+})
+
+void test('a failed undo or one whose file is gone leaves rating and moving usable', async () => {
+  for (const answer of [() => false, () => { throw 'Connect its disk.' }]) {
+    const { ctx, path } = libraryContext(3)
+    ctx.undoStack = [STEP]
+    mockInvoke(answer)
+
+    await undoLast(ctx)
+
+    assert.equal(ctx.data.ratingBusyRef.current, false)
+    const asked = recordInvoke()
+    await rateLibraryTrack(ctx, path, 5)
+    assert.equal(asked.length, 1)
+  }
+})
+
+/** Unrated shows the track that Library lists without stars. */
+function unratedOnLibraryContext() {
+  const library = libraryContext(0)
+  Object.assign(library.ctx.data, {
+    unratedCopy: { genre: 'House', year: '2019', track: { path: library.path, file_name: 'x.mp3' } },
+    unratedPos: 0,
+    setUnrated: () => {},
+    setUnratedIndex: () => {},
+    recheckUnrated: () => {},
+  })
+  return library
+}
+
+void test('a rating given on Unrated shows on Library at once, so undo of a later rating there restores it', async () => {
+  const { ctx, path, stars } = unratedOnLibraryContext()
+  const asked = recordInvoke()
+
+  await rateUnrated(ctx, 4)
+  assert.equal(stars(), 4)
+  await rateLibraryTrack(ctx, path, 5)
+  await undoLast(ctx)
+
+  assert.deepEqual(asked.at(-1), ['set_track_rating', { path, stars: 4 }])
+})
+
+void test('undoing an Unrated rating takes the stars off the Library row at once', async () => {
+  const { ctx, path, stars } = libraryContext(4)
+  const rated = { genre: 'House', year: '2019', track: { path, file_name: 'x.mp3' } } as DuplicateCopy
+  ctx.undoStack = [{ rated, index: 0 }]
+  Object.assign(ctx.data, { setUnrated: () => {}, setUnratedIndex: () => {}, recheckUnrated: () => {} })
+  recordInvoke()
+
+  await undoLast(ctx)
+
+  assert.equal(stars(), 0)
+})
+
+void test('a track without stars rated on Library leaves Unrated to be read again and undo clears it', async () => {
+  const { ctx, reads, path } = libraryContext(0)
+  const asked = recordInvoke()
+
+  await rateLibraryTrack(ctx, path, 4)
+
+  assert.deepEqual(asked, [['set_track_rating', { path, stars: 4 }]])
+  assert.ok(reads.includes('unrated'))
+  assert.deepEqual(ctx.undoStack, [{ path, stars: 0 }])
+
+  await undoLast(ctx)
+
+  assert.deepEqual(asked.at(-1), ['set_track_rating', { path, stars: 0 }])
+})
+
+void test('Delete on Library during a move back to sorting does nothing', async () => {
+  const { ctx, path } = backFromLibraryContext()
+  const commands: string[] = []
+  mockInvoke((command) => {
+    commands.push(command)
+    return { status: 'moved', moved_to: '/m/00 New/x.mp3' }
+  })
+
+  await Promise.all([moveBackToSorting(ctx, path), deleteLibraryTrack(ctx, path)])
+
+  assert.deepEqual(commands, ['move_to_incoming'])
+})
+
+/** A Library track and a move whose undo is left waiting for the lists to reload. */
+async function undoWaitingForRefresh() {
+  const library = libraryContext(3)
+  const reload = { finish: () => {} }
+  library.ctx.data.refresh = () => new Promise<void>((resolve) => (reload.finish = resolve))
+  library.ctx.undoStack = [STEP]
+  mockInvoke(() => true)
+  const undone = undoLast(library.ctx)
+  await new Promise(setImmediate)
+  return { ...library, reload, undone }
+}
+
+void test('a star clicked while the lists reload after an undo is saved', async () => {
+  const { ctx, path, reload, undone } = await undoWaitingForRefresh()
+  const asked = recordInvoke()
+
+  await rateLibraryTrack(ctx, path, 5)
+  reload.finish()
+  await undone
+
+  assert.deepEqual(asked, [['set_track_rating', { path, stars: 5 }]])
+})
+
+void test('a rating still running when the reload after an undo ends keeps others out', async () => {
+  const { ctx, path, reload, undone } = await undoWaitingForRefresh()
+  const save = { finish: () => {} }
+  const commands: string[] = []
+  mockInvoke((command) => {
+    commands.push(command)
+    if (command !== 'set_track_rating') return { moved_to: '/m/00 New/x.mp3' }
+    return new Promise<void>((resolve) => (save.finish = resolve))
+  })
+
+  const rating = rateLibraryTrack(ctx, path, 5)
+  reload.finish()
+  await undone
+  await moveBackToSorting(ctx, path)
+
+  assert.deepEqual(commands, ['set_track_rating'])
+  assert.equal(ctx.data.ratingBusyRef.current, true)
+  save.finish()
+  await rating
+})
+
+void test('a rating given on Unrated asks for a library read that is still running to be repeated', async () => {
+  const { ctx } = unratedOnLibraryContext()
+  let rechecks = 0
+  ctx.data.recheckLibrary = () => {
+    rechecks += 1
+  }
+  recordInvoke()
+
+  await rateUnrated(ctx, 4)
+
+  assert.equal(rechecks, 1)
+})
+
+void test('undoing an Unrated rating asks for a library read that is still running to be repeated', async () => {
+  const { ctx, path } = libraryContext(4)
+  const rated = { genre: 'House', year: '2019', track: { path, file_name: 'x.mp3' } } as DuplicateCopy
+  ctx.undoStack = [{ rated, index: 0 }]
+  let rechecks = 0
+  Object.assign(ctx.data, { setUnrated: () => {}, setUnratedIndex: () => {}, recheckUnrated: () => {}, recheckLibrary: () => {
+    rechecks += 1
+  } })
+  recordInvoke()
+
+  await undoLast(ctx)
+
+  assert.equal(rechecks, 1)
 })

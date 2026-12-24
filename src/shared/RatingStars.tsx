@@ -18,7 +18,7 @@ export function RatingStars({ rating, disabled, onRate }: { rating: number; disa
             disabled
               ? 'Ratings can only be saved to MP3 files'
               : stars === 5
-                ? '5 stars: goes into Alltime Favs on rekordbox export'
+                ? '5 stars: goes into Alltime Favs when first exported to rekordbox'
                 : undefined
           }
           onMouseEnter={() => setHover(stars)}

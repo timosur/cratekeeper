@@ -702,12 +702,14 @@ mod tests {
         ] {
             let root = temp_library(name, &[from]);
             fs::create_dir_all(root.join(incoming)).unwrap();
+            write_mp3(&root.join(from), 4);
             let content = fs::read(root.join(from)).unwrap();
             let target = root.join(incoming).join("x.mp3");
 
             assert_eq!(to_incoming(&root, from), Ok(target.clone()));
             assert!(!root.join(from).exists());
             assert_eq!(fs::read(&target).unwrap(), content);
+            assert_eq!(file_stars(&target), 4);
 
             let undo = || {
                 undo_move(UndoMoveRequest {
@@ -723,6 +725,7 @@ mod tests {
             fs::remove_file(root.join(from)).unwrap();
             assert_eq!(undo(), Ok(true));
             assert_eq!(fs::read(root.join(from)).unwrap(), content);
+            assert_eq!(file_stars(&root.join(from)), 4);
             fs::remove_dir_all(root).unwrap();
         }
     }

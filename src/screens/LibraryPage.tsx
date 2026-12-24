@@ -1,4 +1,6 @@
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { keepKeyOnButton } from '../shared/keys'
+import { RatingStars } from '../shared/RatingStars'
 import { TrackRow, type SetStatus } from '../shared/TrackRow'
 import { isIncoming } from '../shared/tracks'
 import styles from './LibraryPage.module.css'
@@ -10,7 +12,7 @@ export type LibraryTrack = {
 }
 
 type Entry = LibraryTrack & { genre: string; year: string; text: string }
-type Props = { hasYears: boolean; incomingName: string; tracks: LibraryTrack[] | null; setStatus: SetStatus; onDelete: (path: string) => void }
+type Props = { hasYears: boolean; incomingName: string; tracks: LibraryTrack[] | null; setStatus: SetStatus; onDelete: (path: string) => void; onRate: (path: string, stars: number) => void; onBackToSorting: (path: string) => void }
 
 const PAGE_SIZE = 10
 
@@ -25,7 +27,9 @@ const withFolders = (entry: LibraryTrack, hasYears: boolean): Entry => {
   }
 }
 
-const LibraryRow = memo(function LibraryRow({ entry: { track, year }, setStatus, onDelete }: { entry: Entry; setStatus: SetStatus; onDelete: (path: string) => void }) {
+type RowActions = Pick<Props, 'setStatus' | 'onDelete' | 'onRate' | 'onBackToSorting'>
+
+const LibraryRow = memo(function LibraryRow({ entry: { track, year }, setStatus, onDelete, onRate, onBackToSorting }: RowActions & { entry: Entry }) {
   const name = track.title || track.file_name
   return (
     <TrackRow
@@ -43,24 +47,34 @@ const LibraryRow = memo(function LibraryRow({ entry: { track, year }, setStatus,
             {year && <span>{year}</span>}
             <span>{track.bpm || '---'} BPM</span>
             <span>{track.musical_key || '--'}</span>
-            <span className="stars-readonly" aria-label={`${track.rating} of 5 stars`}>
-              {'★'.repeat(track.rating)}
-              <span>{'★'.repeat(5 - track.rating)}</span>
-            </span>
+            <div className={styles.rating} onKeyDown={(event) => keepKeyOnButton(event.nativeEvent)}>
+              <RatingStars rating={track.rating} onRate={(stars) => onRate(track.path, stars)} />
+            </div>
           </div>
         </div>
       }
       action={
-        <button type="button" className="ghost" aria-label={`Delete ${name}`} onClick={() => onDelete(track.path)}>
-          Delete
-        </button>
+        <div className={styles.actions} onKeyDown={(event) => keepKeyOnButton(event.nativeEvent)}>
+          <button
+            type="button"
+            className="ghost"
+            aria-label={`Back to sorting ${name}`}
+            title="Moves the file to the incoming folder. Sort it again before the next rekordbox export, or rekordbox loses its cues."
+            onClick={() => onBackToSorting(track.path)}
+          >
+            Back to sorting
+          </button>
+          <button type="button" className="ghost" aria-label={`Delete ${name}`} onClick={() => onDelete(track.path)}>
+            Delete
+          </button>
+        </div>
       }
     />
   )
 })
 
 /** One genre's tracks with its own filter and pages. `topFilter` only tells it when to go back to page 1. */
-const GenreCard = memo(function GenreCard({ genre, entries, topFilter, setStatus, onDelete }: { genre: string; entries: Entry[]; topFilter: string; setStatus: SetStatus; onDelete: (path: string) => void }) {
+const GenreCard = memo(function GenreCard({ genre, entries, topFilter, setStatus, onDelete, onRate, onBackToSorting }: RowActions & { genre: string; entries: Entry[]; topFilter: string }) {
   const [filter, setFilter] = useState('')
   const [page, setPage] = useState(0)
   useEffect(() => setPage(0), [filter, topFilter])
@@ -97,7 +111,7 @@ const GenreCard = memo(function GenreCard({ genre, entries, topFilter, setStatus
       {shown.length === 0 && <p className="empty-note">No track matches the filter.</p>}
       <ul>
         {shown.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE).map((entry) => (
-          <LibraryRow key={entry.track.path} entry={entry} setStatus={setStatus} onDelete={onDelete} />
+          <LibraryRow key={entry.track.path} entry={entry} setStatus={setStatus} onDelete={onDelete} onRate={onRate} onBackToSorting={onBackToSorting} />
         ))}
       </ul>
     </article>
@@ -116,7 +130,7 @@ function groupByGenre(entries: Entry[], genre: string, year: string, query: stri
 }
 
 /** Every sorted MP3 in the library, one card per genre folder. Incoming tracks are on Sort. */
-export function LibraryPage({ hasYears, incomingName, tracks, setStatus, onDelete }: Props) {
+export function LibraryPage({ hasYears, incomingName, tracks, setStatus, onDelete, onRate, onBackToSorting }: Props) {
   const [filter, setFilter] = useState('')
   const [genre, setGenre] = useState('')
   const [year, setYear] = useState('')
@@ -125,6 +139,12 @@ export function LibraryPage({ hasYears, incomingName, tracks, setStatus, onDelet
   const onDeleteRef = useRef(onDelete)
   onDeleteRef.current = onDelete
   const deleteTrack = useCallback((path: string) => onDeleteRef.current(path), [])
+  const onRateRef = useRef(onRate)
+  onRateRef.current = onRate
+  const rateTrack = useCallback((path: string, stars: number) => onRateRef.current(path, stars), [])
+  const onBackRef = useRef(onBackToSorting)
+  onBackRef.current = onBackToSorting
+  const backToSorting = useCallback((path: string) => onBackRef.current(path), [])
 
   const entries = useMemo(() => (tracks ?? []).filter((entry) => !isIncoming(entry.location, incomingName)).map((entry) => withFolders(entry, hasYears)), [tracks, hasYears, incomingName])
   const genres = useMemo(() => [...new Set(entries.map((entry) => entry.genre))], [entries])
@@ -141,7 +161,7 @@ export function LibraryPage({ hasYears, incomingName, tracks, setStatus, onDelet
         <p>
           {tracks === null
             ? 'Reading the library…'
-            : `${entries.length} sorted MP3${entries.length === 1 ? '' : 's'}, grouped by genre. Preview plays a track and draws its waveform; click the waveform to jump. Delete moves a track to _BACKUP_ORGANIZE/_TRASH (⌘Z restores).`}
+            : `${entries.length} sorted MP3${entries.length === 1 ? '' : 's'}, grouped by genre. Preview plays a track and draws its waveform; click the waveform to jump. Delete moves a track to _BACKUP_ORGANIZE/_TRASH (⌘Z restores). Click the stars to rate a track (⌘Z takes it back). Tracks already in rekordbox keep the rating they have there.`}
         </p>
       </div>
       <div className={styles.filters}>
@@ -164,7 +184,7 @@ export function LibraryPage({ hasYears, incomingName, tracks, setStatus, onDelet
       </div>
       {tracks && byGenre.size === 0 && <p className="empty-note">{entries.length ? 'No track matches the filter.' : 'No sorted MP3s in the library yet.'}</p>}
       {[...byGenre].map(([name, group]) => (
-        <GenreCard key={name} genre={name} entries={group} topFilter={`${year}/${query}`} setStatus={setStatus} onDelete={deleteTrack} />
+        <GenreCard key={name} genre={name} entries={group} topFilter={`${year}/${query}`} setStatus={setStatus} onDelete={deleteTrack} onRate={rateTrack} onBackToSorting={backToSorting} />
       ))}
     </section>
   )

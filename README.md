@@ -46,7 +46,7 @@ Folders starting with `_` or `.` are never treated as genres.
 
 ## Features
 
-- **Library** (`⌘1`, the start screen) lists every sorted MP3 in the library, grouped by genre with 10 tracks per page. Filter by genre, year (Electronic only) or text at the top, or by text within one genre; **Preview** plays a track and draws its waveform (click it to jump), and Delete moves it to `_BACKUP_ORGANIZE/_TRASH`
+- **Library** (`⌘1`, the start screen) lists every sorted MP3 in the library, grouped by genre with 10 tracks per page. Filter by genre, year (Electronic only) or text at the top, or by text within one genre; **Preview** plays a track and draws its waveform (click it to jump), and Delete moves it to `_BACKUP_ORGANIZE/_TRASH`. Click the stars in a row to rate the track (the current star count clears it); `⌘Z` brings back the previous stars. Tracks already in rekordbox keep the rating they have there. If a track sits in the wrong genre, **Back to sorting** in its row moves it to the incoming folder, as on Unrated (see below).
 - Waveform preview with play/pause
 - Queue from the incoming folder, with filtering and sorting
 - Read-only track info panel with the core fields and every tag found in the file
@@ -57,7 +57,7 @@ Folders starting with `_` or `.` are never treated as genres.
 - Conflict handling per track: skip, rename or overwrite
 - **To Commercial** in Electronic, **To Electronic** in Commercial (under Actions on Sort) moves the selected incoming track into the other library's incoming folder, also on another disk. It needs no rating or year, and the file's tags and stars stay as they are. A file of the same name there is kept and the moved one gets a number (`x (1).mp3`). Moving one track of a vinyl record splits the record over both libraries; each library's **Vinyls** screen then shows its part. While a move to another disk runs, that track can't be sorted, rated or deleted on Sort or Library, and no second move to the other library starts.
 - **Duplicates** (`⌘3`) lists file names that exist in more than one `Genre/Year` folder, in Commercial in more than one genre. The two libraries are not compared with each other.
-- Undo the last move; each library has its own undo history while the app is running. If the moved file is no longer there, the app says so and drops that step, so you can still undo the ones before it. A move to the other library is undone from the library the track came from
+- Undo the last move, or a rating made on Library or Unrated; each library has its own undo history while the app is running. If the moved file is no longer there, the app says so and drops that step, so you can still undo the ones before it. A move to the other library is undone from the library the track came from
 - Light and dark mode: **Auto** follows macOS, or switch to **Light** / **Dark** in the header
 - **Vinyls** (`⌘5`) lists every vinyl record in the library; **Add vinyl** (`⌘6`): see [Add vinyl](#add-vinyl). **Print stickers** on the Vinyls screen: see [Print stickers](#print-stickers).
 - Counters on the screen icons show what is left to do: tracks to sort, duplicates, unrated tracks and vinyl drafts
@@ -162,7 +162,7 @@ Printed record IDs are kept in `<library root>/_VINYL/printed.json`.
 - `1`–`9`: move selected track into that quick slot genre
 - `Delete` / `Backspace`: move selected track to `_BACKUP_ORGANIZE/_TRASH`
 - `1`–`5` on the Unrated screen: rate the track
-- `Cmd/Ctrl+Z`: undo last move (also to the other library), delete or Unrated rating
+- `Cmd/Ctrl+Z`: undo last move (also to the other library), delete, or rating on Library or Unrated
 - `Cmd+1` … `Cmd+6`: Library, Sort, Duplicates, Unrated, Vinyls, Add vinyl
 - `Cmd+,`: Settings
 

@@ -35,7 +35,9 @@ export type DuplicateCopy = { genre: string; year: string; track: TrackInfo }
 
 type MoveAction = { from_path: string; to_path: string }
 type RatingAction = { rated: DuplicateCopy; index: number }
-export type UndoEntry = MoveAction | RatingAction
+/** A rating made on Library; `stars` are the ones the track had before. */
+type LibraryRatingAction = { path: string; stars: number }
+export type UndoEntry = MoveAction | RatingAction | LibraryRatingAction
 
 export type ActionEntry = {
   id: number
