@@ -35,7 +35,7 @@ Cratekeeper was called Genre Sorter up to v0.5.0.
     └── 2023/
 ```
 
-The library root defaults to `~/Music/Library/Electronic`. To use another folder, click the **Root** path at the top and pick it; the app remembers it. If neither has a `00 New` folder, the app looks in the folders above where it was started.
+The library root defaults to `~/Music/Library/Electronic`. To use another folder, choose it under **Settings** (`⌘,`); the app remembers it. If neither has a `00 New` folder, the app looks in the folders above where it was started.
 
 Folders starting with `_` or `.` are never treated as genres.
 
@@ -78,8 +78,8 @@ Before you click it:
 ## Back up to a NAS
 
 1. Connect the file share in Finder: **Go → Connect to Server** (`⌘K`), e.g. `smb://nas.local/music`.
-2. Click the **Backup** path at the top and pick a folder on the share; the app remembers it.
-3. Click **Back up**. Only new and changed files are copied, so later backups are quick. If the connection drops, run it again to continue.
+2. Under **Settings** (`⌘,`), choose a **Backup folder** on the share; the app remembers it.
+3. Click **Back up** at the top. Only new and changed files are copied, so later backups are quick. If the connection drops, run it again to continue.
 
 The backup is a folder `Cratekeeper Backup` in the one you picked:
 
@@ -132,6 +132,7 @@ Every field is optional. A track's `snippet` is a file in the same folder whose 
 - `1`–`5` on the Unrated screen: rate the track
 - `Cmd/Ctrl+Z`: undo last move, delete or Unrated rating
 - `Cmd+1` … `Cmd+6`: Library, Sort, Duplicates, Unrated, Vinyls, Add vinyl
+- `Cmd+,`: Settings
 
 Hotkeys are ignored while typing in a text field.
 

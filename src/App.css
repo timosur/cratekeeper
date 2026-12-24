@@ -207,6 +207,7 @@ kbd {
   padding: 10px 8px;
   border-right: 1px solid var(--hairline);
   background: var(--chassis);
+  overflow-y: auto;
 }
 
 .side-nav button {
@@ -467,50 +468,45 @@ kbd {
   }
 }
 
-.root-form {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.root-label {
-  font-family: var(--mono);
-  font-size: 10.5px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--ink-faint);
-}
-
-.root-path {
-  min-width: 0;
-  max-width: 420px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--mono);
-  font-size: 12px;
-}
-
-.source {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-family: var(--mono);
-  font-size: 11px;
-  color: var(--ink-faint);
-  white-space: nowrap;
-}
-
-.source code {
-  color: var(--tally-green);
-}
-
 .top-actions {
   display: flex;
   gap: 6px;
   flex-shrink: 0;
+  margin-left: auto;
+}
+
+.backup-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Disabled while running, but its progress must stay readable. */
+.backup-button[aria-busy='true'] {
+  opacity: 1;
+}
+
+.backup-button svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.settings-card > header:last-child {
+  border-bottom: 0;
+}
+
+.settings-path {
+  display: block;
+  margin-top: 8px;
+  font-family: var(--mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }
 
 /* ---------- three-column workspace ---------- */
@@ -1212,15 +1208,6 @@ code {
     flex-wrap: wrap;
     height: auto;
     padding: 10px 16px;
-  }
-
-  .root-form {
-    order: 1;
-    flex-basis: 100%;
-  }
-
-  .top-actions {
-    margin-left: auto;
   }
 
   .grid {

@@ -10,7 +10,7 @@ import { TrackRow, type SetStatus as RowSetStatus } from './TrackRow'
 import { VinylCollection, VinylPage } from './Vinyl'
 import './App.css'
 
-type Page = 'library' | 'sort' | 'duplicates' | 'vinyls' | 'vinyl' | 'unrated'
+type Page = 'library' | 'sort' | 'duplicates' | 'vinyls' | 'vinyl' | 'unrated' | 'settings'
 
 type SetStatus = (message: Parameters<RowSetStatus>[0], on?: Page) => void
 
@@ -461,8 +461,8 @@ function App() {
         void undoLastMove()
         return
       }
-      const target = ({ '1': 'library', '2': 'sort', '3': 'duplicates', '4': 'unrated', '5': 'vinyls', '6': 'vinyl' } as const)[
-        event.key as '1' | '2' | '3' | '4' | '5' | '6'
+      const target = ({ '1': 'library', '2': 'sort', '3': 'duplicates', '4': 'unrated', '5': 'vinyls', '6': 'vinyl', ',': 'settings' } as const)[
+        event.key as '1' | '2' | '3' | '4' | '5' | '6' | ','
       ]
       if (!target) return
       event.preventDefault()
@@ -947,7 +947,8 @@ function App() {
   const statusSummary = () => {
     const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
     if (page === 'vinyl') return 'Search Discogs or open a draft'
-    if (isLoading || !library) return root || isLoading ? 'Reading the library…' : 'No library folder. Choose one next to Root.'
+    if (page === 'settings') return 'Folders are remembered on this Mac'
+    if (isLoading || !library) return root || isLoading ? 'Reading the library…' : 'No library folder. Choose one under Settings (⌘,).'
     if (page === 'sort') return tracks.length ? `${count(tracks.length, 'track')} to sort in ${incomingName}` : `Nothing to sort in ${incomingName}`
     if (page === 'duplicates') return duplicates.length ? `${count(duplicates.length, 'duplicate')} to resolve` : 'No duplicates'
     if (page === 'unrated') return unrated.length ? `${count(unrated.length, 'track')} to rate` : 'No missing ratings'
@@ -965,31 +966,6 @@ function App() {
         <div className="brand">
           <Logo live={isPlaying} />
           <h1>Cratekeeper</h1>
-        </div>
-        <div className="root-form">
-          <span className="root-label">Root</span>
-          <button
-            type="button"
-            className="root-path"
-            onClick={() => void pickRoot()}
-            disabled={isLoading}
-            title="Choose the library folder (it must contain 00 New or 00_NEW_IN)"
-          >
-            {root || 'Choose folder…'}
-          </button>
-          <span className="source">
-            in <code>{incomingName}</code>
-          </span>
-          <span className="root-label">Backup</span>
-          <button
-            type="button"
-            className="root-path"
-            onClick={() => void pickBackupFolder()}
-            disabled={backupProgress !== null}
-            title={`${backupFolder ? `${backupFolder}\n` : ''}Choose a folder on your NAS (connect the file share in Finder first, ⌘K)`}
-          >
-            {backupFolder ? fileNameFromPath(backupFolder) : 'Choose folder…'}
-          </button>
         </div>
         <div className="top-actions">
           <button
@@ -1009,11 +985,15 @@ function App() {
           </button>
           <button
             type="button"
-            className="ghost"
+            className="primary backup-button"
             onClick={() => void backUp()}
             disabled={!root || backupProgress !== null}
-            title="Copy new and changed files to the backup folder"
+            aria-busy={backupProgress !== null}
+            title={backupFolder ? `Copy new and changed files to ${backupFolder}` : 'Choose a backup folder and copy the library to it'}
           >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M8 10V2.5M5 5.5l3-3 3 3M2.5 9.5v4h11v-4" />
+            </svg>
             {backupProgress ?? 'Back up'}
           </button>
           <button
@@ -1111,6 +1091,21 @@ function App() {
           <span>Add vinyl</span>
           <kbd>⌘6</kbd>
         </button>
+        <button
+          type="button"
+          className={page === 'settings' ? 'active' : ''}
+          aria-current={page === 'settings' ? 'page' : undefined}
+          title="Settings (⌘,)"
+          onClick={() => goTo('settings')}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M2.5 5h5M11.5 5h2M2.5 11h2M8.5 11h5" />
+            <circle cx="9.5" cy="5" r="2" />
+            <circle cx="6.5" cy="11" r="2" />
+          </svg>
+          <span>Settings</span>
+          <kbd>⌘,</kbd>
+        </button>
       </nav>
       {page === 'library' && (
         <LibraryPage tracks={library} setStatus={setStatus} onDelete={(path) => void deleteLibraryTrack(path)} />
@@ -1119,6 +1114,37 @@ function App() {
         <VinylCollection root={root} setStatus={setVinylsStatus} onAdd={() => goTo('vinyl')} onChanged={() => void refresh()} />
       )}
       {page === 'vinyl' && <VinylPage root={root} setStatus={setVinylStatus} onFinished={() => void refresh()} />}
+      {page === 'settings' && (
+        <section className="dupes-page">
+          <div className="dupes-head">
+            <h2>Settings</h2>
+          </div>
+          <article className="dupe-card settings-card">
+            <header>
+              <div>
+                <h3>Library folder</h3>
+                <p>
+                  Holds your genre folders and the incoming folder, <code>00 New</code> or <code>00_NEW_IN</code>.
+                </p>
+                <code className="settings-path">{root || 'Not set'}</code>
+              </div>
+              <button type="button" aria-label="Choose library folder" onClick={() => void pickRoot()} disabled={isLoading}>
+                Choose…
+              </button>
+            </header>
+            <header>
+              <div>
+                <h3>Backup folder</h3>
+                <p>A folder on your NAS. Connect the file share in Finder first (⌘K).</p>
+                <code className="settings-path">{backupFolder || 'Not set'}</code>
+              </div>
+              <button type="button" aria-label="Choose backup folder" onClick={() => void pickBackupFolder()} disabled={backupProgress !== null}>
+                Choose…
+              </button>
+            </header>
+          </article>
+        </section>
+      )}
       {page === 'duplicates' && (
         <section className="dupes-page">
           <div className="dupes-head">

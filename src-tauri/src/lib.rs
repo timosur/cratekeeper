@@ -233,7 +233,7 @@ fn detect_library_root(root: Option<String>) -> Result<LibraryRoot, String> {
     }
 
     candidates.iter().find_map(|c| library_root_at(c)).ok_or_else(|| {
-        "No library root detected. Set the root in the header or place the app inside your music library."
+        "No library root detected. Choose the library folder under Settings or place the app inside your music library."
             .to_string()
     })
 }
