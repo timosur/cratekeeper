@@ -22,6 +22,11 @@ The user SHALL be able to record a track's audio from a chosen audio input, with
 - **THEN** the screen says so and how to allow it in System Settings
 
 ### Requirement: Save the whole audio
+Recorded audio SHALL be saved whole as the track's snippet, without a cutting step.
+
+#### Scenario: Keep the whole track
+- **WHEN** the user stops a recording
+- **THEN** the track's snippet is that whole audio and the track no longer counts as missing a snippet
 
 ### Requirement: Play snippets in the draft
 Every draft track with a snippet SHALL show the snippet's waveform and a play/pause button under the track. Space SHALL play and pause the snippet played last.
