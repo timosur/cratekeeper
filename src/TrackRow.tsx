@@ -19,11 +19,13 @@ async function loadWaveform(path: string, wanted: () => boolean) {
   }
 }
 
+export type SetStatus = (message: string | ((current: string) => string)) => void
+
 // One library track (Library, Duplicates, Unrated): play/pause, its details, and a 3-band overview to click-seek.
 // With `onDemand` the player and waveform only exist once the user asks for a preview, for lists with many rows.
-type Props = { path: string; label: string; info: ReactNode; action: ReactNode; onDemand?: boolean }
+type Props = { path: string; label: string; info: ReactNode; action: ReactNode; setStatus: SetStatus; onDemand?: boolean }
 
-export function TrackRow({ path, label, info, action, onDemand = false }: Props) {
+export function TrackRow({ path, label, info, action, setStatus, onDemand = false }: Props) {
   const rowRef = useRef<HTMLLIElement | null>(null)
   const [seen, setSeen] = useState(false)
   const active = seen || !onDemand
@@ -74,6 +76,14 @@ export function TrackRow({ path, label, info, action, onDemand = false }: Props)
     observer.observe(canvas)
     return () => observer.disconnect()
   }, [bands, active])
+
+  useEffect(() => {
+    if (!playing) return
+    const message = `Playing: ${label}`
+    setStatus(message)
+    // Leaves the message alone if another track or event has replaced it.
+    return () => setStatus((current) => (current === message ? '' : current))
+  }, [playing, label, setStatus])
 
   return (
     <li ref={rowRef}>

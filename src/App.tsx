@@ -2,15 +2,17 @@ import { convertFileSrc, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { open } from '@tauri-apps/plugin-dialog'
 import { openUrl } from '@tauri-apps/plugin-opener'
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import WaveSurfer from 'wavesurfer.js'
 import { drawBands } from './waveform'
 import { LibraryPage, type LibraryTrack } from './Library'
-import { TrackRow } from './TrackRow'
+import { TrackRow, type SetStatus as RowSetStatus } from './TrackRow'
 import { VinylCollection, VinylPage } from './Vinyl'
 import './App.css'
 
 type Page = 'library' | 'sort' | 'duplicates' | 'vinyls' | 'vinyl' | 'unrated'
+
+type SetStatus = (message: Parameters<RowSetStatus>[0], on?: Page) => void
 
 type TagField = { key: string; value: string }
 
@@ -153,7 +155,7 @@ function App() {
   const [search, setSearch] = useState('')
   const [newGenreName, setNewGenreName] = useState('')
   const [sortMode, setSortMode] = useState<'name' | 'genre' | 'created' | 'modified'>('name')
-  const [status, setStatus] = useState('Ready')
+  const [statuses, setStatuses] = useState<Partial<Record<Page, string>>>({})
   const [isLoading, setIsLoading] = useState(true)
   const [isPlaying, setIsPlaying] = useState(false)
   const [audioReady, setAudioReady] = useState(false)
@@ -166,6 +168,12 @@ function App() {
   const [page, setPage] = useState<Page>('library')
   const pageRef = useRef(page)
   pageRef.current = page
+  // Each screen has its own last event; work that finishes in the background names its screen.
+  const setStatus = useCallback<SetStatus>((message, on = pageRef.current) => {
+    setStatuses((all) => ({ ...all, [on]: typeof message === 'string' ? message : message(all[on] ?? '') }))
+  }, [])
+  const setVinylsStatus = useCallback((message: string) => setStatus(message, 'vinyls'), [setStatus])
+  const setVinylStatus = useCallback((message: string) => setStatus(message, 'vinyl'), [setStatus])
   const [library, setLibrary] = useState<LibraryTrack[] | null>(null)
   const libraryLoadRef = useRef(0)
   const [duplicates, setDuplicates] = useState<DuplicateCopy[][]>([])
@@ -289,7 +297,7 @@ function App() {
 
     const src = convertFileSrc(selectedTrack.path)
     setAudioReady(false)
-    if (pageRef.current === 'sort') setStatus(`Loading audio: ${selectedTrack.file_name}`)
+    setStatus(`Loading audio: ${selectedTrack.file_name}`, 'sort')
 
     const ws = WaveSurfer.create({
       container: waveRef.current,
@@ -313,16 +321,18 @@ function App() {
     ws.on('ready', () => {
       setAudioReady(true)
       // Sort stays mounted behind the other screens; it must not start playing there.
-      if (pageRef.current !== 'sort') return
-      setStatus(`Loaded: ${selectedTrack.file_name} (autoplay)`)
+      const autoplay = pageRef.current === 'sort'
+      setStatus(`Loaded: ${selectedTrack.file_name}${autoplay ? ' (autoplay)' : ''}`, 'sort')
+      if (!autoplay) return
       void Promise.resolve(ws.play()).catch((error) => {
-        setStatus(`Loaded: ${selectedTrack.file_name}. Autoplay blocked: ${String(error)}`)
+        setStatus(`Loaded: ${selectedTrack.file_name}. Autoplay blocked: ${String(error)}`, 'sort')
       })
     })
     ws.on('error', (message) => {
       setAudioReady(false)
       setStatus(
         `Playback failed for ${selectedTrack.file_name}. Check tauri asset protocol scope and file format. ${String(message)}`,
+        'sort',
       )
     })
 
@@ -343,7 +353,7 @@ function App() {
     let current = true
     invoke<number[]>('track_waveform', { path: selectedTrack.path })
       .then((data) => current && setBands(Uint8Array.from(data)))
-      .catch((error) => current && setStatus(String(error)))
+      .catch((error) => current && setStatus(String(error), 'sort'))
     return () => {
       current = false
     }
@@ -422,6 +432,8 @@ function App() {
     wsRef.current?.pause()
     document.querySelectorAll('audio').forEach((audio) => audio.pause())
     setPage(next)
+    // Coming back later starts with the screen's summary, not an old event.
+    if (next !== page) setStatus('')
     // Tracks may have been moved, rated or deleted on another screen.
     if (next === 'library' && page !== 'library') void loadLibrary()
   }
@@ -461,10 +473,19 @@ function App() {
     setTracks(result.tracks)
     setGenres(result.genres)
     setSelectedIndex(0)
-    setStatus(`Loaded ${result.tracks.length} tracks from ${result.incoming_path}`)
     void loadLibrary(rootPath)
     void loadUnrated(rootPath)
     await loadDuplicates(rootPath)
+  }
+
+  const rescan = async () => {
+    setStatus('Rescanning…')
+    try {
+      await refresh()
+      setStatus('')
+    } catch (error) {
+      setStatus(String(error))
+    }
   }
 
   const loadLibrary = async (rootPath = root) => {
@@ -474,7 +495,7 @@ function App() {
       // A newer load or a delete makes this answer outdated.
       if (load === libraryLoadRef.current) setLibrary(found)
     } catch (error) {
-      setStatus(`Reading the library failed: ${String(error)}`)
+      setStatus(`Reading the library failed: ${String(error)}`, 'library')
     }
   }
 
@@ -507,7 +528,7 @@ function App() {
     try {
       setUnrated(await invoke<DuplicateCopy[]>('find_unrated', { request: { root: rootPath } }))
     } catch (error) {
-      setStatus(`Missing rating check failed: ${String(error)}`)
+      setStatus(`Missing rating check failed: ${String(error)}`, 'unrated')
     }
   }
 
@@ -536,7 +557,7 @@ function App() {
       setDuplicates(groups)
       return groups
     } catch (error) {
-      setStatus(`Duplicate check failed: ${String(error)}`)
+      setStatus(`Duplicate check failed: ${String(error)}`, 'duplicates')
       return undefined
     }
   }
@@ -700,7 +721,7 @@ function App() {
     const googleFallback = async (reason: string) => {
       const name = [artist, title || selectedTrack.file_name.replace(/\.[^.]+$/, '')].filter(Boolean).join(' - ')
       await openUrl(`https://www.google.com/search?q=${encodeURIComponent(`${name} release year`)}`)
-      setStatus(`${reason} Opened Google search.`)
+      setStatus(`${reason} Opened Google search.`, 'sort')
     }
     setReleaseMatches([])
     // MusicBrainz needs both tags; without them Google is the only useful search.
@@ -709,11 +730,11 @@ function App() {
       return
     }
     setIsLookingUpRelease(true)
-    const unlisten = await listen<string>('release-lookup-progress', (event) => setStatus(event.payload))
+    const unlisten = await listen<string>('release-lookup-progress', (event) => setStatus(event.payload, 'sort'))
     try {
       const matches = await invoke<ReleaseMatch[]>('lookup_release_year', { request: { artist, title } })
       setReleaseMatches(matches)
-      if (matches.length) setStatus(`Found ${matches.length} MusicBrainz matches. Choose one.`)
+      if (matches.length) setStatus(`Found ${matches.length} MusicBrainz matches. Choose one.`, 'sort')
       else await googleFallback('No dated MusicBrainz matches found.')
     } catch (error) {
       await googleFallback(`MusicBrainz lookup failed (${String(error)}).`)
@@ -740,7 +761,9 @@ function App() {
         })
         setUnratedIndex(index)
         if (page === 'library') void loadLibrary()
-        showToast(`Undo: rating of ${rated.track.title || rated.track.file_name} removed`)
+        const message = `Undo: rating of ${rated.track.title || rated.track.file_name} removed`
+        showToast(message)
+        setStatus(message)
         return
       }
       const restoredName = fileNameFromPath(last.to_path)
@@ -754,7 +777,7 @@ function App() {
         trackName: restoredName,
       })
       showToast(`Undo: ${restoredName}`)
-      setStatus('Last move undone.')
+      setStatus(`Undo: ${restoredName} restored`)
     } catch (error) {
       setStatus(String(error))
     }
@@ -882,6 +905,22 @@ function App() {
     }
   }
 
+  // What the status bar shows while the screen has no event to report.
+  const statusSummary = () => {
+    const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
+    if (page === 'vinyl') return 'Search Discogs or open a draft'
+    if (isLoading || !library) return root || isLoading ? 'Reading the library…' : 'No library folder. Choose one next to Root.'
+    if (page === 'sort') return tracks.length ? `${count(tracks.length, 'track')} to sort in ${incomingName}` : `Nothing to sort in ${incomingName}`
+    if (page === 'duplicates') return duplicates.length ? `${count(duplicates.length, 'duplicate')} to resolve` : 'No duplicates'
+    if (page === 'unrated') return unrated.length ? `${count(unrated.length, 'track')} to rate` : 'No missing ratings'
+    if (page === 'vinyls') {
+      const ids = library.flatMap((entry) => entry.track.file_name.match(/^\[VINYL (\d{6})-/)?.[1] ?? [])
+      return `${count(new Set(ids).size, 'record')}, ${count(ids.length, 'vinyl track')}`
+    }
+    const incoming = library.filter((entry) => entry.location.split('/')[0] === incomingName).length
+    return `${count(library.length, 'MP3')}: ${library.length - incoming} sorted, ${incoming} in ${incomingName}`
+  }
+
   return (
     <main className="app-shell">
       <header className="topbar">
@@ -914,7 +953,7 @@ function App() {
           >
             {THEME_LABELS[theme]}
           </button>
-          <button type="button" className="ghost" onClick={() => void refresh()} disabled={isLoading}>
+          <button type="button" className="ghost" onClick={() => void rescan()} disabled={isLoading}>
             Rescan
           </button>
           <button type="button" className="ghost" onClick={() => void exportXml()}>
@@ -1017,12 +1056,12 @@ function App() {
         </button>
       </nav>
       {page === 'library' && (
-        <LibraryPage tracks={library} onDelete={(path) => void deleteLibraryTrack(path)} />
+        <LibraryPage tracks={library} setStatus={setStatus} onDelete={(path) => void deleteLibraryTrack(path)} />
       )}
       {page === 'vinyls' && (
-        <VinylCollection root={root} setStatus={setStatus} onAdd={() => goTo('vinyl')} onChanged={() => void refresh()} />
+        <VinylCollection root={root} setStatus={setVinylsStatus} onAdd={() => goTo('vinyl')} onChanged={() => void refresh()} />
       )}
-      {page === 'vinyl' && <VinylPage root={root} setStatus={setStatus} onFinished={() => void refresh()} />}
+      {page === 'vinyl' && <VinylPage root={root} setStatus={setVinylStatus} onFinished={() => void refresh()} />}
       {page === 'duplicates' && (
         <section className="dupes-page">
           <div className="dupes-head">
@@ -1060,6 +1099,7 @@ function App() {
               <ul>
                 {dupeGroup.map((copy) => (
                   <TrackRow
+                    setStatus={setStatus}
                     key={copy.track.path}
                     path={copy.track.path}
                     label={`${copy.genre} ${copy.year}`}
@@ -1150,6 +1190,7 @@ function App() {
               </header>
               <ul>
                 <TrackRow
+                  setStatus={setStatus}
                   key={unratedCopy.track.path}
                   path={unratedCopy.track.path}
                   label={unratedCopy.track.title || unratedCopy.track.file_name}
@@ -1475,7 +1516,7 @@ function App() {
         </aside>
       </section>
       </div>
-      <footer className="status">{status}</footer>
+      <footer className="status">{statuses[page] || statusSummary()}</footer>
       {toast && <div className="toast">{toast.message}</div>}
     </main>
   )

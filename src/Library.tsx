@@ -1,5 +1,5 @@
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { TrackRow } from './TrackRow'
+import { TrackRow, type SetStatus } from './TrackRow'
 
 /** `location` is the folder below the root: "Genre/Year" or the incoming folder. */
 export type LibraryTrack = {
@@ -8,7 +8,7 @@ export type LibraryTrack = {
 }
 
 type Entry = LibraryTrack & { genre: string; year: string; text: string }
-type Props = { tracks: LibraryTrack[] | null; onDelete: (path: string) => void }
+type Props = { tracks: LibraryTrack[] | null; setStatus: SetStatus; onDelete: (path: string) => void }
 
 const PAGE_SIZE = 10
 
@@ -23,13 +23,14 @@ const withFolders = (entry: LibraryTrack): Entry => {
   }
 }
 
-const LibraryRow = memo(function LibraryRow({ entry: { track, year }, onDelete }: { entry: Entry; onDelete: (path: string) => void }) {
+const LibraryRow = memo(function LibraryRow({ entry: { track, year }, setStatus, onDelete }: { entry: Entry; setStatus: SetStatus; onDelete: (path: string) => void }) {
   const name = track.title || track.file_name
   return (
     <TrackRow
       onDemand
+      setStatus={setStatus}
       path={track.path}
-      label={name}
+      label={track.title && track.artist ? `${track.artist} - ${name}` : name}
       info={
         <div className="dupe-info">
           <div className="library-name" title={track.file_name}>
@@ -57,7 +58,7 @@ const LibraryRow = memo(function LibraryRow({ entry: { track, year }, onDelete }
 })
 
 /** One genre's tracks with its own filter and pages. `topFilter` only tells it when to go back to page 1. */
-const GenreCard = memo(function GenreCard({ genre, entries, topFilter, onDelete }: { genre: string; entries: Entry[]; topFilter: string; onDelete: (path: string) => void }) {
+const GenreCard = memo(function GenreCard({ genre, entries, topFilter, setStatus, onDelete }: { genre: string; entries: Entry[]; topFilter: string; setStatus: SetStatus; onDelete: (path: string) => void }) {
   const [filter, setFilter] = useState('')
   const [page, setPage] = useState(0)
   useEffect(() => setPage(0), [filter, topFilter])
@@ -94,7 +95,7 @@ const GenreCard = memo(function GenreCard({ genre, entries, topFilter, onDelete 
       {shown.length === 0 && <p className="vinyl-empty">No track matches the filter.</p>}
       <ul>
         {shown.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE).map((entry) => (
-          <LibraryRow key={entry.track.path} entry={entry} onDelete={onDelete} />
+          <LibraryRow key={entry.track.path} entry={entry} setStatus={setStatus} onDelete={onDelete} />
         ))}
       </ul>
     </article>
@@ -113,7 +114,7 @@ function groupByGenre(entries: Entry[], genre: string, year: string, query: stri
 }
 
 /** Every MP3 in the library, one card per genre folder. */
-export function LibraryPage({ tracks, onDelete }: Props) {
+export function LibraryPage({ tracks, setStatus, onDelete }: Props) {
   const [filter, setFilter] = useState('')
   const [genre, setGenre] = useState('')
   const [year, setYear] = useState('')
@@ -159,7 +160,7 @@ export function LibraryPage({ tracks, onDelete }: Props) {
       </div>
       {tracks && byGenre.size === 0 && <p className="vinyl-empty">{tracks.length ? 'No track matches the filter.' : 'No MP3s in the library yet.'}</p>}
       {[...byGenre].map(([name, group]) => (
-        <GenreCard key={name} genre={name} entries={group} topFilter={`${year}/${query}`} onDelete={deleteTrack} />
+        <GenreCard key={name} genre={name} entries={group} topFilter={`${year}/${query}`} setStatus={setStatus} onDelete={deleteTrack} />
       ))}
     </section>
   )
