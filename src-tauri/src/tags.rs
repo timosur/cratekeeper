@@ -1,20 +1,26 @@
 //! Reading tags and star ratings, and writing ratings.
 
 use lofty::config::{ParseOptions, WriteOptions};
-use lofty::file::{AudioFile, TaggedFileExt};
+use lofty::error::{ErrorKind, LoftyError};
+use lofty::file::{AudioFile, FileType, TaggedFileExt};
 use lofty::id3::v2::{Frame, FrameFlags, PopularimeterFrame};
 use lofty::mpeg::MpegFile;
-use lofty::prelude::{Accessor, ItemKey};
+use lofty::prelude::{Accessor, ItemKey, TagExt};
 use lofty::probe::Probe;
 use lofty::tag::ItemValue;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::fs;
+use std::io::{Cursor, Write};
+use std::os::macos::fs::FileTimesExt;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// POPM byte per star count, the Windows Media Player scale most players read.
 const POPM_BY_STARS: [u8; 6] = [0, 1, 64, 128, 196, 255];
+
+/// How far past the tag to look for the first audio frame.
+const MAX_JUNK_BYTES: usize = 64 * 1024;
 
 const POPM_EMAIL: &str = "Windows Media Player 9 Series";
 
@@ -226,8 +232,22 @@ pub(crate) fn set_track_rating(request: RatingRequest) -> Result<u8, String> {
     Ok(request.stars)
 }
 
+/// Replaces only the ID3v2 tag. lofty's own save gives up when more than 1024 junk bytes follow the
+/// tag, and empties the file before rewriting it.
 pub(crate) fn write_mp3_rating(path: &Path, stars: u8) -> lofty::error::Result<()> {
-    let mut file = MpegFile::read_from(&mut fs::File::open(path)?, ParseOptions::new())?;
+    // Resolved, because replacing a symlink would leave the file it points to unrated.
+    let path = &fs::canonicalize(path)?;
+    let bytes = fs::read(path)?;
+    let options = ParseOptions::new().max_junk_bytes(MAX_JUNK_BYTES);
+    let probe = Probe::new(Cursor::new(&bytes)).options(options);
+    if !matches!(
+        probe.guess_file_type()?.file_type(),
+        Some(FileType::Mpeg | FileType::Aac)
+    ) {
+        return Err(LoftyError::new(ErrorKind::UnknownFormat));
+    }
+
+    let mut file = MpegFile::read_from(&mut Cursor::new(&bytes), ParseOptions::new())?;
     let mut tag = file.remove_id3v2().unwrap_or_default();
     tag.retain(|frame| frame.id_str() != "POPM");
     if stars > 0 {
@@ -237,8 +257,52 @@ pub(crate) fn write_mp3_rating(path: &Path, stars: u8) -> lofty::error::Result<(
             0,
         )));
     }
-    file.set_id3v2(tag);
-    file.save_to_path(path, WriteOptions::default())
+    let mut rated = Vec::with_capacity(bytes.len() + 2048);
+    tag.dump_to(&mut rated, WriteOptions::default())?;
+    rated.extend_from_slice(&bytes[id3v2_len(&bytes)..]);
+    replace_file(path, &rated)?;
+    Ok(())
+}
+
+/// Writes a new file next to the original and swaps it in, so a failure leaves the original in place.
+fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let created = fs::metadata(path)?.created();
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let partial = path.with_file_name(format!(".cratekeeper-{nanos}.partial"));
+    // Carries over permissions and Finder tags. Some shares refuse them; the rating is saved anyway.
+    let _ = fs::copy(path, &partial);
+    let result = fs::File::options()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(&partial)
+        .and_then(|mut file| {
+            file.write_all(bytes)?;
+            if let Ok(created) = created {
+                let _ = file.set_times(fs::FileTimes::new().set_created(created));
+            }
+            file.sync_all()
+        })
+        .and_then(|()| fs::rename(&partial, path));
+    if result.is_err() {
+        let _ = fs::remove_file(&partial);
+    }
+    result
+}
+
+/// Length of the ID3v2 tag at the start of the file, 0 without one.
+fn id3v2_len(bytes: &[u8]) -> usize {
+    let Some([b'I', b'D', b'3', _, _, flags, size @ ..]) = bytes.first_chunk::<10>() else {
+        return 0;
+    };
+    let size = size
+        .iter()
+        .fold(0, |len, byte| len << 7 | usize::from(byte & 0x7F));
+    let footer = if flags & 0x10 != 0 { 10 } else { 0 };
+    (10 + size + footer).min(bytes.len())
 }
 
 fn systemtime_to_epoch(ts: SystemTime) -> Option<i64> {
@@ -254,9 +318,12 @@ mod tests {
     use lofty::file::AudioFile;
     use lofty::id3::v2::PopularimeterFrame;
     use lofty::mpeg::MpegFile;
-    use lofty::prelude::Accessor;
+    use lofty::prelude::{Accessor, TagExt};
     use lofty::tag::ItemValue;
     use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::PathBuf;
+    use std::time::Duration;
 
     #[test]
     fn star_ratings_read_from_popm_and_text() {
@@ -314,5 +381,83 @@ mod tests {
         .is_err());
 
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// An MP3 titled "Keep me" in its own folder, with `junk` zero bytes between tag and audio.
+    fn titled_mp3(name: &str, junk: usize) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("cratekeeper-{name}-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let mut tag = lofty::id3::v2::Id3v2Tag::default();
+        tag.set_title("Keep me".to_string());
+        let mut bytes = Vec::new();
+        tag.dump_to(&mut bytes, WriteOptions::default()).unwrap();
+        bytes.resize(bytes.len() + junk, 0);
+        bytes.extend(audio());
+        let path = dir.join("track.mp3");
+        fs::write(&path, bytes).unwrap();
+        path
+    }
+
+    fn audio() -> Vec<u8> {
+        let mut frame = vec![0xFF, 0xFB, 0x90, 0x64];
+        frame.resize(417, 0);
+        frame.repeat(20)
+    }
+
+    #[test]
+    fn rating_saves_when_junk_separates_the_tag_from_the_audio() {
+        let path = titled_mp3("junk", 1041);
+        for stars in [4, 2, 0] {
+            write_mp3_rating(&path, stars).unwrap();
+            assert_eq!(file_stars(&path), stars);
+            let info = track_info_from_path(&path);
+            assert_eq!(info.title.as_deref(), Some("Keep me"));
+            let mut rest = vec![0; 1041];
+            rest.extend(audio());
+            let bytes = fs::read(&path).unwrap();
+            assert_eq!(bytes[id3v2_len(&bytes)..], rest);
+        }
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn rating_keeps_the_creation_date() {
+        let path = titled_mp3("created", 0);
+        let created = UNIX_EPOCH + Duration::from_secs(1_500_000_000);
+        fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_times(fs::FileTimes::new().set_created(created))
+            .unwrap();
+        write_mp3_rating(&path, 3).unwrap();
+        assert_eq!(fs::metadata(&path).unwrap().created().unwrap(), created);
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn failed_rating_leaves_the_file_as_it_was() {
+        let path = titled_mp3("failed", 0);
+        let dir = path.parent().unwrap();
+        let before = fs::read(&path).unwrap();
+        // No new file can be created here, so the rating must not touch the original either.
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o555)).unwrap();
+        let result = write_mp3_rating(&path, 3);
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(result.is_err());
+        assert_eq!(fs::read(&path).unwrap(), before);
+        assert_eq!(fs::read_dir(dir).unwrap().count(), 1);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn rating_refuses_another_format_named_mp3() {
+        let path = titled_mp3("disguised", 0);
+        let mut wav = b"RIFF\x00\x00\x00\x00WAVEfmt ".to_vec();
+        wav.extend(audio());
+        fs::write(&path, &wav).unwrap();
+        assert!(write_mp3_rating(&path, 3).is_err());
+        assert_eq!(fs::read(&path).unwrap(), wav);
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 }
