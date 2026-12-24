@@ -4,6 +4,7 @@ import { openUrl } from '@tauri-apps/plugin-opener'
 import { useEffect, useRef, useState } from 'react'
 import WaveSurfer from 'wavesurfer.js'
 import RegionsPlugin, { type Region } from 'wavesurfer.js/dist/plugins/regions.esm.js'
+import type { StickerRecord, StickerTrack } from './sticker'
 
 type Video = { url: string; title: string; channel: string; duration_seconds?: number | null }
 // rating/bpm/key come from the vinyl-manager import and are written at Finish.
@@ -38,13 +39,16 @@ const clock = (seconds?: number | null) => {
 }
 const missingCount = (draft: Draft) => draft.tracks.filter((track) => !track.snippet).length
 
-type VinylTrack = { position: string; artist: string; title: string; path: string; location: string; stars: number }
-type VinylRecord = { id: string; release: string; label: string; catno: string; year: string; tracks: VinylTrack[] }
+interface VinylRecord extends StickerRecord {
+  catno: string
+  year: string
+  tracks: (StickerTrack & { location: string })[]
+}
 
-type CollectionProps = { root: string; setStatus: (message: string) => void; onAdd: () => void; onChanged: () => void }
+type CollectionProps = { root: string; setStatus: (message: string) => void; onAdd: () => void; onPrint: () => void; onChanged: () => void }
 
 /** Finished vinyls: the [VINYL …] MP3s in the library, grouped by record ID. */
-export function VinylCollection({ root, setStatus, onAdd, onChanged }: CollectionProps) {
+export function VinylCollection({ root, setStatus, onAdd, onPrint, onChanged }: CollectionProps) {
   const [records, setRecords] = useState<VinylRecord[] | null>(null)
   const [filter, setFilter] = useState('')
   const [confirmId, setConfirmId] = useState<string | null>(null)
@@ -104,9 +108,14 @@ export function VinylCollection({ root, setStatus, onAdd, onChanged }: Collectio
               : `${records.length} record${records.length === 1 ? '' : 's'}, ${trackCount} track${trackCount === 1 ? '' : 's'}. Each record is its [VINYL …] MP3s in the library.`}
           </p>
         </div>
-        <button type="button" className="primary" onClick={onAdd}>
-          Add vinyl
-        </button>
+        <div className="sticker-actions">
+          <button type="button" onClick={onPrint}>
+            Print stickers
+          </button>
+          <button type="button" className="primary" onClick={onAdd}>
+            Add vinyl
+          </button>
+        </div>
       </div>
       <input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Filter by ID, release, label, catalog number, artist or title" aria-label="Filter vinyls" />
       {records && shown.length === 0 && <p className="vinyl-empty">{records.length ? 'No record matches the filter.' : 'No vinyls yet. Add one with Add vinyl.'}</p>}

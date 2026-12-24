@@ -1435,7 +1435,9 @@ pub fn run() {
             vinyl::vinyl_cut,
             vinyl::vinyl_finish,
             vinyl::vinyl_records,
-            vinyl::vinyl_delete_record
+            vinyl::vinyl_delete_record,
+            vinyl::vinyl_stickers,
+            vinyl::vinyl_mark_printed
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

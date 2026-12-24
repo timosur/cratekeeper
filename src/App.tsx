@@ -7,10 +7,11 @@ import WaveSurfer from 'wavesurfer.js'
 import { drawBands } from './waveform'
 import { LibraryPage, type LibraryTrack } from './Library'
 import { TrackRow, type SetStatus as RowSetStatus } from './TrackRow'
+import { PrintStickers } from './PrintStickers'
 import { VinylCollection, VinylPage } from './Vinyl'
 import './App.css'
 
-type Page = 'library' | 'sort' | 'duplicates' | 'vinyls' | 'vinyl' | 'unrated' | 'settings'
+type Page = 'library' | 'sort' | 'duplicates' | 'vinyls' | 'stickers' | 'vinyl' | 'unrated' | 'settings'
 
 type SetStatus = (message: Parameters<RowSetStatus>[0], on?: Page) => void
 
@@ -170,6 +171,8 @@ function App() {
   const [manualMoveYear, setManualMoveYear] = useState<string | undefined>()
   const [isLookingUpRelease, setIsLookingUpRelease] = useState(false)
   const [page, setPage] = useState<Page>('library')
+  // Records sent to the printer but not confirmed yet; kept here so the question survives a screen change.
+  const [askPrinted, setAskPrinted] = useState<string[]>([])
   const pageRef = useRef(page)
   pageRef.current = page
   // Each screen has its own last event; work that finishes in the background names its screen.
@@ -177,6 +180,7 @@ function App() {
     setStatuses((all) => ({ ...all, [on]: typeof message === 'string' ? message : message(all[on] ?? '') }))
   }, [])
   const setVinylsStatus = useCallback((message: string) => setStatus(message, 'vinyls'), [setStatus])
+  const setStickersStatus = useCallback((message: string) => setStatus(message, 'stickers'), [setStatus])
   const setVinylStatus = useCallback((message: string) => setStatus(message, 'vinyl'), [setStatus])
   const [library, setLibrary] = useState<LibraryTrack[] | null>(null)
   const libraryLoadRef = useRef(0)
@@ -265,6 +269,7 @@ function App() {
       if (configured) localStorage.setItem(ROOT_STORAGE_KEY, configured)
       else localStorage.removeItem(ROOT_STORAGE_KEY)
       setRoot(detected.root)
+      setAskPrinted([])
       setIncomingName(detected.incoming_dir_name)
       await refresh(detected.root)
     } catch (error) {
@@ -950,7 +955,7 @@ function App() {
     if (page === 'sort') return tracks.length ? `${count(tracks.length, 'track')} to sort in ${incomingName}` : `Nothing to sort in ${incomingName}`
     if (page === 'duplicates') return duplicates.length ? `${count(duplicates.length, 'duplicate')} to resolve` : 'No duplicates'
     if (page === 'unrated') return unrated.length ? `${count(unrated.length, 'track')} to rate` : 'No missing ratings'
-    if (page === 'vinyls') {
+    if (page === 'vinyls' || page === 'stickers') {
       const ids = library.flatMap((entry) => entry.track.file_name.match(/^\[VINYL (\d{6})-/)?.[1] ?? [])
       return `${count(new Set(ids).size, 'record')}, ${count(ids.length, 'vinyl track')}`
     }
@@ -1063,8 +1068,8 @@ function App() {
         </button>
         <button
           type="button"
-          className={page === 'vinyls' ? 'active' : ''}
-          aria-current={page === 'vinyls' ? 'page' : undefined}
+          className={page === 'vinyls' || page === 'stickers' ? 'active' : ''}
+          aria-current={page === 'vinyls' || page === 'stickers' ? 'page' : undefined}
           title="Vinyls (⌘5)"
           onClick={() => goTo('vinyls')}
         >
@@ -1109,8 +1114,9 @@ function App() {
         <LibraryPage tracks={library} setStatus={setStatus} onDelete={(path) => void deleteLibraryTrack(path)} />
       )}
       {page === 'vinyls' && (
-        <VinylCollection root={root} setStatus={setVinylsStatus} onAdd={() => goTo('vinyl')} onChanged={() => void refresh()} />
+        <VinylCollection root={root} setStatus={setVinylsStatus} onAdd={() => goTo('vinyl')} onPrint={() => goTo('stickers')} onChanged={() => void refresh()} />
       )}
+      {page === 'stickers' && <PrintStickers root={root} setStatus={setStickersStatus} askPrinted={askPrinted} setAskPrinted={setAskPrinted} />}
       {page === 'vinyl' && <VinylPage root={root} setStatus={setVinylStatus} onFinished={() => void refresh()} />}
       {page === 'settings' && (
         <section className="dupes-page">

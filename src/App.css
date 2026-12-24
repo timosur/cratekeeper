@@ -1621,3 +1621,129 @@ code {
   font-size: 12px;
   pointer-events: none;
 }
+
+/* Print stickers */
+.sticker-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.sticker-actions label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-dim);
+}
+
+.sticker-records {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.sticker-records label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.sticker-records input {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.sticker-records span {
+  white-space: nowrap;
+}
+
+.sticker-records code + span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Sticker sheet: A4, 2 × 6 stickers without gaps. Adjust these two margins if the test page is off. */
+:root {
+  --sheet-left: 8mm;
+  --sheet-top: 21.6mm;
+}
+
+.sticker {
+  width: 97mm;
+  height: 42.3mm;
+  padding: 3mm 4mm;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-family: "Helvetica Neue", Helvetica, sans-serif;
+  line-height: 1.25;
+  color: #000;
+}
+
+.sticker p {
+  margin: 0;
+}
+
+.sticker p:first-child {
+  margin-bottom: 0.4em;
+  font-weight: 700;
+}
+
+.sticker-outline {
+  border: 0.2mm solid #000;
+}
+
+.sticker-measure {
+  position: fixed;
+  top: 0;
+  left: -200mm;
+  visibility: hidden;
+}
+
+.sticker-print {
+  display: none;
+}
+
+@page {
+  size: A4;
+  margin: 0;
+}
+
+@media print {
+  :root {
+    background: #fff;
+  }
+
+  html,
+  body {
+    min-height: 0;
+  }
+
+  #root {
+    display: none;
+  }
+
+  .sticker-print {
+    display: block;
+  }
+
+  /* The full A4 width matters: WebKit enlarges anything narrower than the paper by up to 6.7%.
+     The height stays slightly under A4, so rounding never adds an empty page. */
+  .sticker-sheet {
+    width: 210mm;
+    display: grid;
+    grid-template-columns: repeat(2, 97mm);
+    grid-auto-rows: 42.3mm;
+    height: 296mm;
+    padding: var(--sheet-top) 0 0 var(--sheet-left);
+    overflow: hidden;
+    break-after: page;
+  }
+
+  .sticker-sheet:last-child {
+    break-after: auto;
+  }
+}
