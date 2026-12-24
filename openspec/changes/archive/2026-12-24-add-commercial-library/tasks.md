@@ -37,8 +37,8 @@
 
 ## 6. Check in the built app
 
-- [ ] 6.1 In the installed app, switch to the real Commercial library, confirm `00 New`, rate a track, sort one, undo it, and switch back; verify Electronic is unchanged
-- [ ] 6.2 With rekordbox closed, export Commercial and then Electronic, and look at both in rekordbox; verify Electronic's folders and favourites are as before and `Commercial` has its genre playlists
+- [x] 6.1 In the installed app, switch to the real Commercial library, confirm `00 New`, rate a track, sort one, undo it, and switch back; verify Electronic is unchanged
+- [x] 6.2 With rekordbox closed, export Commercial and then Electronic, and look at both in rekordbox; verify Electronic's folders and favourites are as before and `Commercial` has its genre playlists
 
 ## Workflow follow-up
 
