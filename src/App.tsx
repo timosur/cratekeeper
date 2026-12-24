@@ -112,7 +112,9 @@ function useTrackList(incoming: LibraryContext['data']['tracks']) {
   const [search, setSearch] = useState('')
   const [sortMode, setSortMode] = useState<SortMode>('name')
   const tracks = useMemo(() => filterTracks(incoming, search, sortMode), [incoming, search, sortMode])
-  return { search, setSearch, sortMode, setSortMode, tracks }
+  const shownRef = useRef(tracks)
+  shownRef.current = tracks
+  return { search, setSearch, sortMode, setSortMode, tracks, shownRef }
 }
 
 /** Every screen for one library. App mounts it with the library as key, so no state outlives a switch. */
@@ -158,7 +160,7 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
     if (mountedRef.current) onToast(message)
   }
 
-  const ctx: LibraryContext = { libraryId, root, page, data, undoStack, setUndoStack, appendAction, showToast, setStatus, mountedRef }
+  const ctx: LibraryContext = { libraryId, root, page, data, undoStack, setUndoStack, appendAction, showToast, setStatus, onToast, mountedRef, shownTracksRef: list.shownRef }
 
   const goTo = (next: Page) => {
     // Only one thing plays at a time, whichever screen is showing.

@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import type { LibraryContext } from './libraryContext'
-import { byName, fileNameFromPath, folderOf, LIBRARIES, restoreUnrated, trashPathFor, type DuplicateCopy, type TrackInfo, type UndoEntry } from '../shared/tracks'
+import { byName, fileNameFromPath, folderOf, indexWithout, LIBRARIES, restoreUnrated, trashPathFor, type DuplicateCopy, type TrackInfo, type UndoEntry } from '../shared/tracks.ts'
 
 type MovePlan = { target_dir: string; target_path: string; rename_candidate: string; conflict: boolean }
 type MoveResult = { status: string; moved_to?: string }
@@ -19,10 +19,21 @@ function moveToTrash(root: string, path: string) {
   })
 }
 
+// The track on its way to the other library. Outside React: the copy goes on when the user switches libraries.
+let movingAcross: { path: string; name: string; label: string } | null = null
+
+/** True, and says so, while a move to the other library runs; with `path`, only if it is that track's. */
+export function refusedWhileMoving(ctx: LibraryContext, path?: string) {
+  if (!movingAcross || (path !== undefined && movingAcross.path !== path)) return false
+  report(ctx, `Still moving ${movingAcross.name} to ${movingAcross.label}`)
+  return true
+}
+
 /** Library screen: trashes any MP3 of the library. */
 export async function deleteLibraryTrack(ctx: LibraryContext, path: string) {
   const { data } = ctx
   const name = fileNameFromPath(path)
+  if (refusedWhileMoving(ctx, path)) return
   try {
     const result = await moveToTrash(ctx.root, path)
     const movedTo = result.moved_to
@@ -42,6 +53,7 @@ export async function deleteLibraryTrack(ctx: LibraryContext, path: string) {
 
 /** Sort screen: trashes the selected incoming track. */
 export async function deleteIncomingTrack(ctx: LibraryContext, track: TrackInfo) {
+  if (refusedWhileMoving(ctx, track.path)) return
   try {
     ctx.showToast(`Moving to trash: ${track.file_name}`)
     const result = await moveToTrash(ctx.root, track.path)
@@ -66,6 +78,7 @@ function askAboutConflict(fileName: string) {
 /** Moves an incoming track that has all it needs into a genre; `year` is empty for Commercial. */
 export async function moveIncomingTrack(ctx: LibraryContext, track: TrackInfo, genre: string, year: string) {
   const { libraryId, root, data, setStatus, showToast, appendAction } = ctx
+  if (refusedWhileMoving(ctx, track.path)) return
   try {
     if (!data.genres.some((entry) => entry.toLowerCase() === genre.toLowerCase())) {
       setStatus(`Genre does not exist: ${genre}. Use Create Genre first.`)
@@ -96,6 +109,7 @@ export async function moveIncomingTrack(ctx: LibraryContext, track: TrackInfo, g
 }
 
 export async function rateIncomingTrack(ctx: LibraryContext, path: string, stars: number) {
+  if (refusedWhileMoving(ctx, path)) return
   try {
     await invoke('set_track_rating', { request: { path, stars } })
     ctx.data.setTracks((current) => current.map((track) => (track.path === path ? { ...track, rating: stars } : track)))
@@ -173,7 +187,40 @@ export async function keepDuplicate(ctx: LibraryContext, group: DuplicateCopy[],
   }
 }
 
+/** Sort screen: moves the selected incoming track into the other library's incoming folder. */
+export async function moveToOtherLibrary(ctx: LibraryContext, track: TrackInfo) {
+  if (refusedWhileMoving(ctx)) return
+  const { label, rootKey } = LIBRARIES[LIBRARIES[ctx.libraryId].other]
+  movingAcross = { path: track.path, name: track.file_name, label }
+  ctx.setStatus(`Moving to ${label}: ${track.file_name}`)
+  try {
+    const { moved_to: movedTo } = await invoke<{ moved_to: string }>('move_to_other_library', {
+      library: ctx.libraryId,
+      root: ctx.root,
+      otherRoot: localStorage.getItem(rootKey),
+      path: track.path,
+    })
+    pushUndo(ctx, { from_path: movedTo, to_path: track.path })
+    ctx.appendAction({ label: `Moved to ${label}`, detail: movedTo, trackPath: track.path, trackName: track.file_name })
+    // The list as shown now: search, order and selection may have changed during a long copy.
+    const shown = ctx.shownTracksRef.current
+    ctx.data.setSelectedIndex((index) => indexWithout(shown, index, track.path))
+    ctx.data.setTracks((current) => current.filter((entry) => entry.path !== track.path))
+    report(ctx, `Moved to ${label}: ${fileNameFromPath(movedTo)}`)
+  } catch (error) {
+    if (ctx.mountedRef.current) report(ctx, `Moving to ${label} failed: ${String(error)}`)
+    // The user switched libraries, so only the app can still say it.
+    else ctx.onToast(`Moving ${track.file_name} to ${label} failed: ${String(error)}`)
+  } finally {
+    movingAcross = null
+  }
+}
+
+// A move from another disk takes a while; pressing undo again must not run the same step twice.
+let undoing = false
+
 export async function undoLast(ctx: LibraryContext) {
+  if (undoing) return
   const { data, setStatus } = ctx
   const [last] = ctx.undoStack
   if (!last) {
@@ -184,6 +231,7 @@ export async function undoLast(ctx: LibraryContext) {
     setStatus(`Undo needs the ${LIBRARIES[ctx.libraryId].label} folder to be open.`)
     return
   }
+  undoing = true
   try {
     if ('rated' in last) {
       const { rated, index } = last
@@ -197,14 +245,20 @@ export async function undoLast(ctx: LibraryContext) {
       return
     }
     const restoredName = fileNameFromPath(last.to_path)
-    await invoke('undo_move', { request: last })
+    const moved = await invoke<boolean>('undo_move', { request: last })
     ctx.setUndoStack((stack) => stack.filter((entry) => entry !== last))
+    if (!moved) {
+      report(ctx, `Undo: ${restoredName} is no longer where it was moved to`)
+      return
+    }
     await data.refresh()
     ctx.appendAction({ label: 'Undone', detail: 'restored to incoming', trackPath: last.to_path, trackName: restoredName })
     ctx.showToast(`Undo: ${restoredName}`)
     setStatus(`Undo: ${restoredName} restored`)
   } catch (error) {
     setStatus(String(error))
+  } finally {
+    undoing = false
   }
 }
 

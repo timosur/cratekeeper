@@ -194,8 +194,17 @@ fn is_backed_up(source: &Path, target: &Path) -> io::Result<bool> {
 }
 
 fn back_up_file(source: &Path, target: &Path, removed: &Path, partial: &Path) -> io::Result<()> {
-    let modified = fs::metadata(source)?.modified()?;
     // Copied under another name first, so an interrupted copy never passes for a finished one.
+    copy_to_partial(source, partial)?;
+    if target.try_exists()? {
+        move_file(target, removed)?;
+    }
+    move_file(partial, target)
+}
+
+/// Copies `source` to `partial`, keeps its modified date and checks that the copy is complete.
+pub(crate) fn copy_to_partial(source: &Path, partial: &Path) -> io::Result<()> {
+    let modified = fs::metadata(source)?.modified()?;
     // Plain io::copy: fs::copy also copies macOS attributes, which some shares refuse.
     let mut output = File::create(partial)?;
     let written = io::copy(&mut File::open(source)?, &mut output)?;
@@ -207,17 +216,12 @@ fn back_up_file(source: &Path, target: &Path, removed: &Path, partial: &Path) ->
         .open(partial)
         .and_then(|file| file.set_modified(modified));
     if fs::metadata(source)?.modified()? != modified {
-        return Err(io::Error::other(
-            "changed while it was copied, run the backup again",
-        ));
+        return Err(io::Error::other("changed while it was copied, try again"));
     }
     if fs::metadata(partial)?.len() != written {
         return Err(io::Error::other("the copy is incomplete"));
     }
-    if target.try_exists()? {
-        move_file(target, removed)?;
-    }
-    move_file(partial, target)
+    Ok(())
 }
 
 fn move_file(from: &Path, to: &Path) -> io::Result<()> {

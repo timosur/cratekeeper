@@ -32,6 +32,13 @@ pub(crate) enum Library {
 }
 
 impl Library {
+    pub(crate) fn other(self) -> Library {
+        match self {
+            Library::Electronic => Library::Commercial,
+            Library::Commercial => Library::Electronic,
+        }
+    }
+
     /// Tried first when the user has not set a root.
     fn default_root_in_home(self) -> &'static str {
         match self {
@@ -117,11 +124,7 @@ pub(crate) fn other_library(
     library: Library,
     other_root: Option<String>,
 ) -> Result<Option<(Library, LibraryRoot)>, String> {
-    let other = if library == Library::Electronic {
-        Library::Commercial
-    } else {
-        Library::Electronic
-    };
+    let other = library.other();
     let user_set = other_root.is_some();
     let found = detect_library_root(other, other_root)?;
     Ok((user_set || found.status != RootStatus::Missing).then_some((other, found)))

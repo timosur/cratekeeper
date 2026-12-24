@@ -1,9 +1,14 @@
 //! Moving tracks into genres, to the trash, and back.
 
-use crate::library::{is_valid_year, Library};
+use crate::backup::copy_to_partial;
+use crate::library::{
+    check_library_root, find_incoming_dir, is_valid_year, other_library, Library, LibraryRoot,
+    RootStatus,
+};
 use serde::{Deserialize, Serialize};
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::{fs, thread};
 
 #[derive(Deserialize)]
@@ -141,12 +146,67 @@ pub(crate) fn execute_move(request: ExecuteMoveRequest) -> Result<MoveResult, St
     })
 }
 
-#[tauri::command]
-pub(crate) fn undo_move(request: UndoMoveRequest) -> Result<(), String> {
+/// The other library's incoming folder; `found` is what `other_library` says about it.
+fn other_incoming_dir(
+    library: Library,
+    found: Option<(Library, LibraryRoot)>,
+) -> Result<PathBuf, String> {
+    let label = format!("{:?}", library.other());
+    // None: the default folder does not exist, so the library is not in use at all.
+    let Some((_, found)) = found.filter(|(_, found)| found.status != RootStatus::Missing) else {
+        return Err(format!("{label}'s folder was not found. Connect its disk, or switch to {label} and choose a folder."));
+    };
+    find_incoming_dir(Path::new(&found.root)).map_err(|_| {
+        format!(
+            "{label} has no incoming folder. Switch to {label} and create {} first.",
+            found.incoming_dir_name
+        )
+    })
+}
+
+/// Moves an incoming track into the other library's incoming folder, next to a same-named file.
+/// `other_root` is the one the user set, if any.
+// async: a move to another disk copies the file, so it must not block the window.
+#[tauri::command(async)]
+pub(crate) fn move_to_other_library(
+    library: Library,
+    root: String,
+    other_root: Option<String>,
+    path: String,
+) -> Result<MoveResult, String> {
+    let source = PathBuf::from(&path);
+    let incoming = find_incoming_dir(Path::new(&root))?;
+    let resolved = fs::canonicalize(&source).map_err(|_| "Source file no longer exists.")?;
+    if !resolved.starts_with(fs::canonicalize(incoming).map_err(|e| e.to_string())?) {
+        return Err(format!("{path} is not in the incoming folder."));
+    }
+    let name = source.file_name().ok_or("Invalid source file name.")?;
+
+    check_library_root(library, root, other_root.clone())?;
+    let target_dir = other_incoming_dir(library, other_library(library, other_root)?)?;
+
+    let target = unique_candidate(&target_dir.join(name));
+    rename_with_retry(&source, &target).map_err(|e| e.to_string())?;
+    Ok(MoveResult {
+        status: "moved".to_string(),
+        moved_to: Some(target.to_string_lossy().to_string()),
+    })
+}
+
+/// `false` when the file is gone from its folder, so there is nothing left to undo.
+// async: moving back from another disk copies the file, so it must not block the window.
+#[tauri::command(async)]
+pub(crate) fn undo_move(request: UndoMoveRequest) -> Result<bool, String> {
     let from = PathBuf::from(&request.from_path);
     let to = PathBuf::from(&request.to_path);
-    if !from.exists() {
-        return Err("Undo source does not exist anymore.".to_string());
+    if !from.try_exists().map_err(|e| e.to_string())? {
+        if from.parent().is_some_and(Path::is_dir) {
+            return Ok(false);
+        }
+        return Err(
+            "The folder of the moved file was not found. Connect its disk and undo again."
+                .to_string(),
+        );
     }
     if to.exists() {
         return Err("Original path already exists. Undo aborted.".to_string());
@@ -154,13 +214,18 @@ pub(crate) fn undo_move(request: UndoMoveRequest) -> Result<(), String> {
     if let Some(parent) = to.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    rename_with_retry(&from, &to).map_err(|e| e.to_string())
+    rename_with_retry(&from, &to).map_err(|e| e.to_string())?;
+    Ok(true)
 }
 
 fn rename_with_retry(source: &Path, target: &Path) -> std::io::Result<()> {
     for attempt in 0..6 {
         match fs::rename(source, target) {
             Ok(()) => return Ok(()),
+            // EXDEV: source and target are on different disks.
+            Err(error) if error.raw_os_error() == Some(18) => {
+                return move_across_disks(source, target)
+            }
             Err(error)
                 if attempt < 5
                     && matches!(error.kind(), ErrorKind::PermissionDenied | ErrorKind::Other) =>
@@ -171,6 +236,50 @@ fn rename_with_retry(source: &Path, target: &Path) -> std::io::Result<()> {
         }
     }
     unreachable!()
+}
+
+/// Copies, then removes the original, which stays untouched until the whole copy is in place.
+fn move_across_disks(source: &Path, target: &Path) -> io::Result<()> {
+    let partial = partial_path(target);
+    let placed = copy_to_partial(source, &partial)
+        .and_then(|()| fs::File::open(&partial)?.sync_all())
+        .and_then(|()| {
+            // shortcut: a file created between this check and the rename is replaced;
+            // std has no exclusive rename, use renamex_np(RENAME_EXCL) if that ever matters.
+            if target.try_exists()? {
+                return Err(io::Error::new(
+                    ErrorKind::AlreadyExists,
+                    "a file with this name appeared at the target",
+                ));
+            }
+            fs::rename(&partial, target)
+        });
+    if let Err(error) = placed {
+        let _ = fs::remove_file(&partial);
+        return Err(error);
+    }
+    // Puts the new name on disk before the old one goes; not every file system can.
+    if let Some(parent) = target.parent() {
+        let _ = fs::File::open(parent).and_then(|dir| dir.sync_all());
+    }
+    match fs::remove_file(source) {
+        // Already gone: the copy is then the only one and has to stay.
+        Err(error) if error.kind() != ErrorKind::NotFound => {
+            let _ = fs::remove_file(target);
+            Err(error)
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Hidden and without a media extension, so no scan lists it; unique, so two copies never share one.
+fn partial_path(target: &Path) -> PathBuf {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let number = NEXT.fetch_add(1, Ordering::Relaxed);
+    target.with_file_name(format!(
+        ".cratekeeper-{}-{number}.partial",
+        std::process::id()
+    ))
 }
 
 #[tauri::command]
@@ -263,9 +372,12 @@ pub(crate) fn unique_candidate(target_path: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::library::Library;
-    use crate::test_support::{temp_library, text};
+    use crate::library::{genre_year_tracks, Library};
+    use crate::scan::{library_mp3s, scan_library, ScanRequest};
+    use crate::tags::file_stars;
+    use crate::test_support::{temp_library, text, write_mp3};
     use std::fs;
+    use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn commercial_moves_into_the_genre_and_electronic_needs_a_year() {
@@ -300,5 +412,261 @@ mod tests {
             text(&root.join("Pop/2020/x.mp3"))
         );
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_move_to_another_disk_keeps_content_and_date_and_removes_the_original() {
+        let base = temp_library("across", &["a/x.mp3"]);
+        fs::create_dir_all(base.join("b")).unwrap();
+        let (source, target) = (base.join("a/x.mp3"), base.join("b/x.mp3"));
+        let date = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
+        fs::File::options()
+            .write(true)
+            .open(&source)
+            .unwrap()
+            .set_modified(date)
+            .unwrap();
+        let content = fs::read(&source).unwrap();
+
+        move_across_disks(&source, &target).unwrap();
+
+        assert!(!source.exists());
+        assert_eq!(fs::read(&target).unwrap(), content);
+        assert_eq!(fs::metadata(&target).unwrap().modified().unwrap(), date);
+        assert_eq!(names(&base.join("b")), ["x.mp3"]);
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn a_failed_move_to_another_disk_leaves_the_original_and_no_partial_file() {
+        let base = temp_library("across-fail", &["a/x.mp3", "taken/x.mp3"]);
+        let source = base.join("a/x.mp3");
+        let content = fs::read(&source).unwrap();
+        let set_mode = |dir: &str, mode| {
+            fs::set_permissions(base.join(dir), fs::Permissions::from_mode(mode)).unwrap()
+        };
+        let unchanged = || assert_eq!(fs::read(&source).unwrap(), content);
+
+        // The target folder can't be written.
+        fs::create_dir_all(base.join("locked")).unwrap();
+        set_mode("locked", 0o555);
+        assert!(move_across_disks(&source, &base.join("locked/x.mp3")).is_err());
+        set_mode("locked", 0o755);
+        unchanged();
+        assert!(names(&base.join("locked")).is_empty());
+
+        // A file appeared at the target meanwhile.
+        fs::write(base.join("taken/x.mp3"), "other").unwrap();
+        assert!(move_across_disks(&source, &base.join("taken/x.mp3")).is_err());
+        unchanged();
+        assert_eq!(fs::read(base.join("taken/x.mp3")).unwrap(), b"other");
+        assert_eq!(names(&base.join("taken")), ["x.mp3"]);
+
+        // The original can't be removed: no second copy stays behind.
+        fs::create_dir_all(base.join("b")).unwrap();
+        set_mode("a", 0o555);
+        assert!(move_across_disks(&source, &base.join("b/x.mp3")).is_err());
+        set_mode("a", 0o755);
+        unchanged();
+        assert!(names(&base.join("b")).is_empty());
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn a_partial_copy_is_not_listed_as_a_track() {
+        let root = temp_library("partial", &["00 New/x.mp3", "Pop/2020/y.mp3"]);
+        for dir in ["00 New", "Pop/2020"] {
+            fs::write(partial_path(&root.join(dir).join("z.mp3")), "half").unwrap();
+        }
+        let request = || -> ScanRequest {
+            serde_json::from_value(serde_json::json!({ "root": text(&root) })).unwrap()
+        };
+        let incoming = serde_json::to_value(scan_library(request()).unwrap()).unwrap();
+        assert_eq!(incoming["tracks"].as_array().unwrap().len(), 1);
+        let all = serde_json::to_value(library_mp3s(request())).unwrap();
+        assert_eq!(all.as_array().unwrap().len(), 2);
+        let sorted = genre_year_tracks(Library::Electronic, &root, &["Pop".into()]).unwrap();
+        assert_eq!(sorted[0].2, [root.join("Pop/2020/y.mp3")]);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn undo_drops_a_gone_file_and_keeps_the_step_for_a_missing_folder_or_a_taken_path() {
+        let root = temp_library("undo", &["Pop/x.mp3", "00 New/y.mp3"]);
+        write_mp3(&root.join("Pop/y.mp3"), 4);
+        let undo = |from: &str, to: &str| {
+            undo_move(UndoMoveRequest {
+                from_path: text(&root.join(from)),
+                to_path: text(&root.join(to)),
+            })
+        };
+        let read = |path: &str| fs::read(root.join(path)).unwrap();
+        assert_eq!(undo("Pop/gone.mp3", "00 New/gone.mp3"), Ok(false));
+
+        let (moved, taken) = (read("Pop/y.mp3"), read("00 New/y.mp3"));
+        assert_eq!(
+            undo("Pop/y.mp3", "00 New/y.mp3"),
+            Err("Original path already exists. Undo aborted.".to_string())
+        );
+        assert_eq!((read("Pop/y.mp3"), read("00 New/y.mp3")), (moved, taken));
+
+        assert_eq!(
+            undo("Unplugged/x.mp3", "00 New/x.mp3"),
+            Err(
+                "The folder of the moved file was not found. Connect its disk and undo again."
+                    .to_string()
+            )
+        );
+        fs::rename(root.join("Pop"), root.join("Unplugged")).unwrap();
+        assert_eq!(undo("Unplugged/x.mp3", "00 New/x.mp3"), Ok(true));
+        assert!(root.join("00 New/x.mp3").is_file());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_library_that_is_not_there_at_all_is_named_in_the_refusal() {
+        for (library, label) in [
+            (Library::Electronic, "Commercial"),
+            (Library::Commercial, "Electronic"),
+        ] {
+            assert_eq!(
+                other_incoming_dir(library, None),
+                Err(format!(
+                    "{label}'s folder was not found. Connect its disk, or switch to {label} and choose a folder."
+                ))
+            );
+        }
+    }
+
+    /// `<base>/e` with `00_NEW_IN` and `<base>/c` with `00 New`.
+    fn two_libraries(name: &str, files: &[&str]) -> PathBuf {
+        let base = temp_library(name, files);
+        for incoming in ["e/00_NEW_IN", "c/00 New"] {
+            fs::create_dir_all(base.join(incoming)).unwrap();
+        }
+        base
+    }
+
+    fn to_other(base: &Path, library: Library, path: &str) -> Result<PathBuf, String> {
+        let (root, other) = match library {
+            Library::Electronic => ("e", "c"),
+            Library::Commercial => ("c", "e"),
+        };
+        move_to_other_library(
+            library,
+            text(&base.join(root)),
+            Some(text(&base.join(other))),
+            text(&base.join(path)),
+        )
+        .map(|result| PathBuf::from(result.moved_to.unwrap()))
+    }
+
+    #[test]
+    fn a_track_moves_to_the_other_incoming_folder_with_its_stars_and_undo_brings_it_back() {
+        let base = two_libraries("other", &["e/00_NEW_IN/x.mp3"]);
+        write_mp3(&base.join("c/00 New/y.mp3"), 4);
+        for (library, from, to, other) in [
+            (
+                Library::Electronic,
+                "e/00_NEW_IN/x.mp3",
+                "c/00 New/x.mp3",
+                "c",
+            ),
+            (
+                Library::Commercial,
+                "c/00 New/y.mp3",
+                "e/00_NEW_IN/y.mp3",
+                "e",
+            ),
+        ] {
+            let content = fs::read(base.join(from)).unwrap();
+            let stars = file_stars(&base.join(from));
+
+            assert_eq!(to_other(&base, library, from), Ok(base.join(to)));
+
+            assert!(!base.join(from).exists());
+            assert_eq!(fs::read(base.join(to)).unwrap(), content);
+            assert_eq!(file_stars(&base.join(to)), stars);
+            let request: ScanRequest =
+                serde_json::from_value(serde_json::json!({ "root": text(&base.join(other)) }))
+                    .unwrap();
+            let listed = serde_json::to_value(scan_library(request).unwrap()).unwrap();
+            assert!(listed["tracks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|track| track["path"] == text(&base.join(to)) && track["rating"] == stars));
+
+            let undo = UndoMoveRequest {
+                from_path: text(&base.join(to)),
+                to_path: text(&base.join(from)),
+            };
+            assert_eq!(undo_move(undo), Ok(true));
+            assert_eq!(fs::read(base.join(from)).unwrap(), content);
+            assert!(!base.join(to).exists());
+        }
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn a_taken_name_in_the_other_incoming_folder_is_numbered() {
+        let base = two_libraries("other-taken", &["e/00_NEW_IN/x.mp3"]);
+        fs::write(base.join("c/00 New/x.mp3"), "there first").unwrap();
+
+        let moved = to_other(&base, Library::Electronic, "e/00_NEW_IN/x.mp3");
+
+        assert_eq!(moved, Ok(base.join("c/00 New/x (1).mp3")));
+        assert!(base.join("c/00 New/x (1).mp3").is_file());
+        assert_eq!(
+            fs::read(base.join("c/00 New/x.mp3")).unwrap(),
+            b"there first"
+        );
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn a_move_to_a_library_that_is_not_ready_is_refused_and_creates_nothing() {
+        let base = temp_library(
+            "other-refused",
+            &["e/00 New/x.mp3", "e/Pop/2020/y.mp3", "bare/Pop/a.mp3"],
+        );
+        let refused = |other: &str, path: &str| {
+            let error = move_to_other_library(
+                Library::Electronic,
+                text(&base.join("e")),
+                Some(text(&base.join(other))),
+                text(&base.join(path)),
+            )
+            .err()
+            .unwrap();
+            assert!(base.join(path).is_file(), "{error}");
+            error
+        };
+        assert_eq!(
+            refused("gone", "e/00 New/x.mp3"),
+            "Commercial's folder was not found. Connect its disk, or switch to Commercial and choose a folder."
+        );
+        assert!(!base.join("gone").exists());
+        assert_eq!(
+            refused("bare", "e/00 New/x.mp3"),
+            "Commercial has no incoming folder. Switch to Commercial and create 00 New first."
+        );
+        assert_eq!(names(&base.join("bare")), ["Pop"]);
+        for overlapping in ["e", "e/Pop", ""] {
+            assert!(refused(overlapping, "e/00 New/x.mp3").contains("overlaps"));
+        }
+        fs::create_dir_all(base.join("c/00 New")).unwrap();
+        for outside in ["e/Pop/2020/y.mp3", "e/00 New/../Pop/2020/y.mp3"] {
+            assert!(refused("c", outside).contains("incoming folder"));
+        }
+        assert!(names(&base.join("c/00 New")).is_empty());
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    fn names(dir: &Path) -> Vec<String> {
+        fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().to_string())
+            .collect()
     }
 }

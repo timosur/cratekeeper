@@ -1,8 +1,9 @@
 import { useEffect, useMemo } from 'react'
 import { ActionLog } from './ActionLog'
+import { Actions } from './Actions'
 import { Deck } from './Deck'
 import { GenrePads } from './GenrePads'
-import { createGenre, deleteIncomingTrack, moveIncomingTrack, rateIncomingTrack, undoLast } from '../../library/libraryActions'
+import { createGenre, deleteIncomingTrack, moveIncomingTrack, moveToOtherLibrary, rateIncomingTrack, refusedWhileMoving, undoLast } from '../../library/libraryActions'
 import type { LibraryContext } from '../../library/libraryContext'
 import { MoveYear } from './MoveYear'
 import { RatingStars } from '../../shared/RatingStars'
@@ -46,7 +47,7 @@ type Props = {
 export function SortPage({ ctx, shown, list, selectedTrack, player, actionLog }: Props) {
   const { data, setStatus } = ctx
   const { genres, selectedIndex, setSelectedIndex } = data
-  const { hasYears } = LIBRARIES[ctx.libraryId]
+  const { hasYears, other } = LIBRARIES[ctx.libraryId]
   const year = useMoveYear(ctx, selectedTrack)
   const { tagYear, moveYear, needsYear, needsRating } = moveRequirements(selectedTrack, year.manualYear, hasYears)
   const slots = useMemo(() => [...genres].sort(byName).slice(0, SLOT_COUNT), [genres])
@@ -62,16 +63,24 @@ export function SortPage({ ctx, shown, list, selectedTrack, player, actionLog }:
   const selectPrevious = () => setSelectedIndex((idx) => Math.max(idx - 1, 0))
 
   const moveSelected = async (genre: string | undefined) => {
-    if (!selectedTrack || !genre) return
+    if (!selectedTrack || !genre || refusedWhileMoving(ctx, selectedTrack.path)) return
     if (needsYear) setStatus('A four-digit move year is required to move this track.')
     else if (needsRating) setStatus('Rate the track before moving it.')
     else await moveIncomingTrack(ctx, selectedTrack, genre.trim(), (hasYears && moveYear) || '')
   }
 
   const deleteSelected = async () => {
-    if (!selectedTrack) return
+    if (!selectedTrack || refusedWhileMoving(ctx, selectedTrack.path)) return
     player.unload()
     await deleteIncomingTrack(ctx, selectedTrack)
+  }
+
+  const moveSelectedAcross = async () => {
+    // Checked first: a refused second move must leave playback alone.
+    if (!selectedTrack || refusedWhileMoving(ctx)) return
+    // Not unload: after a refused or failed move the track stays selected and has to play.
+    player.hold()
+    await moveToOtherLibrary(ctx, selectedTrack)
   }
 
   const deleteKey = () => void deleteSelected()
@@ -160,29 +169,14 @@ export function SortPage({ ctx, shown, list, selectedTrack, player, actionLog }:
           onCreate={(name) => createGenre(ctx, name)}
         />
 
-        <div className={sort.section}>
-          <h3 className={sort.sectionLabel}>Actions</h3>
-          <div className={styles.actions}>
-            <button type="button" onClick={() => void undoLast(ctx)} disabled={ctx.undoStack.length === 0}>
-              <svg viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M6 3 2.5 6.5 6 10M3 6.5h6.5a4 4 0 0 1 0 8H7" />
-              </svg>
-              Undo <kbd>⌘Z</kbd>
-            </button>
-            <button
-              type="button"
-              className="danger"
-              onClick={() => void deleteSelected()}
-              disabled={!selectedTrack}
-              title="Moves the file to _BACKUP_ORGANIZE/_TRASH"
-            >
-              <svg viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.8 6.5v4.5M9.2 6.5v4.5" />
-              </svg>
-              Delete <kbd>Del</kbd>
-            </button>
-          </div>
-        </div>
+        <Actions
+          otherLabel={LIBRARIES[other].label}
+          canUndo={ctx.undoStack.length > 0}
+          hasTrack={!!selectedTrack}
+          onUndo={() => void undoLast(ctx)}
+          onMoveAcross={() => void moveSelectedAcross()}
+          onDelete={() => void deleteSelected()}
+        />
 
         <ActionLog actionLog={actionLog} />
       </section>

@@ -14,9 +14,12 @@ export function usePlayer(selectedTrack: TrackInfo | undefined, pageRef: RefObje
   const [bands, setBands] = useState<Uint8Array | null>(null)
   const [isPlaying, setIsPlaying] = useState(false)
   const [audioReady, setAudioReady] = useState(false)
+  // Set while the track still loads, so it does not start by itself.
+  const heldRef = useRef(false)
   const selectedPath = selectedTrack?.path
 
   useEffect(() => {
+    heldRef.current = false
     if (!waveRef.current || !selectedTrack) {
       wsRef.current?.destroy()
       wsRef.current = null
@@ -50,7 +53,7 @@ export function usePlayer(selectedTrack: TrackInfo | undefined, pageRef: RefObje
     ws.on('ready', () => {
       setAudioReady(true)
       // Sort stays mounted behind the other screens; it must not start playing there.
-      const autoplay = pageRef.current === 'sort'
+      const autoplay = pageRef.current === 'sort' && !heldRef.current
       setStatus(`Loaded: ${selectedTrack.file_name}${autoplay ? ' (autoplay)' : ''}`, 'sort')
       if (!autoplay) return
       void Promise.resolve(ws.play()).catch((error) => {
@@ -117,6 +120,11 @@ export function usePlayer(selectedTrack: TrackInfo | undefined, pageRef: RefObje
     toggle: () => void wsRef.current?.playPause(),
     skip: (seconds: number) => wsRef.current?.skip(seconds),
     pause: () => wsRef.current?.pause(),
+    /** Pauses and cancels the autoplay; the track can still be played by hand. */
+    hold: () => {
+      heldRef.current = true
+      wsRef.current?.pause()
+    },
     unload,
   }
 }

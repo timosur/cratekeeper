@@ -85,6 +85,13 @@ export function filterTracks(tracks: TrackInfo[], search: string, sortMode: Sort
   })
 }
 
+/** The selected index once `path` has left the shown list: the same track stays selected, or the next one if it left. */
+export function indexWithout(shown: TrackInfo[], index: number, path: string) {
+  const selected = Math.min(index, Math.max(shown.length - 1, 0))
+  const removed = shown.findIndex((track) => track.path === path)
+  return removed >= 0 && removed < selected ? selected - 1 : selected
+}
+
 const fourDigits = (year?: string) => (year && /^\d{4}$/.test(year) ? year : undefined)
 
 /** What a track still needs before it can move into a genre. A typed year wins over the tag. */

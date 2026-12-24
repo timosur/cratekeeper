@@ -1,6 +1,6 @@
 import type { RefObject } from 'react'
 import type { SetStatus as RowSetStatus } from '../shared/TrackRow'
-import type { ActionEntry, LibraryId, Page, UndoEntry } from '../shared/tracks'
+import type { ActionEntry, LibraryId, Page, TrackInfo, UndoEntry } from '../shared/tracks'
 import type { LibraryData } from './useLibraryData'
 
 /** Reports on the shown screen, or on the one named in `on`. */
@@ -12,11 +12,15 @@ export type LibraryContext = {
   root: string
   page: Page
   data: LibraryData
+  /** The Sort screen's list as last rendered, for actions that finish long after they started. */
+  shownTracksRef: RefObject<TrackInfo[]>
   undoStack: UndoEntry[]
   setUndoStack: (update: (stack: UndoEntry[]) => UndoEntry[]) => void
   appendAction: (entry: Omit<ActionEntry, 'id' | 'at'>) => void
   showToast: (message: string) => void
   setStatus: SetStatus
+  /** A toast that also shows after the user switched libraries; for failures that must not get lost. */
+  onToast: (message: string) => void
   /** False once the user switched to the other library. */
   mountedRef: RefObject<boolean>
 }
