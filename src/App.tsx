@@ -827,7 +827,7 @@ function App() {
       <header className="topbar">
         <div className="brand">
           <Logo live={isPlaying} />
-          <h1>Genre Sorter</h1>
+          <h1>Cratekeeper</h1>
         </div>
         <div className="root-form">
           <span className="root-label">Root</span>

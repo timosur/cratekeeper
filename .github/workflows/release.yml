@@ -34,7 +34,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: ${{ github.ref_name }}
-          releaseName: Genre Sorter ${{ github.ref_name }}
+          releaseName: Cratekeeper ${{ github.ref_name }}
           releaseBody: |
             Download the `.dmg` for your Mac: `aarch64` for Apple Silicon (M1 and later), `x64` for Intel.
             Installation steps are in the README.

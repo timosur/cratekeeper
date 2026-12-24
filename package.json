@@ -1,5 +1,5 @@
 {
-  "name": "genre-sorter",
+  "name": "cratekeeper",
   "private": true,
   "license": "GPL-3.0-or-later",
   "version": "0.0.0",
@@ -11,7 +11,7 @@
     "preview": "vite preview",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
-    "export:app": "tauri build --bundles app && rm -rf \"/Applications/Genre Sorter.app\" && ditto \"src-tauri/target/release/bundle/macos/Genre Sorter.app\" \"/Applications/Genre Sorter.app\""
+    "export:app": "tauri build --bundles app && rm -rf \"/Applications/Genre Sorter.app\" \"/Applications/Cratekeeper.app\" && ditto src-tauri/target/release/bundle/macos/Cratekeeper.app /Applications/Cratekeeper.app"
   },
   "dependencies": {
     "@tauri-apps/api": "2.11.1",

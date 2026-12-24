@@ -18,14 +18,16 @@ use walkdir::WalkDir;
 /// Tried first when the user has not set a root.
 const DEFAULT_ROOT_IN_HOME: &str = "Music/Library/Electronic";
 const INCOMING_CANDIDATES: [&str; 2] = ["00 New", "00_NEW_IN"];
-const SKIP_TOP_LEVEL: [&str; 7] = [
+const SKIP_TOP_LEVEL: [&str; 9] = [
     "00 New",
     "00_NEW_IN",
     "01 App",
     "Genre Sorter.app",
+    "Cratekeeper.app",
     "_REKORDBOX_M3U",
     "_BACKUP_ORGANIZE",
     "genre-sorter",
+    "cratekeeper",
 ];
 const MEDIA_EXTENSIONS: [&str; 6] = ["mp3", "m4a", "wav", "aiff", "flac", "ogg"];
 
@@ -331,7 +333,7 @@ fn lookup_release_year(
     );
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(15))
-        .user_agent(concat!("GenreSorter/", env!("CARGO_PKG_VERSION"), " ( https://github.com/timosur/genre-sorter )"))
+        .user_agent(concat!("Cratekeeper/", env!("CARGO_PKG_VERSION"), " ( https://github.com/timosur/cratekeeper )"))
         .build()
         .map_err(|e| e.to_string())?;
     progress(format!("Searching MusicBrainz for \"{title}\" by {artist}…"));
@@ -886,7 +888,7 @@ fn build_rekordbox_xml(known_tracks: &[TrackInfo], playlists: &[Playlist]) -> St
     let mut output = String::new();
     output.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
     output.push_str("<DJ_PLAYLISTS Version=\"1.0.0\">\n");
-    output.push_str("  <PRODUCT Name=\"Genre Sorter\" Version=\"0.1.0\"/>\n");
+    output.push_str("  <PRODUCT Name=\"Cratekeeper\" Version=\"0.1.0\"/>\n");
     output.push_str("  <COLLECTION Entries=\"");
     output.push_str(&known_tracks.len().to_string());
     output.push_str("\">\n");
@@ -1424,7 +1426,7 @@ mod tests {
 
     #[test]
     fn three_band_overview_has_1200_columns() {
-        let path = std::env::temp_dir().join(format!("genre-sorter-wave-{}.wav", std::process::id()));
+        let path = std::env::temp_dir().join(format!("cratekeeper-wave-{}.wav", std::process::id()));
         // One second of a 440 Hz tone, 16-bit stereo, so every band has something to show.
         let frames: Vec<i16> = (0..44_100)
             .flat_map(|i| {
@@ -1456,9 +1458,10 @@ mod tests {
     }
 
     #[test]
-    fn genre_sorter_bundle_is_not_a_genre() {
-        let root = std::env::temp_dir().join(format!("genre-sorter-test-{}", std::process::id()));
+    fn app_bundles_are_not_genres() {
+        let root = std::env::temp_dir().join(format!("cratekeeper-test-{}", std::process::id()));
         fs::create_dir_all(root.join("Genre Sorter.app")).unwrap();
+        fs::create_dir_all(root.join("Cratekeeper.app")).unwrap();
         fs::create_dir_all(root.join("Techno")).unwrap();
 
         assert_eq!(discover_genres(&root).unwrap(), vec!["Techno"]);
@@ -1468,7 +1471,7 @@ mod tests {
 
     #[test]
     fn rekordbox_db_export_files_tracks_and_reruns_cleanly() {
-        let dir = std::env::temp_dir().join(format!("genre-sorter-db-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("cratekeeper-db-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("db")).unwrap();
         let location = rbl_db::fixture::build(&dir.join("db"), Default::default()).unwrap();
@@ -1613,7 +1616,7 @@ mod tests {
 
     #[test]
     fn duplicates_are_same_file_names_across_genre_year_folders() {
-        let root = std::env::temp_dir().join(format!("genre-sorter-dupes-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("cratekeeper-dupes-{}", std::process::id()));
         for (dir, name) in [("House/2024", "a.mp3"), ("Techno/2023", "A.mp3"), ("House/2024", "b.mp3")] {
             fs::create_dir_all(root.join(dir)).unwrap();
             fs::write(root.join(dir).join(name), b"").unwrap();
@@ -1629,7 +1632,7 @@ mod tests {
 
     #[test]
     fn configured_root_is_used_or_refused_never_replaced() {
-        let root = std::env::temp_dir().join(format!("genre-sorter-root-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("cratekeeper-root-{}", std::process::id()));
         fs::create_dir_all(root.join("00 New")).unwrap();
 
         let found = detect_library_root(Some(root.to_string_lossy().to_string())).unwrap();
@@ -1657,7 +1660,7 @@ mod tests {
 
     #[test]
     fn mp3_rating_round_trips_and_keeps_other_tags() {
-        let dir = std::env::temp_dir().join(format!("genre-sorter-mp3-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("cratekeeper-mp3-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("track.mp3");
         // MPEG-1 Layer III, 128 kbps, 44.1 kHz: 417-byte frames of silence.
@@ -1686,7 +1689,7 @@ mod tests {
 
     #[test]
     fn rated_mp3_carries_its_stars_into_rekordbox_on_import() {
-        let dir = std::env::temp_dir().join(format!("genre-sorter-fav-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("cratekeeper-fav-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("db")).unwrap();
         let location = rbl_db::fixture::build(&dir.join("db"), Default::default()).unwrap();

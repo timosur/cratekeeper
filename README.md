@@ -1,19 +1,24 @@
-# Genre Sorter
+# Cratekeeper
 
-Keyboard-first macOS app that sorts new tracks from `00 New` (or `00_NEW_IN`) into `Genre/Year` folders and files them into your rekordbox library as a Genre folder with one playlist per year.
+Keyboard-first macOS app for DJs who play both digital and vinyl:
 
-![Genre Sorter: incoming tracks on the left, the loaded track with BPM, key, time and target year in the middle, colour-coded genre pads below, track info on the right](docs/screenshot.png)
+- **Sort** new tracks from `00 New` (or `00_NEW_IN`) into `Genre/Year` folders and file them into your rekordbox library as a Genre folder with one playlist per year.
+- **Add vinyl**: look up a record on Discogs and turn each track into a short MP3 snippet tagged with the record's ID (`[VINYL 000123-A1]`), so your vinyls are sorted the same way and you can find the record on the shelf straight from the CDJ.
+
+Cratekeeper was called Genre Sorter up to v0.5.0.
+
+![Cratekeeper: incoming tracks on the left, the loaded track with BPM, key, time and target year in the middle, colour-coded genre pads below, track info on the right](docs/screenshot.png)
 
 ## Install
 
-1. Open the [latest release](https://github.com/timosur/genre-sorter/releases/latest) and download the `.dmg` for your Mac:
+1. Open the [latest release](https://github.com/timosur/cratekeeper/releases/latest) and download the `.dmg` for your Mac:
    - `aarch64` for Apple Silicon (M1 and later)
    - `x64` for Intel
-2. Open the `.dmg` and drag **Genre Sorter** into **Applications**.
+2. Open the `.dmg` and drag **Cratekeeper** into **Applications**. Updating from Genre Sorter? Delete the old `Genre Sorter.app`; your settings carry over.
 3. The app is not signed by Apple, so macOS blocks it on first launch. Allow it once in Terminal:
 
    ```bash
-   xattr -dr com.apple.quarantine "/Applications/Genre Sorter.app"
+   xattr -dr com.apple.quarantine "/Applications/Cratekeeper.app"
    ```
 
    Or try to open it once, then click **Open Anyway** under **System Settings → Privacy & Security**.

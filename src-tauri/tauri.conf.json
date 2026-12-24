@@ -1,6 +1,6 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "Genre Sorter",
+  "productName": "Cratekeeper",
   "version": "0.5.0",
   "identifier": "timosur.genre-sorter",
   "build": {
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Genre Sorter",
+        "title": "Cratekeeper",
         "width": 1440,
         "height": 900,
         "minWidth": 960,
