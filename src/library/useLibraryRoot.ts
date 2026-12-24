@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useEffect, useState } from 'react'
 import type { SetStatus } from './libraryContext'
-import { LIBRARIES, type LibraryId } from '../shared/tracks'
+import { LIBRARIES, statusAfterRescan, type LibraryId } from '../shared/tracks'
 
 type DetectedRoot = { root: string; incoming_dir_name: string; status: 'ready' | 'no_incoming' | 'missing' }
 
@@ -60,7 +60,7 @@ export function useLibraryRoot({ libraryId, root, setRoot, refresh, setStatus, o
       setIncomingName(detected.incoming_dir_name)
       await refresh(detected.root)
     } catch (error) {
-      setStatus(String(error))
+      setStatus((current) => statusAfterRescan(current, String(error)))
     } finally {
       setIsLoading(false)
     }
@@ -92,9 +92,9 @@ export function useLibraryRoot({ libraryId, root, setRoot, refresh, setStatus, o
     setStatus('Rescanning…')
     try {
       await refresh()
-      setStatus('')
+      setStatus((current) => statusAfterRescan(current, ''))
     } catch (error) {
-      setStatus(String(error))
+      setStatus((current) => statusAfterRescan(current, String(error)))
     }
   }
 

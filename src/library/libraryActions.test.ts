@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { filterTracks, type DuplicateCopy, type TrackInfo, type UndoEntry } from '../shared/tracks.ts'
-import { deleteIncomingTrack, deleteLibraryTrack, moveIncomingTrack, moveBackToSorting, moveToOtherLibrary, rateIncomingTrack, rateLibraryTrack, rateUnrated, undoLast } from './libraryActions.ts'
+import { invoke } from '@tauri-apps/api/core'
+import { deleteIncomingTrack, deleteLibraryTrack, exportDb, exportXml, keepDuplicate, moveBackToSorting, moveIncomingTrack, moveToOtherLibrary, rateIncomingTrack, rateLibraryTrack, rateUnrated, undoLast } from './libraryActions.ts'
 import type { LibraryContext } from './libraryContext.ts'
 
 /** Answers `invoke` in place of the Tauri backend. */
@@ -349,6 +350,177 @@ void test('a failed refresh after moving back to sorting is not reported as a fa
 
   assert.equal(ctx.undoStack.length, 1)
   assert.deepEqual(status, ['Back to sorting: x.mp3', 'Reading the library failed: Permission denied'])
+})
+
+/** One track in House and Techno; `found` is what the next duplicate check answers. */
+function duplicateContext() {
+  Object.assign(globalThis, { document: { querySelectorAll: () => [] } })
+  const copy = (genre: string) => ({ genre, year: '2019', track: { path: `/m/${genre}/2019/x.mp3`, file_name: 'x.mp3', title: 'X' } }) as DuplicateCopy
+  const [house, techno] = [copy('House'), copy('Techno')]
+  const { ctx, status } = context([])
+  const toasts: string[] = []
+  ctx.showToast = (message) => toasts.push(message)
+  ctx.data.loadUnrated = async () => {}
+  // As in useLibraryData: a failed check says why and answers nothing.
+  ctx.data.loadDuplicates = async () => {
+    try {
+      return await invoke<DuplicateCopy[][]>('find_duplicates')
+    } catch (error) {
+      ctx.setStatus(`Duplicate check failed: ${String(error)}`)
+      return undefined
+    }
+  }
+  const found = { groups: [[house, techno]] as DuplicateCopy[][], error: '', moveError: '' }
+  const trashed: string[] = []
+  mockInvoke((command, args) => {
+    if (command === 'find_duplicates') {
+      if (found.error) throw found.error
+      return found.groups
+    }
+    if (found.moveError) throw found.moveError
+    const { source_path: path } = args.request as { source_path: string }
+    trashed.push(path)
+    return { status: 'moved', moved_to: `/m/trash${path}` }
+  })
+  return { ctx, status, toasts, trashed, found, house, techno, group: [house, techno] }
+}
+
+void test('a second click on the other copy while resolving trashes nothing', async () => {
+  const { ctx, trashed, house, techno, group } = duplicateContext()
+
+  await Promise.all([keepDuplicate(ctx, group, house), keepDuplicate(ctx, group, techno)])
+
+  assert.deepEqual(trashed, [techno.track.path])
+})
+
+void test('keeping one copy of an unchanged group trashes only the others, one undo step each', async () => {
+  const { ctx, toasts, trashed, found, house, techno, group } = duplicateContext()
+  const pop = { ...techno, genre: 'Pop', track: { ...techno.track, path: '/m/Pop/2019/x.mp3' } }
+  const three = [...group, pop]
+  found.groups = [[pop, house, techno]]
+
+  await keepDuplicate(ctx, three, house)
+
+  assert.deepEqual(trashed, [techno.track.path, pop.track.path])
+  assert.deepEqual(ctx.undoStack, [
+    { from_path: `/m/trash${pop.track.path}`, to_path: pop.track.path },
+    { from_path: `/m/trash${techno.track.path}`, to_path: techno.track.path },
+  ])
+  assert.match(toasts.at(-1) ?? '', /2 copies moved to trash/)
+})
+
+void test('a group that has changed since it was listed trashes nothing and says so', async () => {
+  const { ctx, status, toasts, trashed, found, house, techno, group } = duplicateContext()
+  const other = { ...techno, track: { ...techno.track, path: '/m/Techno/2019/y.mp3' } }
+  for (const groups of [[], [[house, other]], [[house, techno, other]]]) {
+    found.groups = groups
+    await keepDuplicate(ctx, group, house)
+    assert.equal(status.at(-1), 'Duplicates have changed. Check the list and try again.')
+    assert.equal(toasts.at(-1), status.at(-1))
+  }
+  assert.deepEqual(trashed, [])
+})
+
+void test('a failed check before resolving trashes nothing, keeps its reason shown and allows another try', async () => {
+  const { ctx, status, trashed, found, house, techno, group } = duplicateContext()
+  found.error = 'Permission denied'
+
+  await keepDuplicate(ctx, group, house)
+
+  assert.deepEqual(trashed, [])
+  assert.deepEqual(status, ['Duplicate check failed: Permission denied'])
+
+  found.error = ''
+  await keepDuplicate(ctx, group, house)
+  assert.deepEqual(trashed, [techno.track.path])
+})
+
+void test('a failed check after resolving is not overwritten by the result', async () => {
+  const { ctx, status, toasts, found, house, group } = duplicateContext()
+  let checks = 0
+  const check = ctx.data.loadDuplicates
+  ctx.data.loadDuplicates = async () => {
+    if (++checks === 2) found.error = 'Permission denied'
+    return check()
+  }
+
+  await keepDuplicate(ctx, group, house)
+
+  assert.equal(status.at(-1), 'Duplicate check failed: Permission denied')
+  assert.equal(toasts.at(-1), 'Resolved: X kept in House/2019, 1 copy moved to trash')
+})
+
+void test('a failed trash move says why and allows another try', async () => {
+  const { ctx, toasts, trashed, found, house, techno, group } = duplicateContext()
+  found.moveError = 'No space left on device'
+
+  await keepDuplicate(ctx, group, house)
+  assert.equal(toasts.at(-1), 'Resolving duplicate failed: No space left on device')
+
+  found.moveError = ''
+  await keepDuplicate(ctx, group, house)
+  assert.deepEqual(trashed, [techno.track.path])
+})
+
+void test('nothing is deleted or undone while a duplicate is being resolved, and both work again afterwards', async () => {
+  for (const end of ['finish', 'fail'] as const) {
+    const { ctx, status, toasts, house, group } = duplicateContext()
+    ctx.data.loadDuplicates = async () => [group]
+    ctx.data.loadLibrary = async () => {}
+    ctx.data.setLibrary = ctx.data.setTracks = () => {}
+    ctx.appendAction = () => {}
+    ctx.undoStack = [entry('a.mp3')]
+    const commands: string[] = []
+    const held = { finish: () => {}, fail: (_reason: string) => {} }
+    mockInvoke((command) => {
+      commands.push(command)
+      if (commands.length > 1) return command === 'undo_move' ? true : { status: 'moved', moved_to: '/m/trash/x.mp3' }
+      return new Promise((resolve, reject) => {
+        held.finish = () => resolve({ status: 'moved', moved_to: '/m/trash/x.mp3' })
+        held.fail = reject
+      })
+    })
+    const running = keepDuplicate(ctx, group, house)
+    // The check answers first, then the trash move is held.
+    await new Promise((resolve) => setImmediate(resolve))
+
+    await deleteLibraryTrack(ctx, house.track.path)
+    await undoLast(ctx)
+    assert.deepEqual(commands, ['execute_move'])
+    assert.deepEqual(status, Array(2).fill('Still resolving a duplicate. Try again in a moment.'))
+    assert.deepEqual(toasts, status)
+    assert.equal(ctx.undoStack.length, 1)
+
+    held[end]('No space left on device')
+    await running
+    commands.splice(0, commands.length, 'resolved')
+    await deleteLibraryTrack(ctx, house.track.path)
+    await undoLast(ctx)
+    assert.deepEqual(commands, ['resolved', 'execute_move', 'undo_move'])
+  }
+})
+
+/** The toasts of both exports with the duplicate check in the given state. */
+async function exportToasts(duplicatesCheck: 'running' | 'done' | 'failed', duplicates: DuplicateCopy[][]) {
+  const { ctx } = context([])
+  const toasts: string[] = []
+  ctx.showToast = (message) => toasts.push(message)
+  Object.assign(ctx.data, { duplicatesCheck, duplicates })
+  mockInvoke(() => ({ refused: [] }))
+  await exportXml(ctx)
+  await exportDb(ctx)
+  return toasts
+}
+
+void test('an export before duplicates were checked says so', async () => {
+  const unchecked = "Duplicates haven't been checked, so the export may contain some. See Duplicates (⌘3)."
+  for (const check of ['running', 'failed'] as const) assert.deepEqual(await exportToasts(check, []), [unchecked, unchecked])
+})
+
+void test('an export after a check points at the duplicates only if there are any', async () => {
+  assert.deepEqual(await exportToasts('done', []), [])
+  const found = '1 duplicate track were exported as is. Resolve them under Duplicates (⌘3).'
+  assert.deepEqual(await exportToasts('done', [[]]), [found, found])
 })
 
 /** A Library screen listing one track with `rating` stars. */

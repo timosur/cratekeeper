@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { filterTracks, formatDuration, isIncoming, moveRequirements, restoreUnrated, statusSummary, trashPathFor, type DuplicateCopy, type TrackInfo } from './tracks.ts'
+import { duplicatesIntro, filterTracks, formatDuration, isIncoming, moveRequirements, openOtherFolder, restoreUnrated, statusAfterRescan, statusSummary, takeLatest, trashPathFor, withoutCheckFailure, type DuplicateCopy, type TrackInfo } from './tracks.ts'
 
 const track = (file_name: string, fields: Partial<TrackInfo> = {}): TrackInfo => ({
   path: `/m/00 New/${file_name}`,
@@ -68,7 +68,7 @@ void test('only the incoming folder and its subfolders count as incoming', () =>
 })
 
 void test('the status bar sums up the library', () => {
-  const state = { page: 'library', label: 'Electronic', notOpen: false, isLoading: false, incomingName: '00 New', trackCount: 1, duplicateCount: 0, unratedCount: null } as const
+  const state = { page: 'library', label: 'Electronic', notOpen: false, isLoading: false, incomingName: '00 New', trackCount: 1, duplicateCount: null, duplicatesError: null, unratedCount: null } as const
   const library = [
     { track: { file_name: 'a.mp3' }, location: '00 NEW' },
     { track: { file_name: '[VINYL 000001-A1] x.mp3' }, location: 'House/2020' },
@@ -78,6 +78,91 @@ void test('the status bar sums up the library', () => {
   assert.equal(statusSummary({ ...state, library, page: 'vinyls' }), 'Electronic: 1 record, 2 vinyl tracks')
   assert.equal(statusSummary({ ...state, library, page: 'sort' }), 'Electronic: 1 track to sort in 00 New')
   assert.equal(statusSummary({ ...state, library, page: 'unrated' }), 'Electronic: checking ratings…')
+  assert.equal(statusSummary({ ...state, library, page: 'duplicates' }), 'Electronic: checking for duplicates…')
+  assert.equal(statusSummary({ ...state, library, page: 'duplicates', duplicateCount: 0 }), 'Electronic: no duplicates')
+  assert.equal(statusSummary({ ...state, library, page: 'duplicates', duplicateCount: 2 }), 'Electronic: 2 duplicates to resolve')
+  // A failed check keeps its reason, also when the MP3s couldn't be read either.
+  for (const read of [library, null]) {
+    assert.equal(statusSummary({ ...state, library: read, page: 'duplicates', duplicatesError: 'Permission denied' }), 'Duplicate check failed: Permission denied')
+  }
+  assert.equal(statusSummary({ ...state, library, duplicatesError: 'Permission denied' }), 'Electronic: 3 MP3s, 2 sorted, 1 in 00 New')
   assert.equal(statusSummary({ ...state, library: null }), 'Electronic: reading the library…')
   assert.equal(statusSummary({ ...state, library: null, notOpen: true }), 'Electronic is not open')
+})
+
+void test('Duplicates says there are none only once a check has found nothing', () => {
+  assert.equal(duplicatesIntro('running', 0, 'Electronic'), 'Checking for duplicates…')
+  assert.equal(duplicatesIntro('failed', 0, 'Electronic'), 'The duplicate check failed. Rescan to try again.')
+  assert.equal(duplicatesIntro('done', 0, 'Electronic'), 'No duplicates in Electronic.')
+  assert.equal(duplicatesIntro('done', 0, 'Commercial'), 'No duplicates in Commercial.')
+})
+
+void test('Duplicates counts the tracks and warns about rekordbox cues', () => {
+  const advice =
+    'Listen and keep the right one; the other copies go to _BACKUP_ORGANIZE/_TRASH (⌘Z restores). Cues in rekordbox belong to one copy. If you keep a copy with another file name, they are lost at the next export.'
+  assert.equal(duplicatesIntro('done', 1, 'Electronic'), `1 track is in the library more than once. ${advice}`)
+  assert.equal(duplicatesIntro('done', 2, 'Electronic'), `2 tracks are in the library more than once. ${advice}`)
+})
+
+void test('an older check that answers last does not replace a newer answer', async () => {
+  const count = { current: 0 }
+  const taken: (string | null)[] = []
+  const take = (found: string | null) => taken.push(found)
+  let answer: (found: string) => void = () => {}
+  let fail: (error: Error) => void = () => {}
+  const slow = takeLatest(count, new Promise<string>((resolve) => (answer = resolve)), take)
+  const failing = takeLatest(count, new Promise<string>((_, reject) => (fail = reject)), take)
+  assert.equal(await takeLatest(count, Promise.resolve('new'), take), 'new')
+
+  answer('old')
+  fail(new Error('unreadable'))
+  // Each caller still gets its own answer.
+  assert.equal(await slow, 'old')
+  await assert.rejects(failing, /unreadable/)
+  assert.deepEqual(taken, ['new'])
+
+  await assert.rejects(takeLatest(count, Promise.reject<string>(new Error('gone')), take), /gone/)
+  assert.deepEqual(taken, ['new', null])
+})
+
+void test('a check of the folder opened before no longer counts once another folder is opened', async () => {
+  const checks = { root: '', current: 0 }
+  const taken: (string | null)[] = []
+  const take = (found: string | null) => taken.push(found)
+  assert.equal(openOtherFolder(checks, '/old'), true)
+  let answer: (found: string) => void = () => {}
+  const slow = takeLatest(checks, new Promise<string>((resolve) => (answer = resolve)), take)
+
+  assert.equal(openOtherFolder(checks, '/new'), true)
+  answer('old list')
+  await slow
+  assert.deepEqual(taken, [])
+})
+
+void test('opening the same folder again keeps its running check', async () => {
+  const checks = { root: '/m', current: 0 }
+  const taken: (string | null)[] = []
+  let answer: (found: string) => void = () => {}
+  const running = takeLatest(checks, new Promise<string>((resolve) => (answer = resolve)), (found) => taken.push(found))
+
+  assert.equal(openOtherFolder(checks, '/m'), false)
+  answer('list')
+  await running
+  assert.deepEqual(taken, ['list'])
+})
+
+void test('a failed duplicate check stays in the status bar when the rescan ends, with or without a scan error', () => {
+  const failed = 'Duplicate check failed: Permission denied'
+  assert.equal(statusAfterRescan(failed, ''), failed)
+  assert.equal(statusAfterRescan(failed, 'No such file or directory'), failed)
+})
+
+void test('a rescan without a failed duplicate check clears its progress or shows the scan error', () => {
+  assert.equal(statusAfterRescan('Rescanning…', ''), '')
+  assert.equal(statusAfterRescan('Rescanning…', 'No such file or directory'), 'No such file or directory')
+})
+
+void test('only the message of a failed duplicate check is cleared once it is outdated', () => {
+  assert.equal(withoutCheckFailure('Duplicate check failed: Permission denied'), '')
+  for (const other of ['', 'Rescanning…', 'Resolved: X kept in House/2019, 1 copy moved to trash']) assert.equal(withoutCheckFailure(other), other)
 })

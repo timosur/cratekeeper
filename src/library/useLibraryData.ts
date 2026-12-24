@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { useRef, useState } from 'react'
 import type { LibraryTrack } from '../screens/LibraryPage'
 import type { SetStatus } from './libraryContext'
-import type { DuplicateCopy, LibraryId, TrackInfo } from '../shared/tracks'
+import { checkFailedMessage, openOtherFolder, takeLatest, withoutCheckFailure, type DuplicateCopy, type LibraryId, type TrackInfo } from '../shared/tracks'
 
 type ScanResult = { tracks: TrackInfo[]; genres: string[]; incoming_path: string }
 
@@ -14,7 +14,10 @@ export function useLibraryData(libraryId: LibraryId, root: string, setStatus: Se
   const [selectedIndex, setSelectedIndex] = useState(0)
   const [library, setLibrary] = useState<LibraryTrack[] | null>(null)
   const libraryLoadRef = useRef({ latest: 0, pending: false })
-  const [duplicates, setDuplicates] = useState<DuplicateCopy[][]>([])
+  // null until the first check is done
+  const [duplicatesFound, setDuplicates] = useState<DuplicateCopy[][] | null>(null)
+  const [duplicatesError, setDuplicatesError] = useState<string | null>(null)
+  const duplicatesLoadRef = useRef({ root: '', current: 0 })
   // null until the first check is done
   const [unratedFound, setUnrated] = useState<DuplicateCopy[] | null>(null)
   const unratedLoadRef = useRef({ latest: 0, pending: false })
@@ -62,12 +65,18 @@ export function useLibraryData(libraryId: LibraryId, root: string, setStatus: Se
   }
 
   const loadDuplicates = async (rootPath = root) => {
+    // An action that started before another folder was opened.
+    if (rootPath !== duplicatesLoadRef.current.root) return undefined
+    setDuplicatesError(null)
     try {
-      const groups = await invoke<DuplicateCopy[][]>('find_duplicates', { request: { library: libraryId, root: rootPath } })
-      setDuplicates(groups)
-      return groups
+      const check = invoke<DuplicateCopy[][]>('find_duplicates', { request: { library: libraryId, root: rootPath } })
+      return await takeLatest(duplicatesLoadRef.current, check, (groups, error) => {
+        if (!groups) return setDuplicatesError(String(error))
+        setDuplicates(groups)
+        setStatus(withoutCheckFailure, 'duplicates')
+      })
     } catch (error) {
-      setStatus(`Duplicate check failed: ${String(error)}`, 'duplicates')
+      setStatus(checkFailedMessage(String(error)), 'duplicates')
       return undefined
     }
   }
@@ -80,15 +89,29 @@ export function useLibraryData(libraryId: LibraryId, root: string, setStatus: Se
     }
   }
 
-  const refresh = async (rootPath = root) => {
-    const result = await invoke<ScanResult>('scan_library', { request: { root: rootPath } })
-    setTracks(result.tracks)
-    setGenres(result.genres)
-    setSelectedIndex(0)
-    void loadLibrary(rootPath)
-    void loadUnrated(rootPath)
-    void loadDraftCount(rootPath)
-    await loadDuplicates(rootPath)
+  /** `opened` is the folder to read from now on; without it the open one is read again. */
+  const refresh = async (opened?: string) => {
+    const rootPath = opened ?? root
+    // The list of the folder open before must not stay, also if reading this one fails.
+    if (opened !== undefined && openOtherFolder(duplicatesLoadRef.current, opened)) {
+      setDuplicates(null)
+      setDuplicatesError(null)
+      setStatus(withoutCheckFailure, 'duplicates')
+    }
+    // Started first, so that it also runs, or says why not, when the scan fails.
+    const duplicatesChecked = loadDuplicates(rootPath)
+    // Waited for also when the scan fails, so that the caller reports after the check has.
+    try {
+      const result = await invoke<ScanResult>('scan_library', { request: { root: rootPath } })
+      setTracks(result.tracks)
+      setGenres(result.genres)
+      setSelectedIndex(0)
+      void loadLibrary(rootPath)
+      void loadUnrated(rootPath)
+      void loadDraftCount(rootPath)
+    } finally {
+      await duplicatesChecked
+    }
   }
 
   const unrated = unratedFound ?? []
@@ -106,7 +129,11 @@ export function useLibraryData(libraryId: LibraryId, root: string, setStatus: Se
     setLibrary,
     loadLibrary,
     recheckLibrary,
-    duplicates,
+    duplicates: duplicatesFound ?? [],
+    /** Why the first check of this folder failed. */
+    duplicatesError: duplicatesFound ? null : duplicatesError,
+    /** Of the first check: once one has answered, a later failure keeps its list. */
+    duplicatesCheck: duplicatesFound ? ('done' as const) : duplicatesError !== null ? ('failed' as const) : ('running' as const),
     loadDuplicates,
     unrated,
     unratedChecked: unratedFound !== null,

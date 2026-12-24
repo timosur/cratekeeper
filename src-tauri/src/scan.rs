@@ -6,7 +6,9 @@ use crate::library::{
 use crate::tags::{file_stars, track_info_from_path, TrackInfo};
 use crate::vinyl::library_files;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::time::Duration;
 use walkdir::WalkDir;
 
 #[derive(Serialize)]
@@ -28,7 +30,7 @@ pub(crate) struct SortedRequest {
     pub(crate) root: String,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub(crate) struct DuplicateCopy {
     genre: String,
     year: String,
@@ -65,44 +67,110 @@ pub(crate) fn scan_library(request: ScanRequest) -> Result<ScanResult, String> {
     })
 }
 
-/// Files with the same name (case ignored) in more than one Genre/Year folder, or genre for Commercial.
-#[tauri::command]
+/// Lengths of copies may differ by this much.
+const MAX_LENGTH_DIFFERENCE_MS: u128 = 2000;
+
+/// Indexes of the files that share artist, title and length; case and surrounding spaces are ignored.
+fn tag_matches(tracks: &[DuplicateCopy]) -> Vec<Vec<usize>> {
+    let mut by_tags: BTreeMap<(String, String), Vec<(u128, usize)>> = Default::default();
+    let key = |tag: &Option<String>| {
+        tag.as_deref()
+            .map(|t| t.trim().to_lowercase())
+            .filter(|t| !t.is_empty())
+    };
+    for (index, copy) in tracks.iter().enumerate() {
+        let track = &copy.track;
+        let length = track
+            .duration_seconds
+            .map(|s| Duration::from_secs_f64(s).as_millis())
+            .filter(|ms| *ms > 0);
+        if let (Some(artist), Some(title), Some(length)) =
+            (key(&track.artist), key(&track.title), length)
+        {
+            by_tags
+                .entry((artist, title))
+                .or_default()
+                .push((length, index));
+        }
+    }
+    let mut groups = Vec::new();
+    for mut files in by_tags.into_values() {
+        files.sort_unstable();
+        // Measured from the shortest file of the group, so that small steps don't add up.
+        let mut shortest = 0;
+        let mut group = Vec::new();
+        for (length, index) in files {
+            if group.is_empty() || length - shortest > MAX_LENGTH_DIFFERENCE_MS {
+                groups.push(std::mem::take(&mut group));
+                shortest = length;
+            }
+            group.push(index);
+        }
+        groups.push(group);
+    }
+    groups.retain(|group| group.len() > 1);
+    for group in &mut groups {
+        group.sort_unstable();
+    }
+    groups
+}
+
+/// Sorted tracks that share their file name (case ignored; for Commercial only across genres),
+/// or their artist, title and length.
+// async: reads the tags of every sorted track, so it must not block the window.
+#[tauri::command(async)]
 pub(crate) fn find_duplicates(request: SortedRequest) -> Result<Vec<Vec<DuplicateCopy>>, String> {
     let root = PathBuf::from(&request.root);
     let mut genres = discover_genres(&root)?;
     genres.sort();
-    let mut by_name: std::collections::BTreeMap<String, Vec<(String, String, PathBuf)>> =
-        Default::default();
+    let mut files = Vec::new();
     for (genre, year, paths) in genre_year_tracks(request.library, &root, &genres)? {
-        for path in paths {
-            let name = path
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .to_lowercase();
-            by_name
-                .entry(name)
-                .or_default()
-                .push((genre.clone(), year.clone(), path));
-        }
+        files.extend(
+            paths
+                .into_iter()
+                .map(|path| (path, genre.clone(), year.clone())),
+        );
     }
-    // Tags are read only for the duplicates, not the whole library.
-    Ok(by_name
+    // Groups hold indexes into this list, so sorting them orders them by path.
+    files.sort();
+    let tracks: Vec<DuplicateCopy> = files
+        .into_iter()
+        .map(|(path, genre, year)| DuplicateCopy {
+            genre,
+            year,
+            track: track_info_from_path(&path),
+        })
+        .collect();
+
+    let mut by_name: BTreeMap<String, Vec<usize>> = Default::default();
+    for (index, copy) in tracks.iter().enumerate() {
+        by_name
+            .entry(copy.track.file_name.to_lowercase())
+            .or_default()
+            .push(index);
+    }
+    let mut groups: Vec<Vec<usize>> = by_name
         .into_values()
         .filter(|copies| match request.library {
             Library::Electronic => copies.len() > 1,
-            Library::Commercial => copies.iter().any(|(genre, _, _)| *genre != copies[0].0),
+            Library::Commercial => copies
+                .iter()
+                .any(|&i| tracks[i].genre != tracks[copies[0]].genre),
         })
-        .map(|copies| {
-            copies
-                .into_iter()
-                .map(|(genre, year, path)| DuplicateCopy {
-                    genre,
-                    year,
-                    track: track_info_from_path(&path),
-                })
-                .collect()
-        })
+        .chain(tag_matches(&tracks))
+        .collect();
+    groups.sort();
+    groups.dedup();
+    // Overlapping groups stay apart: their files don't all match each other.
+    let contained = |group: &Vec<usize>| {
+        groups
+            .iter()
+            .any(|other| other != group && group.iter().all(|i| other.contains(i)))
+    };
+    Ok(groups
+        .iter()
+        .filter(|group| !contained(group))
+        .map(|group| group.iter().map(|&i| tracks[i].clone()).collect())
         .collect())
 }
 
@@ -166,9 +234,174 @@ mod tests {
     use super::*;
     use crate::library::Library;
     use crate::tags::write_mp3_rating;
-    use crate::test_support::{temp_library, text, write_mp3};
+    use crate::test_support::{temp_library, text, write_mp3, write_tagged_mp3, write_tags};
+    use lofty::tag::TagType;
 
     use std::fs;
+    use std::path::Path;
+
+    /// The file names of each group found.
+    fn duplicate_names(library: Library, root: &Path) -> Vec<Vec<String>> {
+        find_duplicates(SortedRequest {
+            library,
+            root: text(root),
+        })
+        .unwrap()
+        .iter()
+        .map(|g| g.iter().map(|c| c.track.file_name.clone()).collect())
+        .collect()
+    }
+
+    /// 8 kHz, 8 bit mono: 8 bytes are one millisecond.
+    fn write_wav(path: &Path, millis: u32) {
+        let data = millis * 8;
+        let mut wav = b"RIFF".to_vec();
+        wav.extend((36 + data).to_le_bytes());
+        wav.extend(b"WAVEfmt ");
+        wav.extend([16, 0, 0, 0, 1, 0, 1, 0]);
+        wav.extend(8000u32.to_le_bytes());
+        wav.extend(8000u32.to_le_bytes());
+        wav.extend([1, 0, 8, 0]);
+        wav.extend(b"data");
+        wav.extend(data.to_le_bytes());
+        wav.resize(wav.len() + data as usize, 128);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, wav).unwrap();
+        write_tags(path, TagType::Id3v2, "Artist", "Title");
+    }
+
+    #[test]
+    fn test_mp3_reads_back_its_artist_title_and_length() {
+        let root = temp_library("tagged", &[]);
+        let path = root.join("a.mp3");
+        write_tagged_mp3(&path, "Artist", "Title", 5);
+        let info = track_info_from_path(&path);
+        assert_eq!(info.artist.as_deref(), Some("Artist"));
+        assert_eq!(info.title.as_deref(), Some("Title"));
+        // lofty counts the last frame in full, so allow one frame of 26 ms.
+        assert!((info.duration_seconds.unwrap() - 5.0).abs() < 0.027);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn same_artist_title_and_length_are_duplicates_under_different_names() {
+        let root = temp_library("tag-dupes", &[]);
+        for (file, seconds) in [("House/2021/1_x.mp3", 5), ("House/2024/x.mp3", 5)] {
+            write_tagged_mp3(&root.join(file), "Artist", "Title", seconds);
+        }
+        assert_eq!(
+            duplicate_names(Library::Electronic, &root),
+            [["1_x.mp3", "x.mp3"]]
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn tag_duplicates_in_one_folder_ignore_case_and_surrounding_spaces() {
+        let root = temp_library("tag-folder", &[]);
+        write_tagged_mp3(&root.join("Pop/a.mp3"), "Artist", "Title", 5);
+        write_tagged_mp3(&root.join("Pop/b.mp3"), " ARTIST ", "title  ", 5);
+        assert_eq!(
+            duplicate_names(Library::Commercial, &root),
+            [["a.mp3", "b.mp3"]]
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn tag_duplicates_span_file_formats() {
+        let root = temp_library("tag-formats", &[]);
+        write_tagged_mp3(&root.join("Pop/a.mp3"), "Artist", "Title", 5);
+        write_wav(&root.join("Pop/b.wav"), 5000);
+        assert_eq!(
+            duplicate_names(Library::Commercial, &root),
+            [["a.mp3", "b.wav"]]
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn another_title_or_a_length_three_seconds_apart_is_not_a_duplicate() {
+        let root = temp_library("tag-other", &[]);
+        for (file, title, seconds) in [
+            ("Pop/a.mp3", "Dance Story (Original Mix)", 5),
+            ("Pop/b.mp3", "Dance Story (Timo Jahns Remix)", 5),
+            ("Pop/c.mp3", "Dance Story (Original Mix)", 8),
+        ] {
+            write_tagged_mp3(&root.join(file), "Artist", title, seconds);
+        }
+        assert!(duplicate_names(Library::Commercial, &root).is_empty());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn two_seconds_are_measured_from_the_shortest_copy() {
+        let root = temp_library("tag-chain", &[]);
+        // Path order differs from length order; 5.003 and 7.003 s are exactly 2 s apart.
+        write_wav(&root.join("Pop/a.wav"), 9003);
+        write_wav(&root.join("Pop/b.wav"), 7003);
+        write_wav(&root.join("Pop/c.wav"), 5003);
+        let found = find_duplicates(SortedRequest {
+            library: Library::Commercial,
+            root: text(&root),
+        })
+        .unwrap();
+        let lengths: Vec<Vec<_>> = found
+            .iter()
+            .map(|g| g.iter().map(|c| c.track.duration_seconds).collect())
+            .collect();
+        assert_eq!(lengths, [[Some(7.003), Some(5.003)]]);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn tracks_without_artist_title_or_length_match_by_name_only() {
+        let root = temp_library("tag-missing", &[]);
+        for (file, artist, title, seconds) in [
+            ("Pop/a.mp3", "", "Title", 5),
+            ("Pop/b.mp3", "", "Title", 5),
+            ("Pop/c.mp3", "Artist", " ", 5),
+            ("Pop/d.mp3", "Artist", " ", 5),
+        ] {
+            write_tagged_mp3(&root.join(file), artist, title, seconds);
+        }
+        for file in ["Pop/e.wav", "Pop/f.wav"] {
+            write_wav(&root.join(file), 0);
+        }
+        assert!(duplicate_names(Library::Commercial, &root).is_empty());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn copies_matching_by_name_and_tags_are_listed_once() {
+        let root = temp_library("tag-once", &[]);
+        for file in ["Pop/x.mp3", "Schlager/x.mp3"] {
+            write_tagged_mp3(&root.join(file), "Artist", "Title", 5);
+        }
+        assert_eq!(
+            duplicate_names(Library::Commercial, &root),
+            [["x.mp3", "x.mp3"]]
+        );
+        // A third copy under another name: the name pair is part of the larger group.
+        write_tagged_mp3(&root.join("Pop/y.mp3"), "Artist", "Title", 5);
+        assert_eq!(
+            duplicate_names(Library::Commercial, &root),
+            [["x.mp3", "y.mp3", "x.mp3"]]
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn name_and_tag_matches_of_one_file_stay_separate_groups() {
+        let root = temp_library("tag-overlap", &["House/2020/x.mp3"]);
+        write_tagged_mp3(&root.join("House/2021/x.mp3"), "Artist", "Title", 5);
+        write_tagged_mp3(&root.join("House/2021/c.mp3"), "Artist", "Title", 5);
+        assert_eq!(
+            duplicate_names(Library::Electronic, &root),
+            [["x.mp3", "x.mp3"], ["c.mp3", "x.mp3"]]
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn duplicates_are_same_file_names_across_genre_year_folders() {

@@ -115,6 +115,49 @@ export function restoreUnrated(current: DuplicateCopy[], rated: DuplicateCopy, i
   return [...others.slice(0, index), rated, ...others.slice(index)]
 }
 
+/**
+ * For checks that may overlap: the caller always gets its own answer, `take` only the one of the
+ * check started last, null when that one failed.
+ */
+export async function takeLatest<T>(started: { current: number }, check: Promise<T>, take: (found: T | null, error?: unknown) => void) {
+  const load = ++started.current
+  try {
+    const found = await check
+    if (load === started.current) take(found)
+    return found
+  } catch (error) {
+    if (load === started.current) take(null, error)
+    throw error
+  }
+}
+
+/** The text above the duplicate shown; only a finished check can say there are none. */
+export function duplicatesIntro(check: 'running' | 'done' | 'failed', count: number, label: string) {
+  if (check === 'running') return 'Checking for duplicates…'
+  if (check === 'failed') return 'The duplicate check failed. Rescan to try again.'
+  if (!count) return `No duplicates in ${label}.`
+  return `${count} track${count > 1 ? 's are' : ' is'} in the library more than once. Listen and keep the right one; the other copies go to _BACKUP_ORGANIZE/_TRASH (⌘Z restores). Cues in rekordbox belong to one copy. If you keep a copy with another file name, they are lost at the next export.`
+}
+
+/** Opens `root` for checks run by takeLatest: true if it is another folder, whose running checks then no longer count. */
+export function openOtherFolder(checks: { root: string; current: number }, root: string) {
+  if (checks.root === root) return false
+  checks.root = root
+  checks.current++
+  return true
+}
+
+export const checkFailedMessage = (reason: string) => `Duplicate check failed: ${reason}`
+
+/**
+ * The status once a rescan has ended; `scanError` is empty if the scan worked. A failed duplicate check
+ * has already said why on Duplicates, and that outranks the scan's error and the clearing of "Rescanning…".
+ */
+export const statusAfterRescan = (current: string, scanError: string) => (current.startsWith(checkFailedMessage('')) ? current : scanError)
+
+/** The status on Duplicates once a check has succeeded or another folder is opened: an earlier failure no longer holds. */
+export const withoutCheckFailure = (current: string) => (current.startsWith(checkFailedMessage('')) ? '' : current)
+
 type SummaryState = {
   page: Page
   label: string
@@ -122,7 +165,10 @@ type SummaryState = {
   isLoading: boolean
   incomingName: string
   trackCount: number
-  duplicateCount: number
+  /** null until the first check is done */
+  duplicateCount: number | null
+  /** Why the first check failed; null unless it did */
+  duplicatesError: string | null
   /** null until the first check is done */
   unratedCount: number | null
   library: { track: { file_name: string }; location: string }[] | null
@@ -132,14 +178,16 @@ type SummaryState = {
 export const isIncoming = (location: string, incomingName: string) => location.split('/')[0]?.toLowerCase() === incomingName.toLowerCase()
 
 /** What the status bar shows while the screen has no event to report. */
-export function statusSummary({ page, label, notOpen, isLoading, incomingName, trackCount, duplicateCount, unratedCount, library }: SummaryState) {
+export function statusSummary({ page, label, notOpen, isLoading, incomingName, trackCount, duplicateCount, duplicatesError, unratedCount, library }: SummaryState) {
   const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
   if (page === 'vinyl') return 'Search Discogs or open a draft'
   if (page === 'settings') return 'Folders are remembered on this Mac'
   if (notOpen) return `${label} is not open`
+  // The check can fail when the MP3s can't be read either, so this comes before waiting for them.
+  if (page === 'duplicates' && !isLoading && duplicatesError !== null) return checkFailedMessage(duplicatesError)
   if (isLoading || !library) return `${label}: reading the library…`
   if (page === 'sort') return trackCount ? `${label}: ${count(trackCount, 'track')} to sort in ${incomingName}` : `${label}: nothing to sort in ${incomingName}`
-  if (page === 'duplicates') return `${label}: ${duplicateCount ? `${count(duplicateCount, 'duplicate')} to resolve` : 'no duplicates'}`
+  if (page === 'duplicates') return duplicateCount === null ? `${label}: checking for duplicates…` : `${label}: ${duplicateCount ? `${count(duplicateCount, 'duplicate')} to resolve` : 'no duplicates'}`
   if (page === 'unrated') return unratedCount === null ? `${label}: checking ratings…` : `${label}: ${unratedCount ? `${count(unratedCount, 'track')} to rate` : 'no missing ratings'}`
   if (page === 'vinyls' || page === 'stickers') {
     const ids = library.flatMap((entry) => entry.track.file_name.match(/^\[VINYL (\d{6})-/)?.[1] ?? [])

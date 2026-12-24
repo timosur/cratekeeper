@@ -208,7 +208,8 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
       isLoading,
       incomingName,
       trackCount: data.tracks.length,
-      duplicateCount: data.duplicates.length,
+      duplicateCount: data.duplicatesCheck === 'done' ? data.duplicates.length : null,
+      duplicatesError: data.duplicatesError,
       unratedCount: data.unratedChecked ? data.unrated.length : null,
       library: data.library,
     })

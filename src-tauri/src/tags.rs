@@ -24,13 +24,13 @@ const MAX_JUNK_BYTES: usize = 64 * 1024;
 
 const POPM_EMAIL: &str = "Windows Media Player 9 Series";
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub(crate) struct TagField {
     key: String,
     value: String,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub(crate) struct TrackInfo {
     pub(crate) path: String,
     pub(crate) file_name: String,

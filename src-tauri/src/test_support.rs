@@ -1,6 +1,9 @@
 //! Helpers shared by the tests.
 
 use crate::tags::write_mp3_rating;
+use lofty::config::WriteOptions;
+use lofty::prelude::{Accessor, TagExt};
+use lofty::tag::{Tag, TagType};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -19,6 +22,24 @@ pub(crate) fn write_mp3(path: &Path, stars: u8) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(path, frame.repeat(200)).unwrap();
     write_mp3_rating(path, stars).unwrap();
+}
+
+/// A 128 kbit/s MP3 that plays for `seconds`.
+pub(crate) fn write_tagged_mp3(path: &Path, artist: &str, title: &str, seconds: usize) {
+    let mut frame = vec![0xFF, 0xFB, 0x90, 0x64];
+    frame.resize(417, 0);
+    let mut audio = frame.repeat(seconds * 16_000 / frame.len() + 1);
+    audio.truncate(seconds * 16_000);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, audio).unwrap();
+    write_tags(path, TagType::Id3v2, artist, title);
+}
+
+pub(crate) fn write_tags(path: &Path, kind: TagType, artist: &str, title: &str) {
+    let mut tag = Tag::new(kind);
+    tag.set_artist(artist.to_string());
+    tag.set_title(title.to_string());
+    tag.save_to_path(path, WriteOptions::default()).unwrap();
 }
 
 pub(crate) fn text(path: &Path) -> String {

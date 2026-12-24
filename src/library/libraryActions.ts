@@ -29,11 +29,20 @@ export function refusedWhileMoving(ctx: LibraryContext, path?: string) {
   return true
 }
 
+// Outside React, like `undoing`: two resolves at once, or a delete or undo meanwhile, could trash every copy of a track.
+let resolving = false
+
+/** True, and says so, while a duplicate is being resolved. */
+function refusedWhileResolving(ctx: LibraryContext) {
+  if (resolving) report(ctx, 'Still resolving a duplicate. Try again in a moment.')
+  return resolving
+}
+
 /** Library screen: trashes any MP3 of the library. */
 export async function deleteLibraryTrack(ctx: LibraryContext, path: string) {
   const { data } = ctx
   const name = fileNameFromPath(path)
-  if (data.ratingBusyRef.current || refusedWhileMoving(ctx, path)) return
+  if (data.ratingBusyRef.current || refusedWhileResolving(ctx) || refusedWhileMoving(ctx, path)) return
   try {
     const result = await moveToTrash(ctx.root, path)
     const movedTo = result.moved_to
@@ -222,10 +231,25 @@ async function moveKept(ctx: LibraryContext, keep: DuplicateCopy, targetGenre: s
   if (result.moved_to) pushUndo(ctx, { from_path: result.moved_to, to_path: path })
 }
 
+/** True if a group of exactly these files is in `groups`. */
+function stillListed(groups: DuplicateCopy[][], group: DuplicateCopy[]) {
+  const paths = new Set(group.map((copy) => copy.track.path))
+  return groups.some((found) => found.length === group.length && found.every((copy) => paths.has(copy.track.path)))
+}
+
 /** Keeps one copy and trashes the rest; with targetGenre the kept copy then moves to that genre. */
 export async function keepDuplicate(ctx: LibraryContext, group: DuplicateCopy[], keep: DuplicateCopy, targetGenre?: string) {
-  document.querySelectorAll('audio').forEach((audio) => audio.pause())
+  if (resolving) return
+  resolving = true
   try {
+    document.querySelectorAll('audio').forEach((audio) => audio.pause())
+    // The list may be outdated. A failed check has already said why.
+    const current = await ctx.data.loadDuplicates()
+    if (!current) return
+    if (!stillListed(current, group)) {
+      report(ctx, 'Duplicates have changed. Check the list and try again.')
+      return
+    }
     for (const copy of group) {
       if (copy === keep) continue
       const result = await moveToTrash(ctx.root, copy.track.path)
@@ -237,15 +261,15 @@ export async function keepDuplicate(ctx: LibraryContext, group: DuplicateCopy[],
     const keptIn = folderOf(targetGenre || keep.genre, keep.year)
     ctx.appendAction({ label: 'Duplicate resolved', detail: `kept ${keptIn}`, trackPath: keep.track.path, trackName: name })
     const left = (await ctx.data.loadDuplicates())?.length
-    report(
-      ctx,
-      `Resolved: ${name} ${targetGenre ? 'moved to' : 'kept in'} ${keptIn}, ${trashed} cop${trashed > 1 ? 'ies' : 'y'} moved to trash` +
-        (left === undefined ? '' : left ? ` · ${left} left` : ' · all duplicates resolved'),
-    )
+    const resolved = `Resolved: ${name} ${targetGenre ? 'moved to' : 'kept in'} ${keptIn}, ${trashed} cop${trashed > 1 ? 'ies' : 'y'} moved to trash`
+    // The status line keeps saying why the check failed.
+    if (left === undefined) ctx.showToast(resolved)
+    else report(ctx, resolved + (left ? ` · ${left} left` : ' · all duplicates resolved'))
   } catch (error) {
     report(ctx, `Resolving duplicate failed: ${String(error)}`)
     await ctx.data.loadDuplicates()
   } finally {
+    resolving = false
     // The trashed or moved copies may have been listed as unrated.
     void ctx.data.loadUnrated()
   }
@@ -286,7 +310,7 @@ let undoing = false
 export async function undoLast(ctx: LibraryContext) {
   const { data, setStatus } = ctx
   // A rating or move replaces or renames the file; overlapping them on one file can leave two copies.
-  if (undoing || data.ratingBusyRef.current) return
+  if (undoing || data.ratingBusyRef.current || refusedWhileResolving(ctx)) return
   const [last] = ctx.undoStack
   if (!last) {
     setStatus('Nothing to undo.')
@@ -370,8 +394,9 @@ export async function createGenre(ctx: LibraryContext, name: string) {
 }
 
 // Exports copy duplicates into rekordbox as they are, so that is when to point at them.
-function warnDuplicates({ data: { duplicates }, showToast }: LibraryContext) {
-  if (duplicates.length)
+function warnDuplicates({ data: { duplicates, duplicatesCheck }, showToast }: LibraryContext) {
+  if (duplicatesCheck !== 'done') showToast("Duplicates haven't been checked, so the export may contain some. See Duplicates (⌘3).")
+  else if (duplicates.length)
     showToast(`${duplicates.length} duplicate track${duplicates.length > 1 ? 's' : ''} were exported as is. Resolve them under Duplicates (⌘3).`)
 }
 
