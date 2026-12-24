@@ -18,7 +18,7 @@ The Add vinyl screen SHALL search Discogs by free text (artist, title, catalog n
 - **THEN** that release is opened directly without a result list
 
 #### Scenario: Release already in the library
-- **WHEN** the picked release's catalog number and label match a vinyl already in the library or in a draft
+- **WHEN** the picked release's catalog number and label match a vinyl already in either library or in a draft
 - **THEN** the screen says which record ID has it and asks before creating another
 
 ### Requirement: Discogs token
@@ -33,15 +33,24 @@ The app SHALL use a Discogs personal token entered once by the user and stored i
 - **THEN** the screen says so and asks for a new one
 
 ### Requirement: Record IDs
-Each new release SHALL get the next free six-digit record ID: one higher than the highest ID found in vinyl file names anywhere in the library and in drafts.
+Each new release SHALL get the next free six-digit record ID: one higher than the highest ID found in vinyl file names anywhere in both libraries and in their drafts.
 
 #### Scenario: Next ID
 - **GIVEN** the highest ID in the library is `000140` and drafts use `000141`
 - **WHEN** the user picks a new release
 - **THEN** its draft gets `000142`
 
-#### Scenario: Empty library
-- **WHEN** no vinyl exists yet in the library or in drafts
+#### Scenario: Shared sequence
+- **GIVEN** the highest ID in Electronic is `000140` and Commercial has no vinyl
+- **WHEN** the user adds a release in Commercial
+- **THEN** its draft gets `000141`
+
+#### Scenario: Other library is missing
+- **WHEN** the user picks a release while the folder chosen for the other library does not exist
+- **THEN** no draft is created and the screen names the missing folder
+
+#### Scenario: No vinyl yet
+- **WHEN** no vinyl exists yet in either library or in drafts
 - **THEN** the first release gets `000001`
 
 ### Requirement: Drafts

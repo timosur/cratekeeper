@@ -58,7 +58,7 @@ Folders starting with `_` or `.` are never treated as genres.
 - **Duplicates** (`⌘3`) lists file names that exist in more than one `Genre/Year` folder, in Commercial in more than one genre. The two libraries are not compared with each other.
 - Undo the last move; each library has its own undo history while the app is running
 - Light and dark mode: **Auto** follows macOS, or switch to **Light** / **Dark** in the header
-- **Vinyls** (`⌘5`) lists every vinyl record in the library; **Add vinyl** (`⌘6`): see [Add vinyl](#add-vinyl). **Print stickers** on the Vinyls screen: see [Print stickers](#print-stickers). All of these are only available in Electronic.
+- **Vinyls** (`⌘5`) lists every vinyl record in the library; **Add vinyl** (`⌘6`): see [Add vinyl](#add-vinyl). **Print stickers** on the Vinyls screen: see [Print stickers](#print-stickers).
 - **Write to Rekordbox DB**: see below
 - **Export Rekordbox XML**: writes the active library to `<library root>/rekordbox.xml` for rekordbox's XML import, with the same folders and playlists as below but without `★ Alltime Favs`
 - **Back up**: copies the active library to a NAS file share, see [Back up to a NAS](#back-up-to-a-nas)
@@ -101,7 +101,9 @@ rekordbox's own `master.db` lives outside the library root and is not part of it
 
 ## Add vinyl
 
-Only available in Electronic, so all records share one sequence of IDs. Turns a vinyl record into one MP3 snippet per track, so vinyls are sorted into `Genre/Year` and show up in rekordbox and on the CDJ next to your digital tracks.
+Turns a vinyl record into one MP3 snippet per track, so vinyls are sorted like your digital tracks and show up in rekordbox and on the CDJ next to them.
+
+Vinyls belong to the library that is active when you add them, and the Vinyls and Print stickers screens list that library's records. Both libraries share one sequence of record IDs, so a number on a sleeve is never used twice. If the other library's folder is missing (disk not connected), no new record can be added until it is back.
 
 Before the first use:
 
@@ -111,7 +113,7 @@ Before the first use:
 
 How it works:
 
-1. Search Discogs by artist, title, catalog number or barcode, or paste a Discogs release URL, and pick the release. If its label and catalog number are already in your library, the screen asks before adding another copy.
+1. Search Discogs by artist, title, catalog number or barcode, or paste a Discogs release URL, and pick the release. If its label and catalog number are already in either library, the screen asks before adding another copy.
 2. The release becomes a **draft** with the next free record ID (`000001`, `000002`, …) and the Discogs tracklist, which you can edit.
 3. For each track, **Record** it from an audio input. A live waveform shows the input while recording. Then **Save snippet**: a found video is kept whole unless you drag a shorter part on the waveform; for a recording, select the part to keep.
 4. When every track has a snippet, **Finish** writes `[VINYL 000123-A1] Artist - Title.mp3` per track into the incoming folder and removes the draft. The title tag is `[VINYL 000123-A1] Title`, so the record ID shows on the CDJ. Genre and rating are left for you to set while sorting.
@@ -159,7 +161,7 @@ Printed record IDs are kept in `<library root>/_VINYL/printed.json`.
 - `Delete` / `Backspace`: move selected track to `_BACKUP_ORGANIZE/_TRASH`
 - `1`–`5` on the Unrated screen: rate the track
 - `Cmd/Ctrl+Z`: undo last move, delete or Unrated rating
-- `Cmd+1` … `Cmd+6`: Library, Sort, Duplicates, Unrated, Vinyls, Add vinyl (the last two only in Electronic)
+- `Cmd+1` … `Cmd+6`: Library, Sort, Duplicates, Unrated, Vinyls, Add vinyl
 - `Cmd+,`: Settings
 
 Hotkeys are ignored while typing in a text field.

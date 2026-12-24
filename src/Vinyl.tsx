@@ -173,9 +173,9 @@ export function VinylCollection({ root, setStatus, onAdd, onPrint, onChanged }: 
   )
 }
 
-type Props = { root: string; setStatus: (message: string) => void; onFinished: () => void; onFinishFailed: (message: string) => void }
+type Props = { libraryId: string; otherRootKey: string; root: string; setStatus: (message: string) => void; onFinished: () => void; onFinishFailed: (message: string) => void }
 
-export function VinylPage({ root, setStatus, onFinished, onFinishFailed }: Props) {
+export function VinylPage({ libraryId, otherRootKey, root, setStatus, onFinished, onFinishFailed }: Props) {
   const [tools, setTools] = useState<Tools | null>(null)
   const [hasToken, setHasToken] = useState<boolean | null>(null)
   const [tokenInput, setTokenInput] = useState('')
@@ -226,7 +226,9 @@ export function VinylPage({ root, setStatus, onFinished, onFinishFailed }: Props
     setDuplicate(null)
     try {
       const created = await invoke<{ draft?: Draft | null; existing_id?: string | null }>('vinyl_create_draft', {
+        library: libraryId,
         root,
+        otherRoot: localStorage.getItem(otherRootKey),
         discogsId,
         allowDuplicate,
       })
@@ -330,7 +332,7 @@ export function VinylPage({ root, setStatus, onFinished, onFinishFailed }: Props
 
       {duplicate && (
         <p className="vinyl-notice" role="alert">
-          This release is already in your library or drafts as <strong>{duplicate.existingId}</strong>.{' '}
+          This release is already in your libraries or drafts as <strong>{duplicate.existingId}</strong>.{' '}
           <button type="button" onClick={() => void createDraft(duplicate.discogsId, true)}>
             Add another copy
           </button>{' '}

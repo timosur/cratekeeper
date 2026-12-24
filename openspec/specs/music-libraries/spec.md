@@ -111,13 +111,19 @@ Back up SHALL copy the active library into a backup folder that belongs to that 
 - **WHEN** the user switches libraries while a backup is running
 - **THEN** the backup of the first library continues, its progress stays visible, and no second backup can be started
 
-### Requirement: Vinyl only in Electronic
-Vinyls and Add vinyl SHALL be available only while Electronic is active, so all records share one ID sequence.
+### Requirement: Vinyls in both libraries
+Vinyls, Add vinyl and Print stickers SHALL be available in both libraries and work on the active one.
 
-#### Scenario: Commercial active
-- **WHEN** Commercial is active
-- **THEN** the Vinyls and Add vinyl tabs are disabled and their shortcuts do nothing
+#### Scenario: Add a commercial vinyl
+- **GIVEN** Commercial is active
+- **WHEN** the user adds a release and finishes it
+- **THEN** its tracks are in Commercial's incoming folder and the record is listed under Vinyls only while Commercial is active
 
 #### Scenario: Switching from a vinyl screen
-- **WHEN** the user switches to Commercial from Vinyls or Add vinyl
-- **THEN** the Library screen opens
+- **WHEN** the user switches libraries on Vinyls, Print stickers or Add vinyl
+- **THEN** the same screen shows the other library's records or drafts
+
+#### Scenario: Unanswered print question
+- **GIVEN** "Did it print?" is unanswered in one library
+- **WHEN** the user switches to the other library
+- **THEN** the question is not shown there and is still open after switching back

@@ -290,17 +290,19 @@ fn library_root_at(candidate: &Path) -> LibraryRoot {
     }
 }
 
+/// The library next to this one, or None while it is not in use: a default folder that does not exist.
+fn other_library(library: Library, other_root: Option<String>) -> Result<Option<(Library, LibraryRoot)>, String> {
+    let other = if library == Library::Electronic { Library::Commercial } else { Library::Electronic };
+    let user_set = other_root.is_some();
+    let found = detect_library_root(other, other_root)?;
+    Ok((user_set || found.status != RootStatus::Missing).then_some((other, found)))
+}
+
 /// Refuses a root equal to, inside or above the other library's: an export of one would treat
 /// the other's tracks as its own. `other_root` is the one the user set, if any.
 #[tauri::command]
 fn check_library_root(library: Library, root: String, other_root: Option<String>) -> Result<(), String> {
-    let other = if library == Library::Electronic { Library::Commercial } else { Library::Electronic };
-    let user_set = other_root.is_some();
-    let found = detect_library_root(other, other_root)?;
-    // A default folder that does not exist is not in use, so it blocks nothing.
-    if !user_set && found.status == RootStatus::Missing {
-        return Ok(());
-    }
+    let Some((other, found)) = other_library(library, other_root)? else { return Ok(()) };
     let (this, that) = (resolve_path(Path::new(&root)), resolve_path(Path::new(&found.root)));
     if this.starts_with(&that) || that.starts_with(&this) {
         return Err(format!(

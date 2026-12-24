@@ -107,13 +107,15 @@ fn draft_ids(root: &Path) -> Vec<String> {
     ids
 }
 
-fn next_id(root: &Path) -> String {
+/// One sequence over all `roots`, so an ID on a sleeve names one record whichever library it is in.
+fn next_id(roots: &[PathBuf]) -> String {
     // Trash included on purpose: a deleted record's ID may already be on a sleeve sticker.
-    let in_library = WalkDir::new(root)
-        .into_iter()
+    let in_library = roots
+        .iter()
+        .flat_map(WalkDir::new)
         .filter_map(Result::ok)
         .filter_map(|entry| vinyl_id_of(&entry.file_name().to_string_lossy()));
-    let in_drafts = draft_ids(root).into_iter().filter_map(|id| id.parse().ok());
+    let in_drafts = roots.iter().flat_map(|root| draft_ids(root)).filter_map(|id| id.parse().ok());
     format!("{:06}", in_library.chain(in_drafts).max().unwrap_or(0) + 1)
 }
 
@@ -710,18 +712,45 @@ pub struct CreatedDraft {
     existing_id: Option<String>,
 }
 
+/// This library's root and, when it is in use, the other's. A missing one is an error:
+/// without its records a new one could get an ID that is already on a sleeve.
+fn vinyl_roots(library: super::Library, root: String, other_root: Option<String>) -> Result<Vec<PathBuf>, String> {
+    let mut roots = vec![PathBuf::from(root)];
+    if let Some((other, found)) = super::other_library(library, other_root)? {
+        if found.status == super::RootStatus::Missing {
+            return Err(format!(
+                "The {other:?} folder {} is missing, and its vinyls share the record IDs. Connect its disk or choose the folder again under Settings.",
+                found.root
+            ));
+        }
+        roots.push(PathBuf::from(found.root));
+    }
+    Ok(roots)
+}
+
+/// Held from picking an ID until its draft is saved, so two releases never get the same one.
+static NEW_ID: Mutex<()> = Mutex::new(());
+
+/// `other_root` is the other library's root if the user set one.
 #[tauri::command(async)]
-pub fn vinyl_create_draft(root: String, discogs_id: u64, allow_duplicate: bool) -> Result<CreatedDraft, String> {
-    let root = PathBuf::from(root);
+pub(crate) fn vinyl_create_draft(
+    library: super::Library,
+    root: String,
+    other_root: Option<String>,
+    discogs_id: u64,
+    allow_duplicate: bool,
+) -> Result<CreatedDraft, String> {
+    let roots = vinyl_roots(library, root, other_root)?;
     let release = discogs_get(&format!("/releases/{discogs_id}"), &[])?;
     let mut draft = draft_from_release(String::new(), &release);
     if !allow_duplicate {
-        if let Some(existing_id) = existing_release(&root, &draft.label, &draft.catno) {
+        if let Some(existing_id) = roots.iter().find_map(|root| existing_release(root, &draft.label, &draft.catno)) {
             return Ok(CreatedDraft { draft: None, existing_id: Some(existing_id) });
         }
     }
-    draft.id = next_id(&root);
-    save_draft(&root, &draft)?;
+    let _guard = NEW_ID.lock().map_err(|e| e.to_string())?;
+    draft.id = next_id(&roots);
+    save_draft(&roots[0], &draft)?;
     Ok(CreatedDraft { draft: Some(draft), existing_id: None })
 }
 
@@ -975,14 +1004,32 @@ mod tests {
     #[test]
     fn next_id_counts_library_files_and_drafts() {
         let root = temp_root("ids");
-        assert_eq!(next_id(&root), "000001");
+        assert_eq!(next_id(&[root.clone()]), "000001");
         fs::create_dir_all(root.join("House/2019")).unwrap();
         fs::write(root.join("House/2019/[VINYL 000140-A1] A - B.mp3"), b"").unwrap();
         fs::write(root.join("00 New/[VINYL 000007-B2] A - B.mp3"), b"").unwrap();
-        assert_eq!(next_id(&root), "000141");
+        assert_eq!(next_id(&[root.clone()]), "000141");
         save_draft(&root, &Draft { id: "000141".into(), ..Default::default() }).unwrap();
-        assert_eq!(next_id(&root), "000142");
+        assert_eq!(next_id(&[root.clone()]), "000142");
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn both_libraries_share_one_id_sequence() {
+        use crate::Library::{Commercial, Electronic};
+        let (electronic, commercial) = (temp_root("ids-electronic"), temp_root("ids-commercial"));
+        let text = |path: &Path| path.to_string_lossy().to_string();
+        fs::write(electronic.join("00 New/[VINYL 000140-A1] A - B.mp3"), b"").unwrap();
+        save_draft(&commercial, &Draft { id: "000141".into(), ..Default::default() }).unwrap();
+        for (library, this, other) in [(Commercial, &commercial, &electronic), (Electronic, &electronic, &commercial)] {
+            let roots = vinyl_roots(library, text(this), Some(text(other))).unwrap();
+            assert_eq!(&roots[0], this);
+            assert_eq!(next_id(&roots), "000142");
+        }
+        // The other library's disk is not connected: no ID rather than one that may be taken.
+        fs::remove_dir_all(&electronic).unwrap();
+        assert!(vinyl_roots(Commercial, text(&commercial), Some(text(&electronic))).unwrap_err().contains("Electronic"));
+        fs::remove_dir_all(commercial).unwrap();
     }
 
     #[test]
@@ -1080,7 +1127,7 @@ mod tests {
         assert!(root.join("_BACKUP_ORGANIZE/_TRASH/[VINYL 000016-A1] Definition - Raven.mp3").is_file());
         assert!(collect_records(&root).is_empty());
         assert_eq!(existing_release(&root, "Definition:Music", "DEF016"), None);
-        assert_eq!(next_id(&root), "000017");
+        assert_eq!(next_id(&[root.clone()]), "000017");
         fs::remove_dir_all(root).unwrap();
     }
 
