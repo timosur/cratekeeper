@@ -12,7 +12,8 @@ macOS app (Tauri 2: Rust in `src-tauri/`, React in `src/`) that sorts a DJ's mus
 | Opening a library folder / what was read from it / the player | `src/library/useLibraryRoot.ts` / `src/library/useLibraryData.ts` / `src/screens/sort/usePlayer.ts` |
 | Rules without React or Tauri, with tests | `src/shared/tracks.ts` |
 | Library screen / shared track row | `src/screens/LibraryPage.tsx` / `src/shared/TrackRow.tsx` |
-| Vinyls and Add vinyl / sticker printing | `src/screens/vinyl/Vinyl.tsx` / `src/screens/vinyl/PrintStickers.tsx`, `src/screens/vinyl/sticker.ts` |
+| Vinyls / sticker printing | `src/screens/vinyl/VinylCollection.tsx` / `src/screens/vinyl/PrintStickers.tsx`, `src/screens/vinyl/sticker.ts` |
+| Add vinyl / an open draft and its actions / draft rules, with tests | `src/screens/vinyl/VinylPage.tsx` / `DraftEditor.tsx`, `useDraft.ts` / `drafts.ts` in the same folder |
 | Library folder, genres, incoming / what the screens list | `src-tauri/src/library.rs` / `src-tauri/src/scan.rs` |
 | Moves, trash, undo / tags and ratings | `src-tauri/src/moves.rs` / `src-tauri/src/tags.rs` |
 | Release years from MusicBrainz / waveform overview | `src-tauri/src/release_year.rs` / `src-tauri/src/waveform.rs` |
@@ -27,7 +28,7 @@ Backend: `src-tauri/src/lib.rs` only registers the commands; each module holds i
 ## Checks
 
 - `npm run check` runs everything CI runs: build with type check, lint, frontend tests, rustfmt, clippy, Rust tests. Any warning fails. It must pass before a change is done.
-- Fix a lint finding rather than suppressing it. A suppression that is really needed gives its reason in the comment. Functions marked "to be split up; do not add to it" don't grow: put new code in its own component or function.
+- Fix a lint finding rather than suppressing it. A suppression that is really needed gives its reason in the comment. A function that hits the size limit is split, not exempted.
 - Always run Rust tests with `RBXPORT_TEST=1` (`cd src-tauri && RBXPORT_TEST=1 cargo test <name>`). Without it they can write to the real rekordbox library.
 - Snippet tests return early and still pass when `ffmpeg` is missing. Check `command -v ffmpeg` before you count them as run.
 - Never point a test or a trial run at `~/Music` or the real `master.db`: use a temp folder and `rbl_db::fixture`.
