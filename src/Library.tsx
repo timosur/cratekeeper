@@ -1,24 +1,24 @@
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { TrackRow, type SetStatus } from './TrackRow'
 
-/** `location` is the folder below the root: "Genre/Year" or the incoming folder. */
+/** `location` is the folder below the root: "Genre/Year", in Commercial "Genre", or the incoming folder. */
 export type LibraryTrack = {
   location: string
   track: { path: string; file_name: string; title?: string; artist?: string; album?: string; bpm?: string; musical_key?: string; rating: number }
 }
 
 type Entry = LibraryTrack & { genre: string; year: string; text: string }
-type Props = { tracks: LibraryTrack[] | null; setStatus: SetStatus; onDelete: (path: string) => void }
+type Props = { hasYears: boolean; tracks: LibraryTrack[] | null; setStatus: SetStatus; onDelete: (path: string) => void }
 
 const PAGE_SIZE = 10
 
-const withFolders = (entry: LibraryTrack): Entry => {
+const withFolders = (entry: LibraryTrack, hasYears: boolean): Entry => {
   const [genre, year = ''] = entry.location.split('/')
   const { file_name, artist, title, album } = entry.track
   return {
     ...entry,
     genre: genre || 'Library root',
-    year: /^\d{4}$/.test(year) ? year : '',
+    year: hasYears && /^\d{4}$/.test(year) ? year : '',
     text: [entry.location, file_name, artist, title, album].join(' ').toLowerCase(),
   }
 }
@@ -114,7 +114,7 @@ function groupByGenre(entries: Entry[], genre: string, year: string, query: stri
 }
 
 /** Every MP3 in the library, one card per genre folder. */
-export function LibraryPage({ tracks, setStatus, onDelete }: Props) {
+export function LibraryPage({ hasYears, tracks, setStatus, onDelete }: Props) {
   const [filter, setFilter] = useState('')
   const [genre, setGenre] = useState('')
   const [year, setYear] = useState('')
@@ -124,7 +124,7 @@ export function LibraryPage({ tracks, setStatus, onDelete }: Props) {
   onDeleteRef.current = onDelete
   const deleteTrack = useCallback((path: string) => onDeleteRef.current(path), [])
 
-  const entries = useMemo(() => (tracks ?? []).map(withFolders), [tracks])
+  const entries = useMemo(() => (tracks ?? []).map((entry) => withFolders(entry, hasYears)), [tracks, hasYears])
   const genres = useMemo(() => [...new Set(entries.map((entry) => entry.genre))], [entries])
   const years = useMemo(() => [...new Set(entries.map((entry) => entry.year).filter(Boolean))].sort().reverse(), [entries])
 
@@ -151,12 +151,14 @@ export function LibraryPage({ tracks, setStatus, onDelete }: Props) {
             <option key={name}>{name}</option>
           ))}
         </select>
-        <select value={year} onChange={(event) => setYear(event.target.value)} aria-label="Year">
-          <option value="">All years</option>
-          {(year && !years.includes(year) ? [...years, year] : years).map((name) => (
-            <option key={name}>{name}</option>
-          ))}
-        </select>
+        {hasYears && (
+          <select value={year} onChange={(event) => setYear(event.target.value)} aria-label="Year">
+            <option value="">All years</option>
+            {(year && !years.includes(year) ? [...years, year] : years).map((name) => (
+              <option key={name}>{name}</option>
+            ))}
+          </select>
+        )}
       </div>
       {tracks && byGenre.size === 0 && <p className="vinyl-empty">{tracks.length ? 'No track matches the filter.' : 'No MP3s in the library yet.'}</p>}
       {[...byGenre].map(([name, group]) => (

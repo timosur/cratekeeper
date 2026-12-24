@@ -1,6 +1,7 @@
 //! One-way backup of the library to a folder on a mounted file share (or any other volume).
 //! `Library/` mirrors the library; replaced and deleted files are kept under `Removed/<date>/`.
 
+use crate::Library;
 use serde::Serialize;
 use std::fs::{self, File};
 use std::io::{self, ErrorKind};
@@ -12,7 +13,13 @@ use tauri::Emitter;
 use walkdir::WalkDir;
 
 /// Own folder on the share, so mirroring never touches files the user keeps next to it.
-const BACKUP_DIR: &str = "Cratekeeper Backup";
+/// One per library: mirroring moves everything that is not in the root to `Removed`.
+fn backup_dir(library: Library) -> &'static str {
+    match library {
+        Library::Electronic => "Cratekeeper Backup",
+        Library::Commercial => "Cratekeeper Backup Commercial",
+    }
+}
 /// Shares may store times in steps of up to 2 seconds.
 const TIME_TOLERANCE: Duration = Duration::from_secs(2);
 
@@ -27,7 +34,7 @@ pub struct BackupResult {
 
 // async: copies the whole library over the network, so it must not block the window.
 #[tauri::command(async)]
-pub fn backup_library(app: tauri::AppHandle, root: String, destination: String) -> Result<BackupResult, String> {
+pub(crate) fn backup_library(app: tauri::AppHandle, library: Library, root: String, destination: String) -> Result<BackupResult, String> {
     let (root, destination) = (Path::new(&root), Path::new(&destination));
     let root_volume = fs::metadata(root).map_err(|e| format!("Library folder not readable: {e}"))?.dev();
     let offline = || format!("{} is not available. Connect the file share in Finder (⌘K) and try again.", destination.display());
@@ -41,7 +48,7 @@ pub fn backup_library(app: tauri::AppHandle, root: String, destination: String) 
     }
     let date = Command::new("/bin/date").arg("+%Y-%m-%d %H-%M-%S").output().map_err(|e| e.to_string())?;
     let date = String::from_utf8_lossy(&date.stdout).trim().to_string();
-    mirror(root, &destination.join(BACKUP_DIR), &date, |step, done, total| {
+    mirror(root, &destination.join(backup_dir(library)), &date, |step, done, total| {
         let _ = app.emit("backup-progress", format!("{step} {done}/{total}"));
     })
 }
@@ -222,6 +229,28 @@ mod tests {
         fs::create_dir_all(&root).unwrap();
         assert!(mirror(&root, &backup, "4", |_, _, _| {}).is_err());
         assert_eq!(read("Library/House/2024/rated.mp3"), "RATED");
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn each_library_has_its_own_backup() {
+        let base = std::env::temp_dir().join(format!("cratekeeper-backups-{}", std::process::id()));
+        write(base.join("e/00 New/new.mp3"), "new");
+        write(base.join("e/House/2024/a.mp3"), "electronic");
+        write(base.join("c/00 New/other.mp3"), "other");
+        write(base.join("c/House/a.mp3"), "commercial");
+        let share = base.join("nas");
+        let run = |library, root: &str| mirror(&base.join(root), &share.join(backup_dir(library)), "1", |_, _, _| {}).unwrap();
+        run(Library::Electronic, "e");
+        let electronic = share.join("Cratekeeper Backup");
+        let before = files_below(&electronic).unwrap();
+        run(Library::Commercial, "c");
+        assert_eq!(files_below(&electronic).unwrap(), before);
+        assert_eq!(fs::read_to_string(electronic.join("Library/House/2024/a.mp3")).unwrap(), "electronic");
+        assert_eq!(
+            fs::read_to_string(share.join("Cratekeeper Backup Commercial/Library/House/a.mp3")).unwrap(),
+            "commercial"
+        );
         fs::remove_dir_all(base).unwrap();
     }
 }

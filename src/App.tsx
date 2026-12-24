@@ -12,6 +12,24 @@ import './App.css'
 
 type Page = 'library' | 'sort' | 'duplicates' | 'vinyls' | 'vinyl' | 'unrated' | 'settings'
 
+// Commercial has genre folders without years. Vinyls live in Electronic only, so record IDs keep one sequence.
+type LibraryId = 'electronic' | 'commercial'
+const LIBRARIES = {
+  electronic: { label: 'Electronic', rootKey: 'libraryRoot', other: 'commercial' },
+  commercial: { label: 'Commercial', rootKey: 'libraryRoot.commercial', other: 'electronic' },
+} as const
+// Enter and Space press the focused button instead of reaching the screen's hotkeys, which move tracks.
+const keepKeyOnButton = (event: KeyboardEvent) => {
+  if (event.key === 'Enter' || event.key === ' ') event.stopPropagation()
+}
+const ACTIVE_LIBRARY_KEY = 'activeLibrary'
+const isVinylPage = (page: Page) => page === 'vinyls' || page === 'vinyl'
+
+type DetectedRoot = { root: string; incoming_dir_name: string; status: 'ready' | 'no_incoming' | 'missing' }
+
+/** Why a folder can't be opened as the library, and what to load once that is solved. */
+type RootProblem = { status: 'no_incoming' | 'missing' | 'refused'; root: string; message: string; configured: string; picked: boolean }
+
 type SetStatus = (message: Parameters<RowSetStatus>[0], on?: Page) => void
 
 type TagField = { key: string; value: string }
@@ -65,6 +83,8 @@ type DuplicateCopy = { genre: string; year: string; track: TrackInfo }
 
 type RatingAction = { rated: DuplicateCopy; index: number }
 
+type UndoEntry = MoveAction | RatingAction
+
 type ActionEntry = {
   id: number
   label: string
@@ -85,8 +105,8 @@ const systemDark = window.matchMedia('(prefers-color-scheme: dark)')
 const applyTheme = (theme: Theme) => {
   document.documentElement.dataset.theme = theme === 'auto' ? (systemDark.matches ? 'dark' : 'light') : theme
 }
-const storedTheme = (localStorage.getItem(THEME_STORAGE_KEY) as Theme | null) ?? 'auto'
-applyTheme(storedTheme) // before first paint, so light mode never flashes dark
+const storedTheme = () => (localStorage.getItem(THEME_STORAGE_KEY) as Theme | null) ?? 'auto'
+applyTheme(storedTheme()) // before first paint, so light mode never flashes dark
 
 const CUE_COLORS = ['#f870b6', '#ff4d5e', '#ff9a3c', '#f4d23c', '#45d483', '#2fd2d6', '#2f9bff', '#9a6bff', '#d9dde3']
 
@@ -132,7 +152,6 @@ function RatingStars({ rating, disabled, onRate }: { rating: number; disabled?: 
   )
 }
 
-const ROOT_STORAGE_KEY = 'libraryRoot'
 const BACKUP_STORAGE_KEY = 'backupFolder'
 
 function formatDuration(seconds?: number) {
@@ -141,17 +160,44 @@ function formatDuration(seconds?: number) {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
 }
 
-function App() {
+type LibraryScreensProps = {
+  libraryId: LibraryId
+  onSwitch: (next: LibraryId) => void
+  page: Page
+  setPage: (page: Page) => void
+  undoStack: UndoEntry[]
+  setUndoStack: (update: (stack: UndoEntry[]) => UndoEntry[]) => void
+  onToast: (message: string) => void
+  /** Progress or result of the last backup, of whichever library. */
+  backup: { running: boolean; text: string } | null
+  onBackUp: (root: string, destination: string) => Promise<void>
+  onDismissBackup: () => void
+  /** Goes up when vinyl files were added or deleted, maybe by a mount from before a switch. */
+  vinylChanges: number
+  onVinylChanged: () => void
+}
+
+/** Every screen for one library. App mounts it with the library as key, so no state outlives a switch. */
+function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndoStack, onToast, backup, onBackUp, onDismissBackup, vinylChanges, onVinylChanged }: LibraryScreensProps) {
+  const { label, rootKey, other } = LIBRARIES[libraryId]
+  const hasYears = libraryId === 'electronic'
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
   const waveRef = useRef<HTMLDivElement | null>(null)
   const wsRef = useRef<WaveSurfer | null>(null)
   const bandsCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const playedRef = useRef<HTMLDivElement | null>(null)
   const [bands, setBands] = useState<Uint8Array | null>(null)
   const [root, setRoot] = useState('')
+  const [rootProblem, setRootProblem] = useState<RootProblem | null>(null)
   const [backupFolder, setBackupFolder] = useState(() => localStorage.getItem(BACKUP_STORAGE_KEY) ?? '')
-  // Step of the running backup, e.g. "Copying 3/12"; null when none is running.
-  const [backupProgress, setBackupProgress] = useState<string | null>(null)
-  const [theme, setTheme] = useState<Theme>(storedTheme)
+  const backingUp = backup?.running ?? false
+  const [theme, setTheme] = useState(storedTheme)
   const [incomingName, setIncomingName] = useState('00 New')
   const [tracks, setTracks] = useState<TrackInfo[]>([])
   const [genres, setGenres] = useState<string[]>([])
@@ -163,13 +209,10 @@ function App() {
   const [isLoading, setIsLoading] = useState(true)
   const [isPlaying, setIsPlaying] = useState(false)
   const [audioReady, setAudioReady] = useState(false)
-  const [undoStack, setUndoStack] = useState<(MoveAction | RatingAction)[]>([])
   const [actionLog, setActionLog] = useState<ActionEntry[]>([])
-  const [toast, setToast] = useState<{ id: number; message: string } | null>(null)
   const [releaseMatches, setReleaseMatches] = useState<ReleaseMatch[]>([])
   const [manualMoveYear, setManualMoveYear] = useState<string | undefined>()
   const [isLookingUpRelease, setIsLookingUpRelease] = useState(false)
-  const [page, setPage] = useState<Page>('library')
   const pageRef = useRef(page)
   pageRef.current = page
   // Each screen has its own last event; work that finishes in the background names its screen.
@@ -183,7 +226,10 @@ function App() {
   const [duplicates, setDuplicates] = useState<DuplicateCopy[][]>([])
   const [dupeIndex, setDupeIndex] = useState(0)
   const dupeGroup = duplicates[Math.min(dupeIndex, duplicates.length - 1)]
-  const [unrated, setUnrated] = useState<DuplicateCopy[]>([])
+  // null until the first check is done
+  const [unratedFound, setUnrated] = useState<DuplicateCopy[] | null>(null)
+  const unrated = unratedFound ?? []
+  const unratedLoadRef = useRef({ latest: 0, pending: false })
   const [unratedIndex, setUnratedIndex] = useState(0)
   const unratedPos = Math.min(unratedIndex, unrated.length - 1)
   const unratedCopy = unrated[unratedPos]
@@ -236,6 +282,7 @@ function App() {
   const tagYear = selectedTrack?.year && /^\d{4}$/.test(selectedTrack.year) ? selectedTrack.year : undefined
   const overrideYear = manualMoveYear && /^\d{4}$/.test(manualMoveYear) ? manualMoveYear : undefined
   const moveYear = overrideYear || tagYear
+  const needsYear = hasYears && !moveYear
   // Only MP3s can store a rating, so other formats move without one.
   const needsRating = selectedTrack?.extension === 'mp3' && !selectedTrack.rating
 
@@ -243,27 +290,43 @@ function App() {
     setActionLog((current) => [{ ...entry, id: Date.now() + Math.random(), at: Date.now() }, ...current].slice(0, 80))
   }
 
+  // An action that finishes after a switch must not report into the other library.
   const showToast = (message: string) => {
-    setToast({ id: Date.now() + Math.random(), message })
+    if (mountedRef.current) onToast(message)
   }
 
+  const folderOf = (genre: string, year: string) => (year ? `${genre}/${year}` : genre)
+  const folderKind = hasYears ? 'Genre/Year folder' : 'genre folder'
   const fileNameFromPath = (path: string) => path.split('/').pop() || path
 
-  useEffect(() => {
-    if (!toast) return
-    const timer = window.setTimeout(() => setToast(null), 4800)
-    return () => window.clearTimeout(timer)
-  }, [toast?.id])
-
-  // Empty `configured` means: use the default root or auto-detect.
-  const loadRoot = async (configured: string) => {
+  // Empty `configured` means: use the default root or auto-detect. A `picked` root replaces the current one only once it can be used.
+  const loadRoot = async (configured: string, picked = false) => {
+    const problem = (status: RootProblem['status'], problemRoot: string, message = '') =>
+      setRootProblem({ status, root: problemRoot, message, configured, picked })
+    setIsLoading(true)
     try {
-      setIsLoading(true)
-      const detected = await invoke<{ root: string; incoming_dir_name: string }>('detect_library_root', {
-        root: configured || null,
-      })
-      if (configured) localStorage.setItem(ROOT_STORAGE_KEY, configured)
-      else localStorage.removeItem(ROOT_STORAGE_KEY)
+      const detected = await invoke<DetectedRoot>('detect_library_root', { library: libraryId, root: configured || null })
+      // Electronic's remembered root predates Commercial, so only a new pick can be refused there.
+      if (picked || libraryId === 'commercial') {
+        try {
+          await invoke('check_library_root', {
+            library: libraryId,
+            root: detected.root,
+            otherRoot: localStorage.getItem(LIBRARIES[other].rootKey),
+          })
+        } catch (error) {
+          problem('refused', detected.root, String(error))
+          return
+        }
+      }
+      if (detected.status !== 'ready') {
+        problem(detected.status, detected.root)
+        return
+      }
+      setRootProblem(null)
+      setStatus('')
+      if (configured) localStorage.setItem(rootKey, configured)
+      else localStorage.removeItem(rootKey)
       setRoot(detected.root)
       setIncomingName(detected.incoming_dir_name)
       await refresh(detected.root)
@@ -274,9 +337,24 @@ function App() {
     }
   }
 
+  const loadStoredRoot = () => loadRoot(localStorage.getItem(rootKey) ?? '')
+
   useEffect(() => {
-    void loadRoot(localStorage.getItem(ROOT_STORAGE_KEY) ?? '')
+    void loadStoredRoot()
   }, [])
+
+  useEffect(() => {
+    if (vinylChanges && root) void refresh()
+  }, [vinylChanges])
+
+  const createIncoming = async ({ root: target, configured, picked }: RootProblem) => {
+    try {
+      await invoke('create_incoming_dir', { root: target })
+      await loadRoot(configured, picked)
+    } catch (error) {
+      setStatus(String(error))
+    }
+  }
 
   useEffect(() => {
     localStorage.setItem(THEME_STORAGE_KEY, theme)
@@ -287,8 +365,8 @@ function App() {
   }, [theme])
 
   const pickRoot = async () => {
-    const dir = await open({ directory: true, defaultPath: root || undefined, title: 'Choose library root' })
-    if (typeof dir === 'string') await loadRoot(dir)
+    const dir = await open({ directory: true, defaultPath: root || undefined, title: `Choose the ${label} folder` })
+    if (typeof dir === 'string') await loadRoot(dir, true)
   }
 
   useEffect(() => {
@@ -382,7 +460,7 @@ function App() {
     const onKeyDown = (event: KeyboardEvent) => {
       const tag = (event.target as HTMLElement)?.tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA') return
-      if (page !== 'sort') return
+      if (page !== 'sort' || !root) return
 
       if (event.key === ' ') {
         event.preventDefault()
@@ -429,7 +507,7 @@ function App() {
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [filteredTracks.length, quickSlots, selectedTrack, undoStack, moveYear, page])
+  }, [filteredTracks.length, quickSlots, selectedTrack, undoStack, moveYear, page, root])
 
   const goTo = (next: Page) => {
     // Only one thing plays at a time, whichever screen is showing.
@@ -437,9 +515,13 @@ function App() {
     document.querySelectorAll('audio').forEach((audio) => audio.pause())
     setPage(next)
     // Coming back later starts with the screen's summary, not an old event.
-    if (next !== page) setStatus('')
+    if (next !== page) {
+      setStatus('')
+      onDismissBackup()
+      if (root) setRootProblem(null)
+    }
     // Tracks may have been moved, rated or deleted on another screen.
-    if (next === 'library' && page !== 'library') void loadLibrary()
+    if (next === 'library' && page !== 'library' && root) void loadLibrary()
   }
 
   useEffect(() => {
@@ -466,11 +548,12 @@ function App() {
       ]
       if (!target) return
       event.preventDefault()
+      if (!hasYears && isVinylPage(target)) return
       goTo(target)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [page, undoStack, unratedCopy, unratedPos])
+  }, [page, undoStack, unratedCopy, unratedPos, root])
 
   const refresh = async (rootPath = root) => {
     const result = await invoke<ScanResult>('scan_library', { request: { root: rootPath } })
@@ -483,6 +566,7 @@ function App() {
   }
 
   const rescan = async () => {
+    if (!root) return loadStoredRoot()
     setStatus('Rescanning…')
     try {
       await refresh()
@@ -529,11 +613,23 @@ function App() {
   }
 
   const loadUnrated = async (rootPath = root) => {
+    const load = ++unratedLoadRef.current.latest
+    unratedLoadRef.current.pending = true
     try {
-      setUnrated(await invoke<DuplicateCopy[]>('find_unrated', { request: { root: rootPath } }))
+      const found = await invoke<DuplicateCopy[]>('find_unrated', { request: { library: libraryId, root: rootPath } })
+      if (load !== unratedLoadRef.current.latest) return
+      unratedLoadRef.current.pending = false
+      setUnrated(found)
     } catch (error) {
+      if (load !== unratedLoadRef.current.latest) return
+      unratedLoadRef.current.pending = false
       setStatus(`Missing rating check failed: ${String(error)}`, 'unrated')
     }
+  }
+
+  // A check that is still running may have read the file before its rating changed.
+  const recheckUnrated = () => {
+    if (unratedLoadRef.current.pending) void loadUnrated()
   }
 
   // The rated track leaves the list, so the next one moves into its place.
@@ -543,7 +639,8 @@ function App() {
     ratingBusyRef.current = true
     try {
       await invoke('set_track_rating', { request: { path, stars } })
-      setUnrated((current) => current.filter((copy) => copy.track.path !== path))
+      setUnrated((current) => current && current.filter((copy) => copy.track.path !== path))
+      recheckUnrated()
       setUnratedIndex(unratedPos)
       setUndoStack((stack) => [{ rated: unratedCopy, index: unratedPos }, ...stack].slice(0, 100))
       setStatus(`Rated ${title || file_name}: ${stars} star${stars > 1 ? 's' : ''}`)
@@ -557,7 +654,7 @@ function App() {
 
   const loadDuplicates = async (rootPath = root) => {
     try {
-      const groups = await invoke<DuplicateCopy[][]>('find_duplicates', { request: { root: rootPath } })
+      const groups = await invoke<DuplicateCopy[][]>('find_duplicates', { request: { library: libraryId, root: rootPath } })
       setDuplicates(groups)
       return groups
     } catch (error) {
@@ -581,7 +678,7 @@ function App() {
     return `${root}/_BACKUP_ORGANIZE/_TRASH/${uniqueName}`
   }
 
-  // Keeps one copy and trashes the rest; with targetGenre the kept copy then moves to targetGenre/year.
+  // Keeps one copy and trashes the rest; with targetGenre the kept copy then moves to that genre (same year).
   const keepDuplicate = async (group: DuplicateCopy[], keep: DuplicateCopy, targetGenre?: string) => {
     document.querySelectorAll('audio').forEach((audio) => audio.pause())
     try {
@@ -596,10 +693,10 @@ function App() {
       }
       const name = keep.track.title || keep.track.file_name
       const trashed = group.length - 1
-      let keptIn = `${keep.genre}/${keep.year}`
+      let keptIn = folderOf(keep.genre, keep.year)
       if (targetGenre) {
         const plan = await invoke<MovePlan>('plan_move', {
-          request: { root, source_path: keep.track.path, target_genre: targetGenre, year: keep.year },
+          request: { library: libraryId, root, source_path: keep.track.path, target_genre: targetGenre, year: keep.year },
         })
         const result = await invoke<{ status: string; moved_to?: string }>('execute_move', {
           request: {
@@ -613,7 +710,7 @@ function App() {
         })
         const movedTo = result.moved_to
         if (movedTo) setUndoStack((stack) => [{ from_path: movedTo, to_path: keep.track.path }, ...stack].slice(0, 100))
-        keptIn = `${targetGenre}/${keep.year}`
+        keptIn = folderOf(targetGenre, keep.year)
       }
       appendAction({ label: 'Duplicate resolved', detail: `kept ${keptIn}`, trackPath: keep.track.path, trackName: name })
       const left = (await loadDuplicates())?.length
@@ -640,7 +737,7 @@ function App() {
       setStatus('Choose a target genre first.')
       return
     }
-    if (!moveYear) {
+    if (needsYear) {
       setStatus('A four-digit move year is required to move this track.')
       return
     }
@@ -657,10 +754,11 @@ function App() {
 
       const plan = await invoke<MovePlan>('plan_move', {
         request: {
+          library: libraryId,
           root,
           source_path: selectedTrack.path,
           target_genre: genre,
-          year: moveYear,
+          year: hasYears ? moveYear : '',
         },
       })
 
@@ -723,6 +821,7 @@ function App() {
     const artist = selectedTrack.artist?.trim() || ''
     const title = selectedTrack.title?.trim() || ''
     const googleFallback = async (reason: string) => {
+      if (!mountedRef.current) return
       const name = [artist, title || selectedTrack.file_name.replace(/\.[^.]+$/, '')].filter(Boolean).join(' - ')
       await openUrl(`https://www.google.com/search?q=${encodeURIComponent(`${name} release year`)}`)
       setStatus(`${reason} Opened Google search.`, 'sort')
@@ -749,20 +848,26 @@ function App() {
   }
 
   const undoLastMove = async () => {
-    const [last, ...rest] = undoStack
+    const [last] = undoStack
     if (!last) {
       setStatus('Nothing to undo.')
+      return
+    }
+    if (!root) {
+      setStatus(`Undo needs the ${label} folder to be open.`)
       return
     }
     try {
       if ('rated' in last) {
         const { rated, index } = last
         await invoke('set_track_rating', { request: { path: rated.track.path, stars: 0 } })
-        setUndoStack(rest)
+        setUndoStack((stack) => stack.filter((entry) => entry !== last))
         setUnrated((current) => {
+          if (!current) return current
           const others = current.filter((copy) => copy.track.path !== rated.track.path)
           return [...others.slice(0, index), rated, ...others.slice(index)]
         })
+        recheckUnrated()
         setUnratedIndex(index)
         if (page === 'library') void loadLibrary()
         const message = `Undo: rating of ${rated.track.title || rated.track.file_name} removed`
@@ -772,7 +877,7 @@ function App() {
       }
       const restoredName = fileNameFromPath(last.to_path)
       await invoke('undo_move', { request: last })
-      setUndoStack(rest)
+      setUndoStack((stack) => stack.filter((entry) => entry !== last))
       await refresh()
       appendAction({
         label: 'Undone',
@@ -863,11 +968,11 @@ function App() {
       const result = await invoke<{ folder_count: number; playlist_count: number; track_count: number; output_path: string }>(
         'export_rekordbox_xml',
         {
-          request: { root, output_path: outputPath },
+          request: { library: libraryId, root, output_path: outputPath },
         },
       )
       setStatus(
-        `XML exported: ${result.output_path} (${result.folder_count} folders, ${result.playlist_count} playlists, ${result.track_count} tracks)`,
+        `${label} exported as XML: ${result.output_path} (${result.folder_count} folders, ${result.playlist_count} playlists, ${result.track_count} tracks)`,
       )
       warnDuplicates()
     } catch (error) {
@@ -898,9 +1003,9 @@ function App() {
         removed_count: number
         favorite_count: number
         refused: string[]
-      }>('export_rekordbox_db', { request: { root } })
+      }>('export_rekordbox_db', { request: { library: libraryId, root } })
       setStatus(
-        `rekordbox DB updated: ${result.added_count} added, ${result.existing_count} already there, ${result.playlist_count} playlists, ${result.favorite_count} alltime favs, ${result.deleted_count} stale playlists deleted, ${result.relocated_count} moved tracks relocated, ${result.removed_count} missing tracks removed` +
+        `${label} written to rekordbox DB: ${result.added_count} added, ${result.existing_count} already there, ${result.playlist_count} playlists, ${result.favorite_count} alltime favs, ${result.deleted_count} stale playlists deleted, ${result.relocated_count} moved tracks relocated, ${result.removed_count} missing tracks removed` +
           (result.refused.length ? ` | refused: ${result.refused.join('; ')}` : ''),
       )
       warnDuplicates()
@@ -920,42 +1025,71 @@ function App() {
   const backUp = async () => {
     const destination = backupFolder || (await pickBackupFolder())
     if (!destination) return
-    setBackupProgress('Starting…')
-    const unlisten = await listen<string>('backup-progress', (event) => setBackupProgress(event.payload))
-    let message: string
-    try {
-      const result = await invoke<{ copied: number; unchanged: number; removed: number; failed: string[] }>('backup_library', {
-        root,
-        destination,
-      })
-      message =
-        `Backup ${result.failed.length ? 'incomplete' : 'done'}: ${result.copied} copied, ${result.unchanged} unchanged, ${result.removed} moved to Removed` +
-        (result.failed.length ? ` | ${result.failed.length} failed, first: ${result.failed[0]}` : '')
-    } catch (error) {
-      message = `Backup failed: ${String(error)}`
-    } finally {
-      unlisten()
-      setBackupProgress(null)
-    }
-    showToast(message)
-    setStatus(message)
+    await onBackUp(root, destination)
   }
+
+  const rootNotice = rootProblem && (
+    <article className="dupe-card settings-card" role="alert">
+      <header>
+        <div>
+          <h3>
+            {rootProblem.status === 'missing'
+              ? `The ${label} folder does not exist`
+              : rootProblem.status === 'no_incoming'
+                ? `${label} has no incoming folder`
+                : `This folder can't be used for ${label}`}
+          </h3>
+          <p>
+            {rootProblem.status === 'missing'
+              ? 'Choose another folder, or connect the disk it is on and rescan.'
+              : rootProblem.status === 'no_incoming'
+                ? 'New tracks wait in a folder called 00 New until you sort them. Create it in this folder?'
+                : rootProblem.message}
+          </p>
+          <code className="settings-path">{rootProblem.root}</code>
+        </div>
+        <div className="root-actions" onKeyDown={(event) => keepKeyOnButton(event.nativeEvent)}>
+          {rootProblem.status === 'no_incoming' && (
+            <button type="button" className="primary" onClick={() => void createIncoming(rootProblem)} disabled={isLoading}>
+              Create 00 New
+            </button>
+          )}
+          <button type="button" onClick={() => void pickRoot()} disabled={isLoading}>
+            Choose folder…
+          </button>
+          {root ? (
+            <button type="button" className="ghost" onClick={() => setRootProblem(null)}>
+              Keep current folder
+            </button>
+          ) : (
+            <button type="button" className="ghost" onClick={() => onSwitch(other)}>
+              Switch to {LIBRARIES[other].label}
+            </button>
+          )}
+        </div>
+      </header>
+    </article>
+  )
+  // Without a root there is nothing to show; Settings stays reachable for the other folders.
+  const blocked = !root && rootProblem !== null
+  const shownPage = blocked && page !== 'settings' ? 'blocked' : page
 
   // What the status bar shows while the screen has no event to report.
   const statusSummary = () => {
     const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
     if (page === 'vinyl') return 'Search Discogs or open a draft'
     if (page === 'settings') return 'Folders are remembered on this Mac'
-    if (isLoading || !library) return root || isLoading ? 'Reading the library…' : 'No library folder. Choose one under Settings (⌘,).'
-    if (page === 'sort') return tracks.length ? `${count(tracks.length, 'track')} to sort in ${incomingName}` : `Nothing to sort in ${incomingName}`
-    if (page === 'duplicates') return duplicates.length ? `${count(duplicates.length, 'duplicate')} to resolve` : 'No duplicates'
-    if (page === 'unrated') return unrated.length ? `${count(unrated.length, 'track')} to rate` : 'No missing ratings'
+    if (!root && rootProblem) return `${label} is not open`
+    if (isLoading || !library) return `${label}: reading the library…`
+    if (page === 'sort') return tracks.length ? `${label}: ${count(tracks.length, 'track')} to sort in ${incomingName}` : `${label}: nothing to sort in ${incomingName}`
+    if (page === 'duplicates') return `${label}: ${duplicates.length ? `${count(duplicates.length, 'duplicate')} to resolve` : 'no duplicates'}`
+    if (page === 'unrated') return !unratedFound ? `${label}: checking ratings…` : `${label}: ${unrated.length ? `${count(unrated.length, 'track')} to rate` : 'no missing ratings'}`
     if (page === 'vinyls') {
       const ids = library.flatMap((entry) => entry.track.file_name.match(/^\[VINYL (\d{6})-/)?.[1] ?? [])
       return `${count(new Set(ids).size, 'record')}, ${count(ids.length, 'vinyl track')}`
     }
-    const incoming = library.filter((entry) => entry.location.split('/')[0] === incomingName).length
-    return `${count(library.length, 'MP3')}: ${library.length - incoming} sorted, ${incoming} in ${incomingName}`
+    const incoming = library.filter((entry) => entry.location.split('/')[0].toLowerCase() === incomingName.toLowerCase()).length
+    return `${label}: ${count(library.length, 'MP3')}, ${library.length - incoming} sorted, ${incoming} in ${incomingName}`
   }
 
   return (
@@ -964,6 +1098,13 @@ function App() {
         <div className="brand">
           <Logo live={isPlaying} />
           <h1>Cratekeeper</h1>
+        </div>
+        <div className="library-switch" role="group" aria-label="Library" onKeyDown={(event) => keepKeyOnButton(event.nativeEvent)}>
+          {(Object.keys(LIBRARIES) as LibraryId[]).map((id) => (
+            <button key={id} type="button" aria-pressed={id === libraryId} onClick={() => onSwitch(id)}>
+              {LIBRARIES[id].label}
+            </button>
+          ))}
         </div>
         <div className="top-actions">
           <button
@@ -978,27 +1119,28 @@ function App() {
           <button type="button" className="ghost" onClick={() => void rescan()} disabled={isLoading}>
             Rescan
           </button>
-          <button type="button" className="ghost" onClick={() => void exportXml()}>
+          <button type="button" className="ghost" onClick={() => void exportXml()} disabled={!root} title={`Export ${label} for rekordbox's XML import`}>
             Export XML
           </button>
           <button
             type="button"
             className="primary backup-button"
             onClick={() => void backUp()}
-            disabled={!root || backupProgress !== null}
-            aria-busy={backupProgress !== null}
-            title={backupFolder ? `Copy new and changed files to ${backupFolder}` : 'Choose a backup folder and copy the library to it'}
+            disabled={!root || backingUp}
+            aria-busy={backingUp}
+            title={backupFolder ? `Copy new and changed ${label} files to ${backupFolder}` : `Choose a backup folder and copy ${label} to it`}
           >
             <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path d={backupProgress === null ? 'M8 10V2.5M5 5.5l3-3 3 3M2.5 9.5v4h11v-4' : 'M8 2.5A5.5 5.5 0 1 1 2.5 8'} />
+              <path d={backingUp ? 'M8 2.5A5.5 5.5 0 1 1 2.5 8' : 'M8 10V2.5M5 5.5l3-3 3 3M2.5 9.5v4h11v-4'} />
             </svg>
-            {backupProgress === null ? 'Back up' : 'Backing up…'}
+            {backingUp ? 'Backing up…' : 'Back up'}
           </button>
           <button
             type="button"
             className="primary"
             onClick={() => void exportDb()}
-            title="Close rekordbox first; reload the library in rbxport afterwards"
+            disabled={!root}
+            title={`Writes ${label}. Close rekordbox first; reload the library in rbxport afterwards`}
           >
             Write to Rekordbox DB
           </button>
@@ -1065,7 +1207,8 @@ function App() {
           type="button"
           className={page === 'vinyls' ? 'active' : ''}
           aria-current={page === 'vinyls' ? 'page' : undefined}
-          title="Vinyls (⌘5)"
+          title={hasYears ? 'Vinyls (⌘5)' : 'Vinyls are only in Electronic'}
+          disabled={!hasYears}
           onClick={() => goTo('vinyls')}
         >
           <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -1079,7 +1222,8 @@ function App() {
           type="button"
           className={page === 'vinyl' ? 'active' : ''}
           aria-current={page === 'vinyl' ? 'page' : undefined}
-          title="Add vinyl (⌘6)"
+          title={hasYears ? 'Add vinyl (⌘6)' : 'Vinyls are only in Electronic'}
+          disabled={!hasYears}
           onClick={() => goTo('vinyl')}
         >
           <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -1105,52 +1249,61 @@ function App() {
           <kbd>⌘,</kbd>
         </button>
       </nav>
-      {page === 'library' && (
-        <LibraryPage tracks={library} setStatus={setStatus} onDelete={(path) => void deleteLibraryTrack(path)} />
+      {shownPage === 'blocked' && (
+        <section className="dupes-page">
+          <div className="dupes-head">
+            <h2>{label}</h2>
+          </div>
+          {rootNotice}
+        </section>
       )}
-      {page === 'vinyls' && (
-        <VinylCollection root={root} setStatus={setVinylsStatus} onAdd={() => goTo('vinyl')} onChanged={() => void refresh()} />
+      {shownPage === 'library' && (
+        <LibraryPage hasYears={hasYears} tracks={library} setStatus={setStatus} onDelete={(path) => void deleteLibraryTrack(path)} />
       )}
-      {page === 'vinyl' && <VinylPage root={root} setStatus={setVinylStatus} onFinished={() => void refresh()} />}
+      {shownPage === 'vinyls' && (
+        <VinylCollection root={root} setStatus={setVinylsStatus} onAdd={() => goTo('vinyl')} onChanged={onVinylChanged} />
+      )}
+      {shownPage === 'vinyl' && <VinylPage root={root} setStatus={setVinylStatus} onFinished={onVinylChanged} onFinishFailed={(message) => !mountedRef.current && onToast(`Finishing the vinyl in ${label} failed: ${message}`)} />}
       {page === 'settings' && (
         <section className="dupes-page">
           <div className="dupes-head">
             <h2>Settings</h2>
           </div>
+          {rootNotice}
           <article className="dupe-card settings-card">
             <header>
               <div>
-                <h3>Library folder</h3>
+                <h3>{label} folder</h3>
                 <p>
-                  Holds your genre folders and the incoming folder, <code>00 New</code> or <code>00_NEW_IN</code>.
+                  Holds your {hasYears ? 'Genre/Year' : 'genre'} folders and the incoming folder, <code>00 New</code> or <code>00_NEW_IN</code>.
                 </p>
                 <code className="settings-path">{root || 'Not set'}</code>
               </div>
-              <button type="button" aria-label="Choose library folder" onClick={() => void pickRoot()} disabled={isLoading}>
+              <button type="button" aria-label={`Choose ${label} folder`} onClick={() => void pickRoot()} disabled={isLoading}>
                 Choose…
               </button>
             </header>
             <header>
               <div>
                 <h3>Backup folder</h3>
-                <p>A folder on your NAS. Connect the file share in Finder first (⌘K).</p>
+                <p>A folder on your NAS, used for both libraries; each gets its own backup in it. Connect the file share in Finder first (⌘K).</p>
                 <code className="settings-path">{backupFolder || 'Not set'}</code>
               </div>
-              <button type="button" aria-label="Choose backup folder" onClick={() => void pickBackupFolder()} disabled={backupProgress !== null}>
+              <button type="button" aria-label="Choose backup folder" onClick={() => void pickBackupFolder()} disabled={backingUp}>
                 Choose…
               </button>
             </header>
           </article>
         </section>
       )}
-      {page === 'duplicates' && (
+      {shownPage === 'duplicates' && (
         <section className="dupes-page">
           <div className="dupes-head">
             <h2>Duplicates</h2>
             <p>
               {duplicates.length
-                ? `${duplicates.length} track${duplicates.length > 1 ? 's are' : ' is'} in more than one Genre/Year folder. Listen and keep the right one; the other copies go to _BACKUP_ORGANIZE/_TRASH (⌘Z restores).`
-                : 'No duplicates. Every file name exists in only one Genre/Year folder.'}
+                ? `${duplicates.length} track${duplicates.length > 1 ? 's are' : ' is'} in more than one ${folderKind}. Listen and keep the right one; the other copies go to _BACKUP_ORGANIZE/_TRASH (⌘Z restores).`
+                : `No duplicates in ${label}. Every file name exists in only one ${folderKind}.`}
             </p>
           </div>
           {dupeGroup && (
@@ -1183,12 +1336,12 @@ function App() {
                     setStatus={setStatus}
                     key={copy.track.path}
                     path={copy.track.path}
-                    label={`${copy.genre} ${copy.year}`}
+                    label={folderOf(copy.genre, copy.year)}
                     info={
                     <div className="dupe-info">
                       <div className="dupe-where">
                         <strong>{copy.genre}</strong>
-                        <span>{copy.year}</span>
+                        {copy.year && <span>{copy.year}</span>}
                       </div>
                       <div className="dupe-facts">
                         <span>{copy.track.bpm || '---'} BPM</span>
@@ -1203,7 +1356,7 @@ function App() {
                     </div>
                     }
                     action={
-                      <button type="button" className="primary dupe-keep" title={`Keep ${copy.genre}/${copy.year}`} onClick={() => void keepDuplicate(dupeGroup, copy)}>
+                      <button type="button" className="primary dupe-keep" title={`Keep ${folderOf(copy.genre, copy.year)}`} onClick={() => void keepDuplicate(dupeGroup, copy)}>
                         Keep {copy.genre}
                       </button>
                     }
@@ -1214,7 +1367,7 @@ function App() {
                 <span>None of these genres?</span>
                 <select
                   aria-label="Move to another genre"
-                  title="Keeps the highest-bitrate copy, moves it to this genre (same year) and trashes the others"
+                  title={`Keeps the highest-bitrate copy, moves it to this genre${hasYears ? ' (same year)' : ''} and trashes the others`}
                   value=""
                   onChange={(event) => {
                     const best = [...dupeGroup].sort((a, b) => (b.track.bitrate_kbps ?? 0) - (a.track.bitrate_kbps ?? 0))[0]
@@ -1235,14 +1388,16 @@ function App() {
           )}
         </section>
       )}
-      {page === 'unrated' && (
+      {shownPage === 'unrated' && (
         <section className="dupes-page">
           <div className="dupes-head">
             <h2>Missing ratings</h2>
             <p>
-              {unrated.length
-                ? `${unrated.length} sorted MP3${unrated.length > 1 ? 's have' : ' has'} no star rating. Listen and click the stars or press 1–5; the next track follows (⌘Z takes a rating back).`
-                : 'No missing ratings. Every sorted MP3 has stars.'}
+              {!unratedFound
+                ? 'Checking ratings…'
+                : unrated.length
+                ? `${unrated.length} sorted ${label} MP3${unrated.length > 1 ? 's have' : ' has'} no star rating. Listen and click the stars or press 1–5; the next track follows (⌘Z takes a rating back).`
+                : `No missing ratings. Every sorted ${label} MP3 has stars.`}
             </p>
           </div>
           {unratedCopy && (
@@ -1279,7 +1434,7 @@ function App() {
                     <div className="dupe-info">
                       <div className="dupe-where">
                         <strong>{unratedCopy.genre}</strong>
-                        <span>{unratedCopy.year}</span>
+                        {unratedCopy.year && <span>{unratedCopy.year}</span>}
                       </div>
                       <div className="dupe-facts">
                         <span>{unratedCopy.track.bpm || '---'} BPM</span>
@@ -1295,7 +1450,7 @@ function App() {
           )}
         </section>
       )}
-      <section className="grid" hidden={page !== 'sort'}>
+      <section className="grid" hidden={shownPage !== 'sort'}>
         <aside className="panel list-panel">
           <div className="list-controls">
             <input
@@ -1348,7 +1503,7 @@ function App() {
             </div>
             {selectedTrackBadge && <span className="action-badge">{selectedTrackBadge.label}</span>}
           </div>
-          <dl className="readout">
+          <dl className={hasYears ? 'readout' : 'readout no-year'}>
             <div>
               <dt>BPM</dt>
               <dd className={selectedTrack?.bpm ? '' : 'empty'}>{selectedTrack?.bpm || '---'}</dd>
@@ -1361,10 +1516,12 @@ function App() {
               <dt>Time</dt>
               <dd className={selectedTrack?.duration_seconds ? '' : 'empty'}>{formatDuration(selectedTrack?.duration_seconds)}</dd>
             </div>
-            <div>
-              <dt>Year</dt>
-              <dd className={moveYear ? 'accent' : 'empty'}>{moveYear || '----'}</dd>
-            </div>
+            {hasYears && (
+              <div>
+                <dt>Year</dt>
+                <dd className={moveYear ? 'accent' : 'empty'}>{moveYear || '----'}</dd>
+              </div>
+            )}
             <div>
               <dt>Tag genre</dt>
               <dd className={selectedTrack?.genre ? '' : 'empty'}>{selectedTrack?.genre || '--'}</dd>
@@ -1414,38 +1571,40 @@ function App() {
                   onRate={(stars) => void rateSelected(stars)}
                 />
               </div>
-              <div className="tag-field">
-                <span className="section-label">Move year</span>
-                <div className="year-controls">
-                  <input
-                    aria-label="Move year"
-                    inputMode="numeric"
-                    maxLength={4}
-                    placeholder={tagYear ?? 'YYYY'}
-                    value={manualMoveYear ?? ''}
-                    onChange={(event) => {
-                      const year = event.target.value
-                      if (/^\d{0,4}$/.test(year)) setManualMoveYear(year || undefined)
-                    }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => void lookupReleaseYear()}
-                    disabled={isLookingUpRelease}
-                    title="Searches MusicBrainz by the title and artist tags and lists first-release years. Missing tags or no match open a Google search."
-                  >
-                    {isLookingUpRelease ? 'Finding…' : 'Find'}
-                  </button>
-                  <button type="button" onClick={() => setManualMoveYear(String(new Date().getFullYear()))}>
-                    Current year
-                  </button>
-                  {tagYear && manualMoveYear && (
-                    <button type="button" className="ghost" onClick={() => setManualMoveYear(undefined)}>
-                      Reset
+              {hasYears && (
+                <div className="tag-field">
+                  <span className="section-label">Move year</span>
+                  <div className="year-controls">
+                    <input
+                      aria-label="Move year"
+                      inputMode="numeric"
+                      maxLength={4}
+                      placeholder={tagYear ?? 'YYYY'}
+                      value={manualMoveYear ?? ''}
+                      onChange={(event) => {
+                        const year = event.target.value
+                        if (/^\d{0,4}$/.test(year)) setManualMoveYear(year || undefined)
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void lookupReleaseYear()}
+                      disabled={isLookingUpRelease}
+                      title="Searches MusicBrainz by the title and artist tags and lists first-release years. Missing tags or no match open a Google search."
+                    >
+                      {isLookingUpRelease ? 'Finding…' : 'Find'}
                     </button>
-                  )}
+                    <button type="button" onClick={() => setManualMoveYear(String(new Date().getFullYear()))}>
+                      Current year
+                    </button>
+                    {tagYear && manualMoveYear && (
+                      <button type="button" className="ghost" onClick={() => setManualMoveYear(undefined)}>
+                        Reset
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           )}
           {releaseMatches.length > 0 && (
@@ -1463,11 +1622,11 @@ function App() {
             </div>
           )}
 
-          {selectedTrack && (!moveYear || needsRating) && (
+          {selectedTrack && (needsYear || needsRating) && (
             <p className="move-warning" role="alert">
-              {!moveYear && needsRating
+              {needsYear && needsRating
                 ? 'Set a move year and rate the track above to enable genre selection.'
-                : !moveYear
+                : needsYear
                   ? 'Set a move year above to enable genre selection.'
                   : 'Rate the track above to enable genre selection.'}
             </p>
@@ -1483,16 +1642,16 @@ function App() {
                   className="pad"
                   style={{ '--cue': CUE_COLORS[idx] } as CSSProperties}
                   onClick={() => void moveSelected(slot)}
-                  disabled={!slot || !selectedTrack || !moveYear || needsRating}
+                  disabled={!slot || !selectedTrack || needsYear || needsRating}
                 >
                   <span className="pad-key">{idx + 1}</span>
                   <span className="pad-name">{slot || 'Empty'}</span>
                 </button>
               ))}
             </div>
-            {moveYear && !needsRating && (
+            {selectedTrack && !needsYear && !needsRating && (
               <p className="move-hint">
-                Moves to <strong>Genre/{moveYear}</strong>. <kbd>Enter</kbd> uses pad 1.
+                Moves to <strong>{hasYears ? `Genre/${moveYear}` : 'the genre folder'}</strong>. <kbd>Enter</kbd> uses pad 1.
               </p>
             )}
             <div className="new-genre-row">
@@ -1522,7 +1681,7 @@ function App() {
                 className="danger"
                 onClick={() => void deleteSelected()}
                 disabled={!selectedTrack}
-                title="Deletes the file for good (falls back to _BACKUP_ORGANIZE/_TRASH if it cannot be deleted)"
+                title="Moves the file to _BACKUP_ORGANIZE/_TRASH"
               >
                 <svg viewBox="0 0 16 16" aria-hidden="true">
                   <path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.8 6.5v4.5M9.2 6.5v4.5" />
@@ -1599,10 +1758,100 @@ function App() {
       </div>
       <footer className="status">
         <span className="status-event">{statuses[page] || statusSummary()}</span>
-        {backupProgress !== null && <span className="status-backup">Backup: {backupProgress}</span>}
+        {backup && (
+          <span className="status-backup" title={backup.text}>
+            {backup.text}
+          </span>
+        )}
       </footer>
-      {toast && <div className="toast">{toast.message}</div>}
     </main>
+  )
+}
+
+/** Holds what outlives a switch between the libraries; everything else belongs to one library. */
+function App() {
+  const [libraryId, setLibraryId] = useState<LibraryId>(() => (localStorage.getItem(ACTIVE_LIBRARY_KEY) === 'commercial' ? 'commercial' : 'electronic'))
+  const [page, setPage] = useState<Page>('library')
+  const [undoStacks, setUndoStacks] = useState<Record<LibraryId, UndoEntry[]>>({ electronic: [], commercial: [] })
+  const [toast, setToast] = useState<{ id: number; message: string } | null>(null)
+  const [backup, setBackup] = useState<LibraryScreensProps['backup']>(null)
+  const backingUpRef = useRef(false)
+  const [vinylChanges, setVinylChanges] = useState(0)
+  const refocusRef = useRef(false)
+
+  const showToast = (message: string) => setToast({ id: Date.now() + Math.random(), message })
+
+  useEffect(() => {
+    if (!toast) return
+    const timer = window.setTimeout(() => setToast(null), 4800)
+    return () => window.clearTimeout(timer)
+  }, [toast?.id])
+
+  // The pressed button went away with the previous library's screens.
+  useEffect(() => {
+    if (refocusRef.current) document.querySelector<HTMLElement>('.library-switch [aria-pressed="true"]')?.focus()
+    refocusRef.current = false
+  }, [libraryId])
+
+  const switchLibrary = (next: LibraryId) => {
+    if (next === libraryId) return
+    localStorage.setItem(ACTIVE_LIBRARY_KEY, next)
+    setToast(null)
+    refocusRef.current = document.activeElement instanceof HTMLButtonElement
+    if (next === 'commercial' && isVinylPage(page)) setPage('library')
+    setLibraryId(next)
+  }
+
+  const backUp = async (root: string, destination: string) => {
+    if (backingUpRef.current) return
+    backingUpRef.current = true
+    const { label } = LIBRARIES[libraryId]
+    const progress = (step: string) => setBackup({ running: true, text: `Backup of ${label}: ${step}` })
+    progress('Starting…')
+    let unlisten = () => {}
+    let message: string
+    try {
+      unlisten = await listen<string>('backup-progress', (event) => progress(event.payload))
+      const result = await invoke<{ copied: number; unchanged: number; removed: number; failed: string[] }>('backup_library', {
+        library: libraryId,
+        root,
+        destination,
+      })
+      message =
+        `Backup of ${label} ${result.failed.length ? 'incomplete' : 'done'}: ${result.copied} copied, ${result.unchanged} unchanged, ${result.removed} moved to Removed` +
+        (result.failed.length ? ` | ${result.failed.length} failed, first: ${result.failed[0]}` : '')
+    } catch (error) {
+      message = `Backup of ${label} failed: ${String(error)}`
+    } finally {
+      unlisten()
+      backingUpRef.current = false
+    }
+    setBackup({ running: false, text: message })
+    showToast(message)
+  }
+
+  return (
+    <>
+      <LibraryScreens
+        key={libraryId}
+        libraryId={libraryId}
+        onSwitch={switchLibrary}
+        page={page}
+        setPage={setPage}
+        undoStack={undoStacks[libraryId]}
+        // Bound to this library, so an action that finishes after a switch lands on its own stack.
+        setUndoStack={(update) =>
+          setUndoStacks((all) => ({ ...all, [libraryId]: update(all[libraryId]) }))
+        }
+        onToast={showToast}
+        backup={backup}
+        onBackUp={backUp}
+        onDismissBackup={() => setBackup((current) => (current?.running ? current : null))}
+        vinylChanges={vinylChanges}
+        onVinylChanged={() => setVinylChanges((count) => count + 1)}
+      />
+      {toast && <div className="toast">{toast.message}</div>}
+    </>
   )
 }
 

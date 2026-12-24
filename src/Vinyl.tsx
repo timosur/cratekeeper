@@ -163,9 +163,9 @@ export function VinylCollection({ root, setStatus, onAdd, onChanged }: Collectio
   )
 }
 
-type Props = { root: string; setStatus: (message: string) => void; onFinished: () => void }
+type Props = { root: string; setStatus: (message: string) => void; onFinished: () => void; onFinishFailed: (message: string) => void }
 
-export function VinylPage({ root, setStatus, onFinished }: Props) {
+export function VinylPage({ root, setStatus, onFinished, onFinishFailed }: Props) {
   const [tools, setTools] = useState<Tools | null>(null)
   const [hasToken, setHasToken] = useState<boolean | null>(null)
   const [tokenInput, setTokenInput] = useState('')
@@ -379,6 +379,7 @@ export function VinylPage({ root, setStatus, onFinished }: Props) {
                   setStatus={setStatus}
                   fail={fail}
                   onChanged={(changed) => setDrafts((all) => all.map((d) => (d.id === changed.id ? changed : d)))}
+                  onFinishFailed={onFinishFailed}
                   onClosed={async (finished) => {
                     setOpenId(null)
                     await loadDrafts()
@@ -402,12 +403,13 @@ type EditorProps = {
   setStatus: (message: string) => void
   fail: (error: unknown) => void
   onChanged: (draft: Draft) => void
+  onFinishFailed: (message: string) => void
   onClosed: (finished: boolean) => void | Promise<void>
 }
 
 type Panel = { track: number; mode: 'find' | 'record' | 'cut'; source?: string }
 
-function DraftEditor({ root, initial, tools, setStatus, fail, onChanged, onClosed }: EditorProps) {
+function DraftEditor({ root, initial, tools, setStatus, fail, onChanged, onFinishFailed, onClosed }: EditorProps) {
   const [draft, setDraft] = useState(initial)
   const [panel, setPanel] = useState<Panel | null>(null)
   const [busy, setBusy] = useState('')
@@ -462,6 +464,7 @@ function DraftEditor({ root, initial, tools, setStatus, fail, onChanged, onClose
       await onClosed(true)
     } catch (error) {
       fail(error)
+      onFinishFailed(String(error))
     } finally {
       setBusy('')
     }

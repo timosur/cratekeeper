@@ -2,7 +2,7 @@
 
 Keyboard-first macOS app for DJs who play both digital and vinyl:
 
-- **Sort** new tracks from `00 New` (or `00_NEW_IN`) into `Genre/Year` folders and file them into your rekordbox library as a Genre folder with one playlist per year.
+- **Sort** new tracks from `00 New` (or `00_NEW_IN`) into `Genre/Year` folders and file them into your rekordbox library as a Genre folder with one playlist per year. A second library, **Commercial**, does the same for wedding and party music with plain `Genre` folders.
 - **Add vinyl**: look up a record on Discogs and turn each track into a short MP3 snippet tagged with the record's ID (`[VINYL 000123-A1]`), so your vinyls are sorted the same way and you can find the record on the shelf straight from the CDJ.
 
 Cratekeeper was called Genre Sorter up to v0.5.0.
@@ -25,55 +25,66 @@ Cratekeeper was called Genre Sorter up to v0.5.0.
 
 ## Library layout
 
+There are two libraries. Switch between them at the top; every screen, export and backup works on the active one, and the app opens with the one you used last.
+
 ```text
-<library root>/
-├── 00 New/            # incoming tracks (or 00_NEW_IN)
-├── House/
-│   ├── 2019/
-│   └── 2024/
+Electronic/                Commercial/
+├── 00 New/                ├── 00 New/      # incoming tracks (or 00_NEW_IN)
+├── House/                 ├── Pop/
+│   ├── 2019/              │   └── Falco - Der Kommissar.mp3
+│   └── 2024/              └── Schlager/
 └── Techno/
     └── 2023/
 ```
 
-The library root defaults to `~/Music/Library/Electronic`. To use another folder, choose it under **Settings** (`⌘,`); the app remembers it. If neither has a `00 New` folder, the app looks in the folders above where it was started.
+- **Electronic** sorts into `Genre/Year` and defaults to `~/Music/Library/Electronic`. If that has no incoming folder, the app looks in the folders above where it was started.
+- **Commercial** sorts into `Genre`, without years, and defaults to `~/Music/Library/Commercial`. Files in subfolders of a genre count as that genre; linked folders (symlinks) are skipped.
+
+To use another folder, switch to the library and choose it under **Settings** (`⌘,`); the app remembers one per library. The two folders must not be the same or lie inside each other. If a library has no incoming folder, the app offers to create `00 New` and writes nothing until you confirm.
 
 Folders starting with `_` or `.` are never treated as genres.
 
 ## Features
 
-- **Library** (`⌘1`, the start screen) lists every MP3 in the library, incoming ones included, grouped by genre with 10 tracks per page. Filter by genre, year or text at the top, or by text within one genre; **Preview** plays a track and draws its waveform (click it to jump), and Delete moves it to `_BACKUP_ORGANIZE/_TRASH`
+- **Library** (`⌘1`, the start screen) lists every MP3 in the library, incoming ones included, grouped by genre with 10 tracks per page. Filter by genre, year (Electronic only) or text at the top, or by text within one genre; **Preview** plays a track and draws its waveform (click it to jump), and Delete moves it to `_BACKUP_ORGANIZE/_TRASH`
 - Waveform preview with play/pause
 - Queue from the incoming folder, with filtering and sorting
 - Read-only track info panel with the core fields and every tag found in the file
-- Genre target via fuzzy search, genre tag suggestion and quick slots `1`–`9`
-- Move into `Genre/Year`. The year comes from the track's year tag; you can override it by typing a year, clicking **Current year**, or clicking **Find** and picking a MusicBrainz result (it searches by the title and artist tags, retrying if MusicBrainz is busy, and opens a Google search when tags are missing or nothing is found). **Reset** goes back to the tag year.
+- Genre target via quick slots `1`–`9`, the first nine genres in alphabetical order
+- Move into `Genre/Year`, or `Genre` in Commercial, which needs no year. In Electronic the year comes from the track's year tag; you can override it by typing a year, clicking **Current year**, or clicking **Find** and picking a MusicBrainz result (it searches by the title and artist tags, retrying if MusicBrainz is busy, and opens a Google search when tags are missing or nothing is found). **Reset** goes back to the tag year.
 - Star rating (1–5) saved into the file's tags (MP3 only). An MP3 needs a rating before it can be moved; other formats can't store one and move without. Click the current star count again to clear it.
-- **Unrated** (`⌘4`) lists sorted MP3s in `Genre/Year` that have no star rating, one at a time: listen, click the stars or press `1`–`5`, and the next one follows. Tracks already in rekordbox keep the rating they have there.
+- **Unrated** (`⌘4`) lists sorted MP3s that have no star rating, one at a time: listen, click the stars or press `1`–`5`, and the next one follows. Tracks already in rekordbox keep the rating they have there.
 - Conflict handling per track: skip, rename or overwrite
-- Undo the last move
+- **Duplicates** (`⌘3`) lists file names that exist in more than one `Genre/Year` folder, in Commercial in more than one genre. The two libraries are not compared with each other.
+- Undo the last move; each library has its own undo history while the app is running
 - Light and dark mode: **Auto** follows macOS, or switch to **Light** / **Dark** in the header
-- **Vinyls** (`⌘5`) lists every vinyl record in the library; **Add vinyl** (`⌘6`): see [Add vinyl](#add-vinyl)
+- **Vinyls** (`⌘5`) lists every vinyl record in the library; **Add vinyl** (`⌘6`): see [Add vinyl](#add-vinyl). Both are only available in Electronic.
 - **Write to Rekordbox DB**: see below
-- **Export Rekordbox XML**: writes `<library root>/rekordbox.xml` for rekordbox's XML import
-- **Back up**: copies the library to a NAS file share, see [Back up to a NAS](#back-up-to-a-nas)
+- **Export Rekordbox XML**: writes the active library to `<library root>/rekordbox.xml` for rekordbox's XML import, with the same folders and playlists as below but without `★ Alltime Favs`
+- **Back up**: copies the active library to a NAS file share, see [Back up to a NAS](#back-up-to-a-nas)
 
 ## Write to Rekordbox DB
 
-Writes straight into rekordbox's own library database (`master.db`), which [rbxport](https://github.com/chrisle/rbxport) also uses:
+Writes the active library straight into rekordbox's own library database (`master.db`), which [rbxport](https://github.com/chrisle/rbxport) also uses:
 
-- Adds every track under `Genre/Year` to the collection.
-- Creates a folder per genre with one playlist per year, ordered oldest to newest, and adds each track to its year playlist.
-- Keeps a `★ Alltime Favs` playlist at the top of each genre folder with that genre's 5-star tracks. A track's stars are copied from the file when it is first added; after that the rating in rekordbox/rbxport counts, so rate or un-favourite sorted tracks there and export again.
-- Deletes year playlists whose `Genre/Year` folder is gone or empty. Playlists you made yourself and smart playlists are left alone.
+- Adds every sorted track to the collection.
+- **Electronic**: creates a folder per genre with one playlist per year, ordered oldest to newest, and adds each track to its year playlist.
+- **Commercial**: creates one folder `Commercial` with one playlist per genre, so its `House` stays apart from Electronic's. A `Commercial` folder you already have is reused.
+- Keeps a `★ Alltime Favs` playlist with the 5-star tracks at the top of each Electronic genre folder, and one for all of Commercial at the top of `Commercial`. A track's stars are copied from the file when it is first added; after that the rating in rekordbox/rbxport counts, so rate or un-favourite sorted tracks there and export again.
+- Sets each year or genre playlist to exactly the tracks in its folder. In `Commercial`, that includes a playlist of yours that is named like a genre.
+- Deletes year playlists whose `Genre/Year` folder is gone or empty, and `Commercial` playlists whose genre folder is empty. If you delete a Commercial genre folder in Finder, delete its playlist in rekordbox yourself. Other playlists you made and smart playlists are left alone.
+- Leaves the other library's folders, playlists and tracks alone.
 - Running it again only adds what is new.
 
 Before you click it:
 
 - **Quit rekordbox.** The write is refused while rekordbox is running.
 - If rbxport is open, reload its library afterwards.
+- Electronic can't be exported, to the database or as XML, while it has a genre folder named `Commercial`; rename that folder.
 - `master.db` is backed up to `<library root>/_BACKUP_ORGANIZE/rekordbox-db` before the first write (the last 5 are kept).
 - Tracks are added without analysis (beatgrid, key, waveform). Analyze them in rekordbox or rbxport before exporting to USB.
-- A track moved on disk after it was added shows up a second time at its new path.
+- A track moved on disk, or in a renamed genre folder, keeps its cues and rating in rekordbox as long as its file name stays the same and it is clear which file it is. Otherwise it is added as a new track. A renamed genre's old folder or playlist stays in rekordbox; delete it there.
+- If a folder in the library can't be read, or rekordbox already uses a name the export needs for something else, such as a smart playlist `Commercial/Pop`, the export stops and says so before it writes anything.
 
 ## Back up to a NAS
 
@@ -81,7 +92,7 @@ Before you click it:
 2. Under **Settings** (`⌘,`), choose a **Backup folder** on the share; the app remembers it.
 3. Click **Back up** at the top. Only new and changed files are copied, so later backups are quick. If the connection drops, run it again to continue.
 
-The backup is a folder `Cratekeeper Backup` in the one you picked:
+Back up copies the active library, so run it once in each. Electronic's backup is a folder `Cratekeeper Backup` in the one you picked, Commercial's is `Cratekeeper Backup Commercial` next to it. You can switch libraries while a backup runs. Each has:
 
 - `Library/` is a copy of the library root as of the last backup, without `_BACKUP_ORGANIZE/_TRASH` and apps. To restore, copy its contents back.
 - `Removed/<date>/` keeps files that were deleted, moved or changed since the backup before. It is never cleaned up; delete old dates yourself when space runs low.
@@ -90,7 +101,7 @@ rekordbox's own `master.db` lives outside the library root and is not part of it
 
 ## Add vinyl
 
-Turns a vinyl record into one short MP3 snippet per track, so vinyls are sorted into `Genre/Year` and show up in rekordbox and on the CDJ next to your digital tracks.
+Only available in Electronic, so all records share one sequence of IDs. Turns a vinyl record into one short MP3 snippet per track, so vinyls are sorted into `Genre/Year` and show up in rekordbox and on the CDJ next to your digital tracks.
 
 Before the first use:
 
@@ -128,10 +139,10 @@ Every field is optional. A track's `snippet` is a file in the same folder whose 
 - `N` / `P`: next/previous track
 - `Enter`: move selected track into the first quick slot genre
 - `1`–`9`: move selected track into that quick slot genre
-- `Delete` / `Backspace`: delete selected track (moved to `_BACKUP_ORGANIZE/_TRASH` if it cannot be deleted)
+- `Delete` / `Backspace`: move selected track to `_BACKUP_ORGANIZE/_TRASH`
 - `1`–`5` on the Unrated screen: rate the track
 - `Cmd/Ctrl+Z`: undo last move, delete or Unrated rating
-- `Cmd+1` … `Cmd+6`: Library, Sort, Duplicates, Unrated, Vinyls, Add vinyl
+- `Cmd+1` … `Cmd+6`: Library, Sort, Duplicates, Unrated, Vinyls, Add vinyl (the last two only in Electronic)
 - `Cmd+,`: Settings
 
 Hotkeys are ignored while typing in a text field.
