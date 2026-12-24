@@ -1,5 +1,6 @@
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { TrackRow, type SetStatus } from '../shared/TrackRow'
+import { isIncoming } from '../shared/tracks'
 import styles from './LibraryPage.module.css'
 
 /** `location` is the folder below the root: "Genre/Year", in Commercial "Genre", or the incoming folder. */
@@ -9,7 +10,7 @@ export type LibraryTrack = {
 }
 
 type Entry = LibraryTrack & { genre: string; year: string; text: string }
-type Props = { hasYears: boolean; tracks: LibraryTrack[] | null; setStatus: SetStatus; onDelete: (path: string) => void }
+type Props = { hasYears: boolean; incomingName: string; tracks: LibraryTrack[] | null; setStatus: SetStatus; onDelete: (path: string) => void }
 
 const PAGE_SIZE = 10
 
@@ -114,8 +115,8 @@ function groupByGenre(entries: Entry[], genre: string, year: string, query: stri
   return groups
 }
 
-/** Every MP3 in the library, one card per genre folder. */
-export function LibraryPage({ hasYears, tracks, setStatus, onDelete }: Props) {
+/** Every sorted MP3 in the library, one card per genre folder. Incoming tracks are on Sort. */
+export function LibraryPage({ hasYears, incomingName, tracks, setStatus, onDelete }: Props) {
   const [filter, setFilter] = useState('')
   const [genre, setGenre] = useState('')
   const [year, setYear] = useState('')
@@ -125,7 +126,7 @@ export function LibraryPage({ hasYears, tracks, setStatus, onDelete }: Props) {
   onDeleteRef.current = onDelete
   const deleteTrack = useCallback((path: string) => onDeleteRef.current(path), [])
 
-  const entries = useMemo(() => (tracks ?? []).map((entry) => withFolders(entry, hasYears)), [tracks, hasYears])
+  const entries = useMemo(() => (tracks ?? []).filter((entry) => !isIncoming(entry.location, incomingName)).map((entry) => withFolders(entry, hasYears)), [tracks, hasYears, incomingName])
   const genres = useMemo(() => [...new Set(entries.map((entry) => entry.genre))], [entries])
   const years = useMemo(() => [...new Set(entries.map((entry) => entry.year).filter(Boolean))].sort().reverse(), [entries])
 
@@ -140,7 +141,7 @@ export function LibraryPage({ hasYears, tracks, setStatus, onDelete }: Props) {
         <p>
           {tracks === null
             ? 'Reading the library…'
-            : `${tracks.length} MP3${tracks.length === 1 ? '' : 's'}, grouped by genre. Preview plays a track and draws its waveform; click the waveform to jump. Delete moves a track to _BACKUP_ORGANIZE/_TRASH (⌘Z restores).`}
+            : `${entries.length} sorted MP3${entries.length === 1 ? '' : 's'}, grouped by genre. Preview plays a track and draws its waveform; click the waveform to jump. Delete moves a track to _BACKUP_ORGANIZE/_TRASH (⌘Z restores).`}
         </p>
       </div>
       <div className={styles.filters}>
@@ -161,7 +162,7 @@ export function LibraryPage({ hasYears, tracks, setStatus, onDelete }: Props) {
           </select>
         )}
       </div>
-      {tracks && byGenre.size === 0 && <p className="empty-note">{tracks.length ? 'No track matches the filter.' : 'No MP3s in the library yet.'}</p>}
+      {tracks && byGenre.size === 0 && <p className="empty-note">{entries.length ? 'No track matches the filter.' : 'No sorted MP3s in the library yet.'}</p>}
       {[...byGenre].map(([name, group]) => (
         <GenreCard key={name} genre={name} entries={group} topFilter={`${year}/${query}`} setStatus={setStatus} onDelete={deleteTrack} />
       ))}

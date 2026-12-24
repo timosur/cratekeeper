@@ -126,6 +126,9 @@ type SummaryState = {
   library: { track: { file_name: string }; location: string }[] | null
 }
 
+/** Whether a location below the root is the incoming folder; macOS ignores the case of folder names. */
+export const isIncoming = (location: string, incomingName: string) => location.split('/')[0]?.toLowerCase() === incomingName.toLowerCase()
+
 /** What the status bar shows while the screen has no event to report. */
 export function statusSummary({ page, label, notOpen, isLoading, incomingName, trackCount, duplicateCount, unratedCount, library }: SummaryState) {
   const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
@@ -140,6 +143,6 @@ export function statusSummary({ page, label, notOpen, isLoading, incomingName, t
     const ids = library.flatMap((entry) => entry.track.file_name.match(/^\[VINYL (\d{6})-/)?.[1] ?? [])
     return `${label}: ${count(new Set(ids).size, 'record')}, ${count(ids.length, 'vinyl track')}`
   }
-  const incoming = library.filter((entry) => entry.location.split('/')[0]?.toLowerCase() === incomingName.toLowerCase()).length
+  const incoming = library.filter((entry) => isIncoming(entry.location, incomingName)).length
   return `${label}: ${count(library.length, 'MP3')}, ${library.length - incoming} sorted, ${incoming} in ${incomingName}`
 }

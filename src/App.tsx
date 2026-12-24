@@ -249,7 +249,7 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
         </section>
       )}
       {shownPage === 'library' && (
-        <LibraryPage hasYears={hasYears} tracks={data.library} setStatus={setStatus} onDelete={(path) => void deleteLibraryTrack(ctx, path)} />
+        <LibraryPage hasYears={hasYears} incomingName={incomingName} tracks={data.library} setStatus={setStatus} onDelete={(path) => void deleteLibraryTrack(ctx, path)} />
       )}
       {shownPage === 'vinyls' && (
         <VinylCollection root={root} setStatus={setVinylsStatus} onAdd={() => goTo('vinyl')} onPrint={() => goTo('stickers')} onChanged={onVinylChanged} />

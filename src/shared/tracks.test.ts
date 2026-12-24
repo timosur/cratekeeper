@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { filterTracks, formatDuration, moveRequirements, restoreUnrated, statusSummary, trashPathFor, type DuplicateCopy, type TrackInfo } from './tracks.ts'
+import { filterTracks, formatDuration, isIncoming, moveRequirements, restoreUnrated, statusSummary, trashPathFor, type DuplicateCopy, type TrackInfo } from './tracks.ts'
 
 const track = (file_name: string, fields: Partial<TrackInfo> = {}): TrackInfo => ({
   path: `/m/00 New/${file_name}`,
@@ -57,6 +57,14 @@ void test('durations are shown as minutes and seconds', () => {
   assert.equal(formatDuration(185.4), '3:05')
   assert.equal(formatDuration(59.6), '1:00')
   assert.equal(formatDuration(undefined), '-')
+})
+
+void test('only the incoming folder and its subfolders count as incoming', () => {
+  assert.equal(isIncoming('00 NEW', '00 New'), true)
+  assert.equal(isIncoming('00 New/promo', '00 New'), true)
+  assert.equal(isIncoming('House/2020', '00 New'), false)
+  assert.equal(isIncoming('00 New Wave/1983', '00 New'), false)
+  assert.equal(isIncoming('', '00 New'), false)
 })
 
 void test('the status bar sums up the library', () => {

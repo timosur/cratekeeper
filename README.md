@@ -46,7 +46,7 @@ Folders starting with `_` or `.` are never treated as genres.
 
 ## Features
 
-- **Library** (`⌘1`, the start screen) lists every MP3 in the library, incoming ones included, grouped by genre with 10 tracks per page. Filter by genre, year (Electronic only) or text at the top, or by text within one genre; **Preview** plays a track and draws its waveform (click it to jump), and Delete moves it to `_BACKUP_ORGANIZE/_TRASH`
+- **Library** (`⌘1`, the start screen) lists every sorted MP3 in the library, grouped by genre with 10 tracks per page. Filter by genre, year (Electronic only) or text at the top, or by text within one genre; **Preview** plays a track and draws its waveform (click it to jump), and Delete moves it to `_BACKUP_ORGANIZE/_TRASH`
 - Waveform preview with play/pause
 - Queue from the incoming folder, with filtering and sorting
 - Read-only track info panel with the core fields and every tag found in the file
