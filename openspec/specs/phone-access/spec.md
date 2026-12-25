@@ -250,7 +250,7 @@ A change made on the phone SHALL show on the Mac without a rescan by the user. S
 - **THEN** the Mac's list of drafts is read again, and text being typed on the Mac stays
 
 ### Requirement: Only files of the two libraries
-A phone SHALL reach only audio files listed in the incoming folder, a genre folder or a vinyl draft of the two libraries, and only through the actions its screens offer. It SHALL NOT learn where the libraries are on the Mac.
+A phone SHALL reach only audio files listed in the incoming folder, a genre folder or a vinyl draft of the two libraries or in `01 Sets` of Electronic, and only through the actions its screens offer. It SHALL NOT learn where the libraries are on the Mac.
 
 #### Scenario: Path outside the library
 - **WHEN** a request names a file outside these folders, through `..`, an absolute path or a link to a file
@@ -271,3 +271,11 @@ A phone SHALL reach only audio files listed in the incoming folder, a genre fold
 #### Scenario: Draft with a foreign address
 - **WHEN** a phone saves a draft with another cover address or record ID than the Mac has
 - **THEN** the Mac keeps its own and requests nothing from the sent address
+
+#### Scenario: Set
+- **WHEN** a phone asks to play or rate `01 Sets/2024/2024-11-22 einstein.mp3` of Electronic
+- **THEN** it is allowed, while moving, trashing or saving the details of that file is refused and nothing changes
+
+#### Scenario: Link in the sets folder
+- **WHEN** a path below `01 Sets` leads out of it through `..` or a link
+- **THEN** it is refused with "This track is not in the library."

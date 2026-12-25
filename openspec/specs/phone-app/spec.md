@@ -7,7 +7,7 @@ Lets the user work with both libraries from a phone's browser on the app's own s
 ## Requirements
 
 ### Requirement: Screens on the phone
-The phone SHALL offer Sort, Library, Unrated, Duplicates, Add vinyl and Get music for both libraries and open with Sort. It SHALL show how many tracks are left to sort, rate and resolve.
+The phone SHALL offer Sort, Library, Unrated, Duplicates, Add vinyl, Get music and Sets for both libraries and open with Sort. It SHALL show how many tracks are left to sort, rate and resolve.
 
 #### Scenario: Change the screen
 - **WHEN** the user taps "Library" in the bar at the bottom
@@ -15,7 +15,7 @@ The phone SHALL offer Sort, Library, Unrated, Duplicates, Add vinyl and Get musi
 
 #### Scenario: Less used screens
 - **WHEN** the user taps "More"
-- **THEN** "Duplicates", "Add vinyl" and "Get music" are offered
+- **THEN** "Duplicates", "Add vinyl", "Get music" and "Sets" are offered
 
 #### Scenario: Switch the library
 - **WHEN** the user switches from Electronic to Commercial

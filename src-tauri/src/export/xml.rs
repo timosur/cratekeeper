@@ -11,16 +11,16 @@ use std::path::Path;
 
 #[derive(Deserialize)]
 pub(crate) struct ExportXmlRequest {
-    library: Library,
-    root: String,
-    output_path: String,
+    pub(crate) library: Library,
+    pub(crate) root: String,
+    pub(crate) output_path: String,
 }
 
 #[derive(Serialize)]
 pub(crate) struct ExportXmlResult {
     folder_count: usize,
     playlist_count: usize,
-    track_count: usize,
+    pub(crate) track_count: usize,
     output_path: String,
 }
 

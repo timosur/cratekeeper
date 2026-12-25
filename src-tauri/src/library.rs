@@ -7,9 +7,13 @@ use walkdir::WalkDir;
 
 pub(crate) const INCOMING_CANDIDATES: [&str; 2] = ["00 New", "00_NEW_IN"];
 
-const SKIP_TOP_LEVEL: [&str; 9] = [
+/// Electronic's recordings of DJ sets; reserved in both libraries.
+pub(crate) const SETS_DIR: &str = "01 Sets";
+
+const SKIP_TOP_LEVEL: [&str; 10] = [
     "00 New",
     "00_NEW_IN",
+    SETS_DIR,
     "01 App",
     "Genre Sorter.app",
     "Cratekeeper.app",
@@ -308,7 +312,11 @@ pub(crate) fn is_supported_media(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::export::xml::{export_rekordbox_xml, ExportXmlRequest};
     use crate::export::{export_groups, FAVS_PLAYLIST};
+    use crate::scan::{
+        find_duplicates, find_unrated, library_mp3s, scan_library, ScanRequest, SortedRequest,
+    };
     use crate::test_support::{temp_library, text, write_mp3};
     use std::fs;
     use std::path::Path;
@@ -463,6 +471,75 @@ mod tests {
         write_mp3(&root.join(FAVS_PLAYLIST).join("x.mp3"), 0);
         assert!(export_groups(Library::Commercial, &root).is_err());
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn sets_are_no_genre_and_in_no_track_list_or_export() {
+        let set = "01 Sets/2024/2024-11-22 einstein.mp3";
+        // One filed, one still to file; the track shares the filed set's name.
+        let base = temp_library(
+            "sets",
+            &[
+                "e/01 Sets/2024/2024-11-22 einstein.mp3",
+                "e/01 Sets/ZOOM0004.mp3",
+                "e/House/2024/2024-11-22 einstein.mp3",
+                "e/00 New/new.mp3",
+                "c/01 SETS/x.mp3",
+                "c/Pop/a.mp3",
+            ],
+        );
+        let root = base.join("e");
+        let sorted = || SortedRequest {
+            library: Library::Electronic,
+            root: text(&root),
+        };
+        let scan = scan_library(ScanRequest { root: text(&root) }).unwrap();
+        assert_eq!((scan.genres, scan.tracks.len()), (vec!["House".into()], 1));
+        let listed = |root: &Path| {
+            library_mp3s(ScanRequest { root: text(root) })
+                .iter()
+                .map(|t| t.track.path.clone())
+                .collect::<Vec<_>>()
+        };
+        let track = text(&root.join("House/2024/2024-11-22 einstein.mp3"));
+        assert_eq!(
+            listed(&root),
+            [text(&root.join("00 New/new.mp3")), track.clone()]
+        );
+        assert_eq!(listed(&base.join("c")), [text(&base.join("c/Pop/a.mp3"))]);
+        let unrated = find_unrated(sorted()).unwrap();
+        assert_eq!(unrated.len(), 1);
+        assert_eq!(unrated[0].track.path, track);
+        assert!(find_duplicates(sorted()).unwrap().is_empty());
+
+        for library in ["e", "c"] {
+            let refused = create_genre(GenreRequest {
+                root: text(&base.join(library)),
+                genre: "01 sets".into(),
+            });
+            assert_eq!(
+                refused,
+                Err("\"01 sets\" is a reserved name. Choose another one.".into())
+            );
+        }
+
+        let (genres, groups) = export_groups(Library::Electronic, &root).unwrap();
+        assert_eq!(genres, ["House"]);
+        assert!(groups
+            .iter()
+            .flat_map(|group| &group.2)
+            .all(|path| *path != root.join(set)));
+        let output = base.join("rekordbox.xml");
+        let xml = export_rekordbox_xml(ExportXmlRequest {
+            library: Library::Electronic,
+            root: text(&root),
+            output_path: text(&output),
+        })
+        .unwrap();
+        assert_eq!(xml.track_count, 1);
+        let xml = fs::read_to_string(&output).unwrap();
+        assert!(!xml.contains("01 Sets") && !xml.contains("ZOOM0004"));
+        fs::remove_dir_all(base).unwrap();
     }
 
     #[test]

@@ -121,14 +121,14 @@ export function createOutput(deps: OutputDeps) {
       return deps.next() && (deps.playing()?.length ?? el.duration) > MAX_LENGTH ? 'long' : null
     },
     /** Starts a track: decoded while auto mix is on, on the element if it can't be. */
-    load: (path: string, length = 0) => {
+    load: (path: string, length = 0, play = true) => {
       const request = ++ticket
       entry = 0
-      if (!deps.mixing() || length > MAX_LENGTH) return toElement(path, true)
+      if (!deps.mixing() || length > MAX_LENGTH) return toElement(path, play)
       const decoded = mixer().load(deps.url(path))
       const deck = blend!.current
       media = deck
-      void deck.play()
+      if (play) void deck.play()
       dropElement()
       void decoded.then((ok) => {
         if (request === ticket && !(ok && deck.duration <= MAX_LENGTH)) toElement(path, deps.wantsToPlay())

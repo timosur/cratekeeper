@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { checkCard, fits, genreOptions, loadChoices, notEnoughText, offersCardSync, resultText, saveChoices, summaryText, syncCard, toggleGenre, toggleYear, yearPicked } from './cardPlan.ts'
+import { checkCard, fits, genreOptions, loadChoices, notEnoughText, offersCardSync, resultText, saveChoices, setChoices, summaryText, syncCard, toggleGenre, toggleYear, yearPicked } from './cardPlan.ts'
 
 const MB = 1024 * 1024
 const plan = (copy: number, copyMb: number, remove: number, freeMb: number | null) => ({ copy: Array(copy).fill('a.mp3') as string[], copy_bytes: copyMb * MB, remove: Array(remove).fill('b.mp3') as string[], free_bytes: freeMb === null ? null : freeMb * MB })
@@ -91,4 +91,15 @@ void test('a card pulled out during a sync shows the backend message', async () 
 void test('the card dialog is offered on the Mac and not on the phone', () => {
   assert.equal(offersCardSync(true), true)
   assert.equal(offersCardSync(false), false)
+})
+
+void test('"01 Sets" is offered with the years of the filed MP3 sets', () => {
+  const set = (path: string, filed: boolean, extension = 'mp3') => ({ filed, track: { path: `/m/01 Sets/${path}`, extension } })
+  const sets = [set('2023/a.mp3', true), set('2024/b.MP3', true, 'MP3'), set('new.mp3', false), set('2022/c.wav', true, 'wav')]
+  assert.deepEqual(genreOptions([...entries, ...setChoices(sets)], true)[0], { genre: '01 Sets', years: ['2024', '2023'] })
+})
+
+void test('sets still to file are reason enough to offer "01 Sets", and no sets are not', () => {
+  assert.deepEqual(setChoices([{ filed: false, track: { path: '/m/01 Sets/new.mp3', extension: 'mp3' } }]), [{ genre: '01 Sets', year: '' }])
+  assert.deepEqual(setChoices(null), [])
 })

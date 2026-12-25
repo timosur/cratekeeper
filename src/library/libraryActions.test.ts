@@ -3,9 +3,11 @@ import { test } from 'node:test'
 import { filterTracks, type DuplicateCopy, type TrackInfo, type UndoEntry } from '../shared/tracks.ts'
 import { invoke } from '@tauri-apps/api/core'
 import { libraryFolders } from '../screens/music/match.ts'
-import { createGenre, readWithPhoneChanges, addFiles, currentDownload, downloadTrack, showsLibrary, showPhoneChange, showPhoneDrafts, subscribeDownload, deleteIncomingTrack, deleteLibraryTrack, moveIncomingTrack, moveToOtherLibrary, rateIncomingTrack, rateUnrated, undoLast, exportDb, exportXml, isExporting, subscribeExport, keepDuplicate, moveBackToSorting, rateLibraryTrack } from './libraryActions.ts'
+import { createGenre, readWithPhoneChanges, addFiles, currentDownload, downloadTrack, showsLibrary, showPhoneChange, showPhoneDrafts, subscribeDownload, deleteIncomingTrack, deleteLibraryTrack, moveIncomingTrack, moveToOtherLibrary, rateIncomingTrack, rateUnrated, undoLast, exportDb, exportXml, isExporting, subscribeExport, keepDuplicate, moveBackToSorting, rateLibraryTrack, addSets, currentSetAdd, subscribeSetAdd, saveSet, currentSetSave, subscribeSetSave } from './libraryActions.ts'
 import type { LibraryContext, UndoStack } from './libraryContext.ts'
 import { currentConflict, subscribeConflict } from './conflict.ts'
+import { getPlayer } from './player.ts'
+import { POSITIONS_KEY, readPositions } from './sets.ts'
 import { ConflictDialog } from './ConflictDialog.ts'
 import type { ReactElement } from 'react'
 import type { LibraryTrack } from '../screens/LibraryPage'
@@ -17,7 +19,7 @@ installBackend(tauriBackend)
 /** Answers `invoke` in place of the Tauri backend. */
 function mockInvoke(handler: (command: string, args: { request: unknown }) => unknown) {
   Object.assign(globalThis, {
-    window: { __TAURI_INTERNALS__: { invoke: async (command: string, args: { request: unknown }) => handler(command, args) } },
+    window: { __TAURI_INTERNALS__: { invoke: async (command: string, args: { request: unknown }) => handler(command, args), convertFileSrc: (path: string) => `asset:${path}` } },
   })
 }
 
@@ -1125,6 +1127,7 @@ function phoneContext() {
   ctx.data.loadLibrary = async () => void reloads.push('library')
   ctx.data.loadUnrated = async () => void reloads.push('unrated')
   ctx.data.loadGenres = async () => void reloads.push('genres')
+  ctx.data.loadSets = async () => void reloads.push('sets')
   ctx.data.loadDuplicates = async () => {
     reloads.push('duplicates')
     return undefined
@@ -1203,16 +1206,16 @@ void test('a change in the genre folders reads the sorted lists and genres, and 
   showPhoneChange({ library: 'electronic', gone: null, arrived: null, sorted: true })
   assert.deepEqual(listed(), ['a.mp3', 'b.mp3', 'c.mp3', 'd.mp3'])
   assert.equal(selected()?.file_name, 'c.mp3')
-  assert.deepEqual(reloaded(), ['duplicates', 'genres', 'library', 'unrated'])
+  assert.deepEqual(reloaded(), ['duplicates', 'genres', 'library', 'sets', 'unrated'])
 })
 
 void test('a track sorted or brought back on the phone reads each list once', () => {
   const { listed, reloaded } = phoneContext()
   showPhoneChange({ library: 'electronic', gone: '/m/00 New/a.mp3', arrived: null, sorted: true })
-  assert.deepEqual(reloaded(), ['duplicates', 'genres', 'library', 'unrated'])
+  assert.deepEqual(reloaded(), ['duplicates', 'genres', 'library', 'sets', 'unrated'])
   showPhoneChange({ library: 'electronic', gone: null, arrived: arrived('a.mp3'), sorted: true })
   assert.deepEqual(listed(), ['a.mp3', 'b.mp3', 'c.mp3', 'd.mp3'])
-  assert.deepEqual(reloaded(), ['duplicates', 'genres', 'library', 'unrated'])
+  assert.deepEqual(reloaded(), ['duplicates', 'genres', 'library', 'sets', 'unrated'])
 })
 
 /** `phoneContext` whose backend holds a sort or trash until the test lets it finish. */
@@ -1432,4 +1435,280 @@ void test('a failed genre creation shows its reason as a toast too, so a read of
   })
   assert.equal(await createGenre(ctx, 'Techno'), false)
   assert.deepEqual([toasts.at(-1), status.at(-1)], ['Permission denied', 'Permission denied'])
+})
+
+const setPath = '/m/01 Sets/ZOOM0004.MP3'
+const filedPath = '/m/01 Sets/2024/2024-11-22 einstein.mp3'
+const details = { date: '2024-11-22', name: 'einstein', event: '', style: '', players: '', track_list: '' }
+
+/** A Sets screen listing one set with `rating` stars. */
+function setContext(rating = 0, picked: string[] | null = null, result: (command: string) => unknown = () => undefined) {
+  const library = libraryContext(1)
+  const { ctx } = library
+  const toasts: string[] = []
+  ctx.showToast = (message) => toasts.push(message)
+  ctx.appendAction = () => {}
+  let sets = [{ track: { path: setPath, file_name: 'ZOOM0004.MP3', rating }, date: null, track_list: '', filed: false }]
+  let reads = 0
+  Object.defineProperty(ctx.data, 'sets', { get: () => sets })
+  Object.assign(ctx.data, {
+    loadSets: async () => void (reads += 1),
+    setSets: (update: (current: typeof sets) => typeof sets) => {
+      sets = update(sets)
+    },
+    setTracks: () => {},
+    setSelectedIndex: () => {},
+  })
+  ctx.shownTracksRef = { current: [] }
+  const asked: unknown[] = []
+  mockInvoke((command, args) => {
+    if (command === 'plugin:dialog|open') return picked
+    asked.push([command, (args as { request?: unknown }).request ?? args])
+    return result(command)
+  })
+  return { ...library, toasts, asked, sets: () => sets, setReads: () => reads }
+}
+
+void test('added sets are read again and the app says how many were added, present and failed', async () => {
+  const cases = [
+    [added(['a.mp3']), 'Added 1 set.'],
+    [added(['a.mp3', 'b.mp3']), 'Added 2 sets.'],
+    [added([], ['x.mp3']), 'x.mp3 is already in this library.'],
+    [added(['a.mp3'], ['x.mp3'], ['b.wav: only MP3 files can be added']), 'Added 1 set, 1 failed: b.wav: only MP3 files can be added. x.mp3 is already in this library.'],
+  ] as const
+  for (const [result, message] of cases) {
+    const { ctx, status, toasts, asked, setReads } = setContext(0, ['/d/a.mp3'], () => result)
+    await addSets(ctx)
+    assert.deepEqual(asked, [['add_sets', { root: '/m', paths: ['/d/a.mp3'] }]])
+    assert.equal(status.at(-1), message)
+    assert.equal(toasts.at(-1), message)
+    assert.equal(setReads(), 1)
+  }
+})
+
+void test('a canceled "Add sets" asks for nothing', async () => {
+  const { ctx, status, asked, setReads } = setContext()
+  await addSets(ctx)
+  assert.deepEqual([asked, status, setReads()], [[], [], 0])
+})
+
+void test('a second "Add sets" while one copies is ignored', async () => {
+  const { ctx, asked } = setContext(0, ['/d/a.mp3'], () => added(['a.mp3']))
+  const busy: boolean[] = []
+  const unsubscribe = subscribeSetAdd(() => busy.push(currentSetAdd()))
+
+  await Promise.all([addSets(ctx), addSets(ctx)])
+  unsubscribe()
+
+  assert.equal(asked.length, 1)
+  assert.deepEqual(busy, [true, false])
+})
+
+void test('a filed set is an undo step, and undo moves it back and reads the lists again', async () => {
+  const { ctx, status, asked, setReads } = setContext(0, null, (command) => (command === 'undo_move' ? true : filedPath))
+  let refreshes = 0
+  ctx.data.refresh = async () => void (refreshes += 1)
+
+  assert.equal(await saveSet(ctx, setPath, details), true)
+
+  const step = { from_path: filedPath, to_path: setPath }
+  assert.deepEqual(asked, [['save_set', { root: '/m', path: setPath, details }]])
+  assert.deepEqual(ctx.undoStack, [step])
+  assert.equal(status.at(-1), 'Saved 2024-11-22 einstein.mp3')
+  assert.equal(setReads(), 1)
+
+  await undoLast(ctx)
+
+  assert.deepEqual(asked.at(-1), ['undo_move', step])
+  assert.equal(refreshes, 1)
+})
+
+void test('a save that keeps the place is no undo step', async () => {
+  const { ctx } = setContext(0, null, () => setPath)
+  await saveSet(ctx, setPath, details)
+  assert.deepEqual(ctx.undoStack, [])
+})
+
+void test('a save of a file that is gone says so and reads the sets again', async () => {
+  const { ctx, status, setReads } = setContext(0, null, () => {
+    throw 'Source file no longer exists.'
+  })
+
+  assert.equal(await saveSet(ctx, setPath, details), false)
+
+  assert.equal(status.at(-1), 'Source file no longer exists.')
+  assert.deepEqual(ctx.undoStack, [])
+  assert.equal(setReads(), 1)
+  assert.equal(ctx.data.ratingBusyRef.current, false)
+})
+
+void test('a second save while one runs is ignored', async () => {
+  const { ctx, asked } = setContext(0, null, () => filedPath)
+  const busy: (string | null)[] = []
+  const unsubscribe = subscribeSetSave(() => busy.push(currentSetSave()))
+
+  const results = await Promise.all([saveSet(ctx, setPath, details), saveSet(ctx, setPath, details)])
+  unsubscribe()
+
+  assert.deepEqual(results, [true, false])
+  assert.equal(asked.length, 1)
+  assert.deepEqual(busy, [setPath, null])
+})
+
+void test('a rating of a set starts from the stars the set had, and undo writes them back', async () => {
+  const { ctx, asked, sets, setReads } = setContext(2)
+
+  await rateLibraryTrack(ctx, setPath, 4)
+
+  assert.equal(sets()[0]?.track.rating, 4)
+  assert.deepEqual(ctx.undoStack, [{ path: setPath, stars: 2 }])
+  assert.equal(setReads(), 1)
+
+  await undoLast(ctx)
+
+  assert.deepEqual(asked.at(-1), ['set_track_rating', { path: setPath, stars: 2 }])
+  assert.equal(sets()[0]?.track.rating, 2)
+  assert.equal(setReads(), 2)
+  assert.deepEqual(ctx.undoStack, [])
+})
+
+void test('a deleted set goes to the trash, leaves the list, and undo brings it back', async () => {
+  const trashed = '/m/_BACKUP_ORGANIZE/_TRASH/ZOOM0004.MP3'
+  const { ctx, sets, setReads, asked } = setContext(0, null, (command) => (command === 'undo_move' ? true : { status: 'moved', moved_to: trashed }))
+  let refreshes = 0
+  ctx.data.refresh = async () => void (refreshes += 1)
+
+  await deleteLibraryTrack(ctx, setPath)
+
+  assert.deepEqual(sets(), [])
+  assert.equal(setReads(), 1)
+  assert.deepEqual(ctx.undoStack, [{ from_path: trashed, to_path: setPath }])
+
+  await undoLast(ctx)
+
+  assert.deepEqual(asked.at(-1), ['undo_move', { from_path: trashed, to_path: setPath }])
+  assert.equal(refreshes, 1)
+})
+
+/** The app's own player, on a made-up element, and a `localStorage` to remember positions in. */
+function sharedPlayer() {
+  const stored = new Map<string, string>()
+  class Element {
+    src = ''
+    dataset: Record<string, string> = {}
+    paused = true
+    currentTime = 0
+    loads = 0
+    listeners: Record<string, (() => void)[]> = {}
+    addEventListener(type: string, handler: () => void) {
+      this.listeners[type] = [...(this.listeners[type] ?? []), handler]
+    }
+    emit(type: string) {
+      this.listeners[type]?.forEach((handler) => handler())
+    }
+    getAttribute = () => this.src
+    setAttribute(_: string, value: string) {
+      this.src = value
+      this.currentTime = 0
+      this.loads += 1
+    }
+    removeAttribute = () => void (this.src = '')
+    load() {}
+    pause() {
+      this.paused = true
+    }
+    play = async () => void (this.paused = false)
+  }
+  Object.assign(globalThis, { Audio: Element, document: { addEventListener: () => {} } })
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => void stored.set(key, value) },
+  })
+  return getPlayer()
+}
+
+const loaded = () => getPlayer().element.getAttribute('src')
+
+void test('a set renamed by a save keeps its remembered position and its place in the player, also after undo', async () => {
+  const { ctx } = setContext(0, null, (command) => (command === 'undo_move' ? true : filedPath))
+  ctx.data.refresh = async () => {}
+  const player = sharedPlayer()
+  localStorage.setItem(POSITIONS_KEY, JSON.stringify({ '01 Sets/ZOOM0004.MP3': 2530 }))
+  player.start([{ path: setPath, label: 'ZOOM0004' }], 0)
+
+  await saveSet(ctx, setPath, { ...details, players: 'Marsh' })
+
+  assert.deepEqual(readPositions(localStorage), { '01 Sets/2024/2024-11-22 einstein.mp3': 2530 })
+  assert.equal(loaded(), `asset:${filedPath}`)
+  assert.deepEqual(player.getState().queue?.items, [{ path: filedPath, label: 'einstein', title: 'einstein', artist: 'Marsh' }])
+
+  await undoLast(ctx)
+
+  assert.equal(loaded(), `asset:${setPath}`)
+  player.stop()
+})
+
+void test('a save of details of the set in the player loads it again at its place, playing or paused as before, and is no undo step', async () => {
+  for (const paused of [false, true]) {
+    const { ctx } = setContext(0, null, () => setPath)
+    const player = sharedPlayer()
+    const media = player.element as unknown as { paused: boolean; currentTime: number; loads: number; emit: (type: string) => void }
+    player.start([{ path: setPath, label: 'ZOOM0004' }], 0)
+    media.emit('loadedmetadata')
+    media.currentTime = 2530
+    media.paused = paused
+    const loads = media.loads
+
+    await saveSet(ctx, setPath, { ...details, players: 'Marsh' })
+    media.emit('loadedmetadata')
+
+    assert.deepEqual([media.loads - loads, media.currentTime, media.paused], [1, 2530, paused])
+    assert.deepEqual(player.getState().queue?.items, [{ path: setPath, label: 'einstein', title: 'einstein', artist: 'Marsh' }])
+    assert.deepEqual(ctx.undoStack, [])
+    player.stop()
+  }
+})
+
+void test('a save that wrote the details but could not move the file loads the set in the player again from its old path, playing or paused as before', async () => {
+  for (const paused of [false, true]) {
+    const { ctx } = setContext(0, null, () => {
+      throw 'The details are saved, but the file could not be moved: Permission denied (os error 13)'
+    })
+    const player = sharedPlayer()
+    const media = player.element as unknown as { paused: boolean; currentTime: number; loads: number; emit: (type: string) => void }
+    player.start([{ path: setPath, label: 'ZOOM0004' }], 0)
+    media.emit('loadedmetadata')
+    media.currentTime = 2530
+    media.paused = paused
+    const loads = media.loads
+
+    assert.equal(await saveSet(ctx, setPath, details), false)
+    media.emit('loadedmetadata')
+
+    assert.deepEqual([media.loads - loads, media.currentTime, media.paused, loaded()], [1, 2530, paused, `asset:${setPath}`])
+    assert.deepEqual(player.getState().queue?.items, [{ path: setPath, label: 'ZOOM0004' }])
+    assert.deepEqual(ctx.undoStack, [])
+    player.stop()
+  }
+})
+
+void test('a refused save leaves the set in the player as it is', async () => {
+  const { ctx } = setContext(0, null, () => {
+    throw '2024-11-22 einstein.mp3 already exists. Choose another name.'
+  })
+  const player = sharedPlayer()
+  const media = player.element as unknown as { loads: number }
+  player.start([{ path: setPath, label: 'ZOOM0004' }], 0)
+  const loads = media.loads
+
+  assert.equal(await saveSet(ctx, setPath, details), false)
+
+  assert.equal(media.loads, loads)
+  player.stop()
+})
+
+void test('a set rated or its rating undone on the phone is read again', () => {
+  const { reloaded } = phoneContext()
+  showPhoneChange({ library: 'electronic', gone: null, arrived: null, sorted: true })
+  assert.ok(reloaded().includes('sets'))
 })

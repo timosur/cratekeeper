@@ -12,7 +12,7 @@ export const tauriBackend: Backend = {
   call: (command, args) => invoke(command, args),
   fileUrl: (path) => convertFileSrc(path),
   openLink: (url) => openUrl(url),
-  pickAudio: () => open({ multiple: true, title: 'Add audio files', filters: [{ name: 'Audio', extensions: AUDIO_EXTENSIONS }] }),
+  pickAudio: (only) => open({ multiple: true, title: only?.title ?? 'Add audio files', filters: [{ name: 'Audio', extensions: only?.extensions ?? AUDIO_EXTENSIONS }] }),
   pickFolder: (title, from) => open({ directory: true, defaultPath: from, title }),
   onEvent: (event, handler) => listen(event, (received) => handler(received.payload as never)),
 }

@@ -64,6 +64,13 @@ const SCREENS: { page: Page; name: string; title: string; hotkey: string; icon: 
     icon: <path d="M8 2.5v7M5 6.5l3 3 3-3M2.5 9.5v4h11v-4" />,
   },
   {
+    page: 'sets',
+    name: 'Sets',
+    title: 'DJ sets',
+    hotkey: '⌘8',
+    icon: <path d="M2.5 6.5v3M5.25 4v8M8 2.5v11M10.75 5v6M13.5 6.5v3" />,
+  },
+  {
     page: 'settings',
     name: 'Settings',
     title: 'Settings',

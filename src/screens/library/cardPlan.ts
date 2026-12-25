@@ -1,5 +1,5 @@
 // What the "Sync to SD card…" dialog says and decides, without React so it can be tested on its own.
-import type { LibraryId } from '../../shared/tracks.ts'
+import { SETS_DIR, yearOfSet, type LibraryId } from '../../shared/tracks.ts'
 
 export type CardChoices = { card: string; genres: string[]; playlists: string[] }
 export type CardPlan = { copy: string[]; copy_bytes: number; remove: string[]; free_bytes: number | null }
@@ -37,6 +37,13 @@ export function genreOptions(entries: { genre: string; year: string }[], hasYear
     years.set(genre, set)
   }
   return [...years].sort(([a], [b]) => a.localeCompare(b)).map(([genre, set]) => ({ genre, years: [...set].sort().reverse() }))
+}
+
+/** The sets as entries of the folder "01 Sets": only MP3s are copied, and only a filed one has a year. */
+export function setChoices(sets: { filed: boolean; track: { path: string; extension: string } }[] | null) {
+  return (sets ?? [])
+    .filter(({ track }) => track.extension.toLowerCase() === 'mp3')
+    .map(({ filed, track }) => ({ genre: SETS_DIR, year: filed ? yearOfSet(track.path) : '' }))
 }
 
 /** A genre is picked whole as `Genre`, or by year as `Genre/Year`. */

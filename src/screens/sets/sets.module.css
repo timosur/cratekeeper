@@ -1,0 +1,157 @@
+.toolbar {
+  display: flex;
+  gap: 8px;
+}
+
+.toolbar > input {
+  flex: 1;
+  min-width: 0;
+}
+
+.card {
+  flex-shrink: 0;
+}
+
+.card li {
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  padding: 10px 20px;
+}
+
+/* The form belongs to the row above it. */
+.card li.formRow {
+  display: block;
+  border-top: 0;
+  padding-top: 0;
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.actions {
+  display: flex;
+  gap: 4px;
+}
+
+.note {
+  margin: 4px 0 0;
+  color: var(--warn-amber);
+  font-size: 12px;
+}
+
+.form fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+
+.form label {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 140px;
+  color: var(--ink-dim);
+  font-size: 12px;
+}
+
+.form label.date {
+  flex: 0 0 150px;
+}
+
+.form label.list {
+  flex-basis: 100%;
+}
+
+.form textarea {
+  resize: vertical;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-s);
+  background: var(--lcd);
+  padding: 6px 10px;
+  color: var(--ink);
+  font: 13px var(--mono);
+}
+
+.card ol.lines {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.card ol.lines > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border: 0;
+  border-radius: 4px;
+  padding: 0;
+}
+
+.card ol.lines > li[aria-current] {
+  background: var(--chassis-hover);
+  font-weight: 600;
+}
+
+button.line,
+span.line {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 8px;
+  text-align: left;
+}
+
+.stamp {
+  min-width: 56px;
+  font-variant-numeric: tabular-nums;
+}
+
+.folder {
+  padding-right: 8px;
+  color: var(--ink-dim);
+  font-size: 12px;
+}
+
+.form label.wide {
+  flex: 3;
+  min-width: 260px;
+}
+
+@media (max-width: 700px), (pointer: coarse) {
+  .card li {
+    padding: 12px;
+  }
+
+  .card li > :global(.track-info) {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .name {
+    white-space: normal;
+  }
+
+  /* Below the set, so its name keeps the width. */
+  .actions {
+    flex-basis: 100%;
+  }
+
+  .actions:empty {
+    display: none;
+  }
+
+  button.line,
+  span.line {
+    flex: 1;
+    align-items: center;
+    min-height: 44px;
+  }
+}

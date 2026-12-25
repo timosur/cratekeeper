@@ -307,6 +307,19 @@ mod tests {
     }
 
     #[test]
+    fn a_set_is_backed_up_at_the_same_path() {
+        let base =
+            std::env::temp_dir().join(format!("cratekeeper-backup-set-{}", std::process::id()));
+        let set = "01 Sets/2024/2024-11-22 einstein.mp3";
+        write(base.join("root/00 New/new.mp3"), "new");
+        write(base.join("root").join(set), "set");
+        mirror(&base.join("root"), &base.join("nas"), "1", |_, _, _| {}).unwrap();
+        let copy = fs::read_to_string(base.join("nas/Library").join(set)).unwrap();
+        assert_eq!(copy, "set");
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
     fn each_library_has_its_own_backup() {
         let base = std::env::temp_dir().join(format!("cratekeeper-backups-{}", std::process::id()));
         write(base.join("e/00 New/new.mp3"), "new");

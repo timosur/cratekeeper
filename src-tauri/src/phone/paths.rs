@@ -5,7 +5,7 @@ use super::api::{failed, Failure, Open, GONE};
 use super::Shared;
 use crate::library::{
     could_be_genre, detect_library_root, discover_genres, is_supported_media, is_valid_year,
-    Library,
+    Library, SETS_DIR,
 };
 use crate::vinyl::drafts::{valid_id, DRAFTS_DIR};
 use axum::http::StatusCode;
@@ -47,6 +47,8 @@ pub(super) enum Place {
     Genre,
     /// Right in a vinyl draft's folder.
     Draft,
+    /// Anywhere below `01 Sets`, which only Electronic has.
+    Set,
 }
 
 /// The folder a path below the root must not lead out of, if it is in one of `places`.
@@ -62,6 +64,10 @@ fn base(open: &Open, names: &[&str], places: &[Place]) -> Result<Option<PathBuf>
         let draft = names.len() == 4 && names[1] == DRAFTS_DIR[1] && valid_id(names[2]).is_ok();
         return Ok((draft && allowed(Place::Draft))
             .then(|| open.root.join(first).join(names[1]).join(names[2])));
+    }
+    if first == SETS_DIR {
+        let sets = allowed(Place::Set) && open.library == Library::Electronic;
+        return Ok(sets.then(|| open.root.join(SETS_DIR)));
     }
     let genre = allowed(Place::Genre)
         && discover_genres(&open.root)
@@ -228,7 +234,7 @@ mod tests {
     use std::fs;
     use std::os::unix::fs::symlink;
 
-    const ALL: &[Place] = &[Place::Incoming, Place::Genre, Place::Draft];
+    const ALL: &[Place] = &[Place::Incoming, Place::Genre, Place::Draft, Place::Set];
 
     #[test]
     fn a_path_from_a_phone_reaches_only_tracks_of_the_named_places() {

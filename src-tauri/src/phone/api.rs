@@ -90,7 +90,7 @@ pub(super) async fn audio(
         let open = open_library(&shared, paths::library_of(&query.path)?)
             // It can name the folders, when the two libraries overlap.
             .map_err(|(status, message)| (status, Mask::new(&shared).error(&message)))?;
-        let places = [Place::Incoming, Place::Genre, Place::Draft];
+        let places = [Place::Incoming, Place::Genre, Place::Draft, Place::Set];
         paths::file(&open, &query.path, &places)
     })
     .await

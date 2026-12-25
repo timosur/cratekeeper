@@ -108,7 +108,8 @@ fn take_back(open: &Open, step: &Step) -> Result<bool, Failure> {
                 ));
             }
             let track = paths::virtual_of(open, &step.track);
-            let file = match paths::file(open, &track, &[Place::Incoming, Place::Genre]) {
+            let file = match paths::file(open, &track, &[Place::Incoming, Place::Genre, Place::Set])
+            {
                 Ok(file) => file,
                 // Gone, or another kind of file by now. Anything else may pass, and keeps the step.
                 Err((StatusCode::NOT_FOUND | StatusCode::FORBIDDEN, _)) => return Ok(false),

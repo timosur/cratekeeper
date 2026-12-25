@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { filterTracks, missingToolsNote, pickedIndex, sortHeading, formatDuration, indexWith, isIncoming, moveRequirements, restoreUnrated, statusSummary, duplicatesIntro, moveHints, openOtherFolder, PHONE_SCREENS, stillShown, statusAfterRescan, takeLatest, withoutCheckFailure, type DuplicateCopy, type TrackInfo } from './tracks.ts'
+import { inSets, yearOfSet, filterTracks, missingToolsNote, pickedIndex, sortHeading, formatDuration, indexWith, isIncoming, moveRequirements, restoreUnrated, statusSummary, duplicatesIntro, moveHints, openOtherFolder, PHONE_SCREENS, stillShown, statusAfterRescan, takeLatest, withoutCheckFailure, type DuplicateCopy, type TrackInfo } from './tracks.ts'
 
 const track = (file_name: string, fields: Partial<TrackInfo> = {}): TrackInfo => ({
   path: `/m/00 New/${file_name}`,
@@ -208,8 +208,8 @@ void test('the shown track stays at a new read, and else the next one of the old
   assert.equal(stillShown([a], a.path, []), null)
 })
 
-void test('the phone offers Sort, Library, Unrated, Duplicates, Add vinyl and Get music, and nothing that only the Mac has', () => {
-  assert.deepEqual(PHONE_SCREENS, { bar: ['sort', 'library', 'unrated'], more: ['duplicates', 'vinyl', 'music'] })
+void test('the phone offers Sort, Library, Unrated, Duplicates, Add vinyl, Get music and Sets, and nothing that only the Mac has', () => {
+  assert.deepEqual(PHONE_SCREENS, { bar: ['sort', 'library', 'unrated'], more: ['duplicates', 'vinyl', 'music', 'sets'] })
 })
 
 void test('the duplicates text names Undo on the phone, which has no ⌘Z and no Rescan', () => {
@@ -230,4 +230,19 @@ void test('a track picked from a searched list is the one shown in the whole lis
   const [found] = filterTracks(all, 'zed', 'name')
   assert.equal(filterTracks(all, '', 'name')[pickedIndex(all, 'name', found!.path)], found)
   assert.equal(pickedIndex(all, 'name', undefined), 0)
+})
+
+void test('the status bar of Sets counts the sets, and says so in Commercial', () => {
+  const state = { page: 'sets' as const, label: 'Electronic', notOpen: false, isLoading: false, incomingName: '00 New', trackCount: 0, duplicateCount: null, duplicatesError: null, unratedCount: null, library: null }
+  assert.equal(statusSummary({ ...state, sets: [{ filed: true }, { filed: false }] }), 'Electronic: 2 sets, 1 to file')
+  assert.equal(statusSummary({ ...state, sets: [{ filed: true }] }), 'Electronic: 1 set, 0 to file')
+  assert.equal(statusSummary({ ...state, sets: null }), 'Electronic: reading the sets…')
+  assert.equal(statusSummary({ ...state, sets: null, setsError: 'Reading the sets failed: x' }), 'Reading the sets failed: x')
+  assert.equal(statusSummary({ ...state, label: 'Commercial', sets: null }), 'Sets are kept in Electronic')
+})
+
+void test('a set is one below 01 Sets, and its year is the folder it is in', () => {
+  assert.equal(inSets('/m', '/m/01 Sets/new.mp3'), true)
+  assert.equal(inSets('/m', '/m/House/01 Sets/a.mp3'), false)
+  assert.equal(yearOfSet('/m/01 Sets/2024/a.mp3'), '2024')
 })

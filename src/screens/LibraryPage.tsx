@@ -1,6 +1,6 @@
 import { onMac } from '../shared/backend'
 import { CardSync } from './library/CardSync'
-import { offersCardSync } from './library/cardPlan'
+import { offersCardSync, setChoices } from './library/cardPlan'
 import { useDeferredValue, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { getPlayer } from '../library/player'
 import { current } from '../library/queue'
@@ -13,13 +13,14 @@ import { useLibraryKeys } from './library/useLibraryKeys'
 import { usePlaylists } from './library/usePlaylists'
 import { relativePath } from '../library/playlists'
 import type { SetStatus } from '../shared/TrackRow'
+import type { SetEntry } from './sets/setViews'
 import { isIncoming, type LibraryId } from '../shared/tracks'
 
 export type { LibraryTrack }
-type Props = { library: LibraryId; root: string; hasYears: boolean; incomingName: string; tracks: LibraryTrack[] | null; setStatus: SetStatus; onDelete: (path: string) => void; onRate: (path: string, stars: number) => void; onBackToSorting: (path: string) => void }
+type Props = { library: LibraryId; root: string; hasYears: boolean; incomingName: string; tracks: LibraryTrack[] | null; sets: SetEntry[] | null; setStatus: SetStatus; onDelete: (path: string) => void; onRate: (path: string, stars: number) => void; onBackToSorting: (path: string) => void }
 
 /** Every sorted MP3 in the library: by genre, the newest, or in the user's playlists. Incoming tracks are on Sort. */
-export function LibraryPage({ library, root, hasYears, incomingName, tracks, setStatus, onDelete, onRate, onBackToSorting }: Props) {
+export function LibraryPage({ library, root, hasYears, incomingName, tracks, sets, setStatus, onDelete, onRate, onBackToSorting }: Props) {
   const [view, setView] = useState<View>('genre')
   const [filter, setFilter] = useState('')
   const [genre, setGenre] = useState('')
@@ -72,7 +73,7 @@ export function LibraryPage({ library, root, hasYears, incomingName, tracks, set
         </p>
       </div>
       <LibraryFilters view={view} onView={setView} filter={filter} onFilter={setFilter} genre={genre} onGenre={setGenre} year={year} onYear={setYear} genres={genres} years={years} hasYears={hasYears} onShuffleAll={shuffleAll} canShuffle={byGenre.size > 0} />
-      {offersCardSync(onMac) && <CardSync library={library} root={root} hasYears={hasYears} entries={entries} playlists={playlistNames} setStatus={setStatus} />}
+      {offersCardSync(onMac) && <CardSync library={library} root={root} hasYears={hasYears} entries={[...entries, ...setChoices(sets)]} playlists={playlistNames} setStatus={setStatus} />}
       {tracks && view !== 'playlists' && (view === 'genre' ? byGenre.size === 0 : recent.length === 0) && <p className="empty-note">{emptyText(entries.length)}</p>}
       {genreCards(view, byGenre).map(([name, group]) => (
         <GenreCard key={name} title={name} entries={group} topFilter={`${year}/${query}`} {...cardActions} />

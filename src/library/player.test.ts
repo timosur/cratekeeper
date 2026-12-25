@@ -787,3 +787,112 @@ void test('nothing is announced for the last track, with auto mix off and after 
   on.player.stop()
   assert.equal(told(on), null)
 })
+
+/** A real element is at 0:00 again once it loads. */
+const loadMetadata = (el: Fake) => {
+  el.currentTime = 0
+  el.emit('loadedmetadata')
+}
+
+void test('a queued item with a start time starts there, and "Previous" starts it at 0:00', () => {
+  const on = setup()
+  on.player.start([{ ...item('A'), startAt: 42 }], 0)
+  loadMetadata(on.el)
+  assert.equal(on.el.currentTime, 42)
+  on.player.previous()
+  loadMetadata(on.el)
+  assert.equal(on.el.currentTime, 0)
+})
+
+void test('the start time is applied once, and lost audio comes back where it was', async () => {
+  const on = setup()
+  on.player.start([{ ...item('A'), startAt: 42 }], 0)
+  loadMetadata(on.el)
+  on.el.currentTime = 70
+  on.el.error = { code: 2 }
+  on.el.emit('error')
+  await settle()
+  loadMetadata(on.el)
+  assert.equal(on.el.currentTime, 70)
+})
+
+void test('audio lost before the start time was reached still starts there', async () => {
+  const on = setup()
+  on.player.start([{ ...item('A'), startAt: 42 }], 0)
+  on.el.error = { code: 2 }
+  on.el.emit('error')
+  await settle()
+  loadMetadata(on.el)
+  assert.equal(on.el.currentTime, 42)
+})
+
+void test('a queue without start times plays from 0:00 as before', () => {
+  const on = setup()
+  on.player.start(['A', 'B'].map(item), 0)
+  loadMetadata(on.el)
+  assert.equal(on.el.currentTime, 0)
+  on.el.emit('ended')
+  loadMetadata(on.el)
+  assert.equal(on.el.currentTime, 0)
+})
+
+void test('a renamed track that is playing goes on from its new path at the same place', () => {
+  const on = setup()
+  on.player.configure({ known: new Set(['/electronic/A.mp3']) })
+  on.player.start([item('A')], 0)
+  on.el.currentTime = 30
+  on.player.renamed('/electronic/A.mp3', { path: '/electronic/B.mp3', title: 'New name' })
+  loadMetadata(on.el)
+  assert.equal(on.playing(), 'B.mp3')
+  assert.equal(on.el.currentTime, 30)
+  assert.equal(on.player.getState().playing, true)
+  assert.equal((on.session.metadata as { title: string }).title, 'New name')
+  assert.deepEqual(on.messages, [])
+})
+
+void test('a renamed track that is paused stays paused at its place', () => {
+  const on = setup()
+  on.player.start([item('A')], 0)
+  on.el.currentTime = 30
+  on.player.pause()
+  on.player.renamed('/electronic/A.mp3', { path: '/electronic/B.mp3' })
+  loadMetadata(on.el)
+  assert.equal(on.playing(), 'B.mp3')
+  assert.equal(on.el.currentTime, 30)
+  assert.equal(on.el.paused, true)
+  on.player.togglePlay()
+  assert.equal(on.playing(), 'B.mp3')
+  assert.equal(on.el.paused, false)
+})
+
+void test('renaming a track that is not the current one changes nothing', () => {
+  const on = setup()
+  on.player.start([item('A')], 0)
+  on.player.renamed('/electronic/C.mp3', { path: '/electronic/D.mp3' })
+  assert.equal(on.playing(), 'A.mp3')
+})
+
+void test('with auto mix on, an item of no fixed length plays on the element from its start time and follows a rename', async () => {
+  const on = mixing({ stored: new Map([['player.autoMix', 'yes']]) })
+  on.player.start([{ ...item('A'), startAt: 42, length: Infinity }], 0)
+  loadMetadata(on.el)
+  assert.equal(on.el.currentTime, 42)
+  on.player.renamed('/electronic/A.mp3', { path: '/electronic/B.mp3' })
+  loadMetadata(on.el)
+  on.player.toggleAutoMix()
+  on.player.toggleAutoMix()
+  await on.play(1)
+  assert.equal(on.player.loadedPath(), '/electronic/B.mp3')
+  assert.equal(on.el.currentTime, 42)
+  assert.equal(on.made(), 0)
+  assert.equal(on.player.getState().upcoming, null)
+})
+
+void test('a track on a deck is not in the element, also after an item that was', async () => {
+  const on = mixing({ stored: new Map([['player.autoMix', 'yes']]) })
+  on.player.start([{ ...item('A'), startAt: 42, length: Infinity }], 0)
+  on.player.start(tracks('B'), 0)
+  await on.play(1)
+  assert.equal(on.now(), 'B')
+  assert.equal(on.player.loadedPath(), null)
+})

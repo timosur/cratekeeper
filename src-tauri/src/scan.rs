@@ -1,7 +1,7 @@
 //! What the screens list: incoming tracks, duplicates, unrated tracks and every MP3.
 
 use crate::library::{
-    discover_genres, find_incoming_dir, genre_year_tracks, is_supported_media, Library,
+    discover_genres, find_incoming_dir, genre_year_tracks, is_supported_media, Library, SETS_DIR,
 };
 use crate::tags::{file_stars, track_info_from_path, TrackInfo};
 use crate::vinyl::library_files;
@@ -200,7 +200,7 @@ pub(crate) fn find_unrated(request: SortedRequest) -> Result<Vec<DuplicateCopy>,
     Ok(unrated)
 }
 
-/// Every MP3 in the library, incoming ones included, ordered by path.
+/// Every MP3 in the library, incoming ones included and sets left out, ordered by path.
 // async: reads the tags of every MP3 in the library, so it must not block the window.
 #[tauri::command(async)]
 pub(crate) fn library_mp3s(request: ScanRequest) -> Vec<LibraryTrack> {
@@ -209,6 +209,12 @@ pub(crate) fn library_mp3s(request: ScanRequest) -> Vec<LibraryTrack> {
         .filter(|path| {
             path.extension()
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("mp3"))
+        })
+        // macOS ignores the case of folder names.
+        .filter(|path| {
+            let below = path.strip_prefix(&root).ok();
+            let first = below.and_then(|below| below.iter().next());
+            !first.is_some_and(|first| first.eq_ignore_ascii_case(SETS_DIR))
         })
         .collect();
     paths.sort();

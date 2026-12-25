@@ -275,6 +275,32 @@ fn export(location: &rbl_db::LibraryLocation, library: Library, root: &Path) -> 
 }
 
 #[test]
+fn the_database_export_holds_no_set_and_no_folder_for_sets() {
+    let dir = temp_library(
+        "sets-db",
+        &[
+            "lib/House/2024/a.mp3",
+            "lib/01 Sets/2024/filed.mp3",
+            "lib/01 Sets/to-file.mp3",
+        ],
+    );
+    let root = dir.join("lib");
+    fs::create_dir_all(dir.join("db")).unwrap();
+    let location = rbl_db::fixture::build(&dir.join("db"), Default::default()).unwrap();
+    assert_eq!(export(&location, Library::Electronic, &root).added_count, 1);
+    let writer = rbl_db::write::Writer::open(location, dir.join("backup")).unwrap();
+    assert_eq!(
+        writer.child_named(rbl_db::write::ROOT, "01 Sets").unwrap(),
+        None
+    );
+    for set in ["01 Sets/2024/filed.mp3", "01 Sets/to-file.mp3"] {
+        assert_eq!(writer.track_id_at(&root.join(set)).unwrap(), None, "{set}");
+    }
+    drop(writer);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn commercial_export_files_genres_under_one_folder() {
     let dir = temp_library(
         "commercial-db",

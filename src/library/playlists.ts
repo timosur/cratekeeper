@@ -32,6 +32,14 @@ export function createPlaylist(list: Playlist[], raw: string): Change {
   return name === undefined ? refused(list, error) : { playlists: [...list, { name, tracks: [] }] }
 }
 
+/** A new playlist with `tracks` in their order, each once; `of` is how many there were to save. */
+export function createPlaylistWith(list: Playlist[], raw: string, tracks: string[], of: number): Change {
+  const { name, error } = checkedName(list, raw)
+  if (name === undefined) return refused(list, error)
+  const kept = [...new Set(tracks)]
+  return { playlists: [...list, { name, tracks: kept }], message: `Saved ${kept.length} of ${of} tracks as playlist ${name}.` }
+}
+
 export function renamePlaylist(list: Playlist[], from: string, raw: string): Change {
   const { name, error } = checkedName(list, raw, from)
   return name === undefined ? refused(list, error) : { playlists: list.map((playlist) => (playlist.name === from ? { ...playlist, name } : playlist)) }

@@ -16,6 +16,7 @@ const READS = new Set([
   'library_mp3s',
   'find_unrated',
   'find_duplicates',
+  'list_sets',
   'track_waveform',
   'track_cover',
   'playlists_load',

@@ -1,6 +1,6 @@
 // Types and rules shared by the screens. No React or Tauri in here, so it can be tested on its own.
 
-export type Page = 'library' | 'sort' | 'duplicates' | 'vinyls' | 'stickers' | 'vinyl' | 'unrated' | 'music' | 'settings'
+export type Page = 'library' | 'sort' | 'duplicates' | 'vinyls' | 'stickers' | 'vinyl' | 'unrated' | 'music' | 'sets' | 'settings'
 
 export type LibraryId = 'electronic' | 'commercial'
 // Commercial has genre folders without years.
@@ -192,6 +192,9 @@ type SummaryState = {
   /** null until the first check is done */
   unratedCount: number | null
   library: { track: { file_name: string }; location: string }[] | null
+  sets?: { filed: boolean }[] | null
+  /** Why the last read of the sets failed. */
+  setsError?: string | null
 }
 
 /** Whether a location below the root is the incoming folder; macOS ignores the case of folder names. */
@@ -212,14 +215,31 @@ export function stillShown(old: TrackInfo[], shown: string | null, tracks: Track
 }
 
 /** A phone's bottom bar and what its "More" offers; the other screens are only on the Mac. */
-export const PHONE_SCREENS: { bar: Page[]; more: Page[] } = { bar: ['sort', 'library', 'unrated'], more: ['duplicates', 'vinyl', 'music'] }
+export const PHONE_SCREENS: { bar: Page[]; more: Page[] } = { bar: ['sort', 'library', 'unrated'], more: ['duplicates', 'vinyl', 'music', 'sets'] }
+
+const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
+
+function setsSummary(label: string, sets: SummaryState['sets'], error: SummaryState['setsError']) {
+  if (label !== LIBRARIES.electronic.label) return 'Sets are kept in Electronic'
+  if (!sets) return error || `${label}: reading the sets…`
+  return `${label}: ${count(sets.length, 'set')}, ${sets.filter((set) => !set.filed).length} to file`
+}
+
+// These screens say the same whatever the library holds.
+const FIXED_SUMMARIES: Partial<Record<Page, string>> = { vinyl: 'Search Discogs or open a draft', settings: 'Folders are remembered on this Mac' }
+
+function vinylSummary(label: string, library: NonNullable<SummaryState['library']>) {
+  const ids = library.flatMap((entry) => entry.track.file_name.match(/^\[VINYL (\d{6})-/)?.[1] ?? [])
+  return `${label}: ${count(new Set(ids).size, 'record')}, ${count(ids.length, 'vinyl track')}`
+}
 
 /** What the status bar shows while the screen has no event to report. */
-export function statusSummary({ page, label, notOpen, isLoading, incomingName, trackCount, duplicateCount, duplicatesError, unratedCount, library }: SummaryState) {
-  const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
-  if (page === 'vinyl') return 'Search Discogs or open a draft'
-  if (page === 'settings') return 'Folders are remembered on this Mac'
+export function statusSummary({ page, label, notOpen, isLoading, incomingName, trackCount, duplicateCount, duplicatesError, unratedCount, library, sets, setsError }: SummaryState) {
+  const fixed = FIXED_SUMMARIES[page]
+  if (fixed) return fixed
   if (notOpen) return `${label} is not open`
+  // The sets don't wait for the MP3s.
+  if (page === 'sets') return setsSummary(label, sets, setsError)
   // The check can fail when the MP3s can't be read either, so this comes before waiting for them.
   if (page === 'duplicates' && !isLoading && duplicatesError !== null) return checkFailedMessage(duplicatesError)
   if (isLoading || !library) return `${label}: reading the library…`
@@ -227,10 +247,13 @@ export function statusSummary({ page, label, notOpen, isLoading, incomingName, t
   if (page === 'duplicates') return duplicateCount === null ? `${label}: checking for duplicates…` : `${label}: ${duplicateCount ? `${count(duplicateCount, 'duplicate')} to resolve` : 'no duplicates'}`
   if (page === 'music') return `${label}: playlist tracks are checked against this library`
   if (page === 'unrated') return unratedCount === null ? `${label}: checking ratings…` : `${label}: ${unratedCount ? `${count(unratedCount, 'track')} to rate` : 'no missing ratings'}`
-  if (page === 'vinyls' || page === 'stickers') {
-    const ids = library.flatMap((entry) => entry.track.file_name.match(/^\[VINYL (\d{6})-/)?.[1] ?? [])
-    return `${label}: ${count(new Set(ids).size, 'record')}, ${count(ids.length, 'vinyl track')}`
-  }
+  if (page === 'vinyls' || page === 'stickers') return vinylSummary(label, library)
   const incoming = library.filter((entry) => isIncoming(entry.location, incomingName)).length
   return `${label}: ${count(library.length, 'MP3')}, ${library.length - incoming} sorted, ${incoming} in ${incomingName}`
 }
+
+/** The folder of the recorded DJ sets, in Electronic. */
+export const SETS_DIR = '01 Sets'
+export const inSets = (root: string, path: string) => path.startsWith(`${root}/${SETS_DIR}/`)
+/** A filed set is directly in its year's folder. */
+export const yearOfSet = (path: string) => path.split('/').at(-2)!

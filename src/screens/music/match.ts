@@ -3,7 +3,7 @@
 
 import { artistNames, isIncoming } from '../../shared/tracks.ts'
 
-type Tags = { file_name: string; title?: string; artist?: string }
+type Tags = { file_name: string; title?: string; artist?: string; path?: string }
 
 // Store versions of the same recording, in brackets or after a dash.
 const SAME_VERSION = /[([]\s*(?:original mix|extended mix|radio edit|(?:feat|ft|featuring)\b[^)\]]*)\s*[)\]]|\s[-–—]\s+(?:original mix|extended mix|radio edit)\s*$/gi
@@ -38,6 +38,12 @@ export function sameTrack(track: { title: string; artists: string }, result: { t
 
 /** The folder the library has a playlist track in, if it has it. */
 export function libraryFolders(library: { location: string; track: Tags }[], incoming: Tags[], incomingName: string) {
+  const find = libraryIndex(library, incoming, incomingName)
+  return (track: { title: string; artists: string }) => find(track)?.folder
+}
+
+/** The library's track a title and artists stand for: its folder and path. */
+export function libraryIndex(library: { location: string; track: Tags }[], incoming: Tags[], incomingName: string) {
   // Incoming MP3s come from `incoming`, which is current and lists every format.
   const listed = library.filter((entry) => !isIncoming(entry.location, incomingName))
   // The first match is shown, so files directly in the library folder (location '') come last.
@@ -46,15 +52,15 @@ export function libraryFolders(library: { location: string; track: Tags }[], inc
     ...incoming.map((track) => ({ location: incomingName, track })),
     ...listed.filter((entry) => !entry.location).map(({ track }) => ({ location: 'no genre folder', track })),
   ]
-  const byTitle = new Map<string, { artist: string; folder: string }[]>()
+  const byTitle = new Map<string, { artist: string; folder: string; path?: string }[]>()
   for (const { location, track } of files) {
     const key = titleKey(track.title ?? '')
     if (!key || track.file_name.startsWith('[VINYL ')) continue
     const found = byTitle.get(key) ?? []
-    found.push({ artist: track.artist ?? '', folder: location })
+    found.push({ artist: track.artist ?? '', folder: location, path: track.path })
     byTitle.set(key, found)
   }
-  return ({ title, artists }: { title: string; artists: string }) => byTitle.get(titleKey(title))?.find(({ artist }) => byOneOf(artists, artist))?.folder
+  return ({ title, artists }: { title: string; artists: string }) => byTitle.get(titleKey(title))?.find(({ artist }) => byOneOf(artists, artist))
 }
 
 /** Says that tracks may be missing from the list. */

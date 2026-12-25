@@ -2,13 +2,55 @@ import { call } from '../shared/backend.ts'
 import { useRef, useState } from 'react'
 import type { LibraryTrack } from '../screens/LibraryPage'
 import type { SetStatus } from './libraryContext'
-import { readWithPhoneChanges } from './libraryActions'
-import { checkFailedMessage, openOtherFolder, takeLatest, withoutCheckFailure, type DuplicateCopy, type LibraryId, type TrackInfo } from '../shared/tracks'
+import type { SetEntry } from '../screens/sets/setViews'
+import { readWithPhoneChanges } from './libraryActions.ts'
+import { checkFailedMessage, openOtherFolder, takeLatest, withoutCheckFailure, type DuplicateCopy, type LibraryId, type TrackInfo } from '../shared/tracks.ts'
 
 // `can_undo` is only in a phone's answer.
 type ScanResult = { tracks: TrackInfo[]; genres: string[]; incoming_path: string; can_undo?: boolean }
 
-/** What was read from the open library: incoming tracks, genres, all MP3s, duplicates and unrated tracks. */
+/** Reads the sets; `show` gets them only if no later read has started meanwhile, and a failure keeps what is shown. */
+export async function readSets(latest: { current: number }, root: string, show: (sets: SetEntry[]) => void, fail: (message: string) => void) {
+  const read = call<SetEntry[]>('list_sets', { root })
+  // takeLatest rejects after it has handed over the failure.
+  await takeLatest(latest, read, (found, error) => (found ? show(found) : fail(`Reading the sets failed: ${String(error)}`))).catch(() => undefined)
+}
+
+/** The sets of the open folder, `open.current.root`; `loadSets` without an argument reads that folder again. */
+function useSets(libraryId: LibraryId, open: { current: { root: string } }, setStatus: SetStatus) {
+  // null until the first read is done
+  const [sets, setSets] = useState<SetEntry[] | null>(null)
+  const [setsError, setSetsError] = useState<string | null>(null)
+  const loadRef = useRef({ current: 0 })
+  const loadSets = async (rootPath = open.current.root) => {
+    // Only Electronic has sets. Nor for a folder no longer open.
+    if (libraryId !== 'electronic' || rootPath !== open.current.root) return
+    await readSets(
+      loadRef.current,
+      rootPath,
+      (found) => {
+        setSets(found)
+        setSetsError(null)
+        setStatus((current) => (current.startsWith('Reading the sets failed') ? '' : current), 'sets')
+      },
+      (message) => {
+        setSetsError(message)
+        setStatus(message, 'sets')
+      },
+    )
+  }
+
+  /** Another folder is opened: its sets are not the ones shown. */
+  const forgetSets = () => {
+    loadRef.current.current++
+    setSets(null)
+    setSetsError(null)
+  }
+
+  return { sets, setSets, setsError, loadSets, forgetSets }
+}
+
+/** What was read from the open library: incoming tracks, genres, all MP3s, sets, duplicates and unrated tracks. */
 export function useLibraryData(libraryId: LibraryId, root: string, setStatus: SetStatus) {
   const [tracks, setTracks] = useState<TrackInfo[]>([])
   const [draftCount, setDraftCount] = useState(0)
@@ -46,6 +88,8 @@ export function useLibraryData(libraryId: LibraryId, root: string, setStatus: Se
   const recheckLibrary = () => {
     if (libraryLoadRef.current.pending) void loadLibrary()
   }
+
+  const { forgetSets, ...setsData } = useSets(libraryId, duplicatesLoadRef, setStatus)
 
   const loadUnrated = async (rootPath = root) => {
     const load = ++unratedLoadRef.current.latest
@@ -111,6 +155,7 @@ export function useLibraryData(libraryId: LibraryId, root: string, setStatus: Se
       setDuplicates(null)
       setDuplicatesError(null)
       setStatus(withoutCheckFailure, 'duplicates')
+      forgetSets()
     }
     // Started first, so that it also runs, or says why not, when the scan fails.
     const duplicatesChecked = loadDuplicates(rootPath)
@@ -122,6 +167,7 @@ export function useLibraryData(libraryId: LibraryId, root: string, setStatus: Se
       setCanUndo(!!result.can_undo)
       setSelectedIndex(0)
       void loadLibrary(rootPath)
+      void setsData.loadSets(rootPath)
       void loadUnrated(rootPath)
       void loadDraftCount(rootPath)
     } finally {
@@ -147,6 +193,7 @@ export function useLibraryData(libraryId: LibraryId, root: string, setStatus: Se
     setLibrary,
     loadLibrary,
     recheckLibrary,
+    ...setsData,
     duplicates: duplicatesFound ?? [],
     /** Why the first check of this folder failed. */
     duplicatesError: duplicatesFound ? null : duplicatesError,

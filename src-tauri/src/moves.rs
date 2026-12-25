@@ -386,7 +386,7 @@ fn trash_others_and_move(
 }
 
 /// Whether another file than `source` is at `target`; another spelling of its own name is not one.
-fn is_taken(source: &Path, target: &Path) -> io::Result<bool> {
+pub(crate) fn is_taken(source: &Path, target: &Path) -> io::Result<bool> {
     let there = match fs::symlink_metadata(target) {
         Ok(there) => there,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(false),
@@ -507,7 +507,8 @@ pub(crate) fn revert_move(request: UndoMoveRequest) -> Result<bool, String> {
                 .to_string(),
         );
     }
-    if to.exists() {
+    // Not `exists`: after a change of case only, the old spelling is the file itself.
+    if is_taken(&from, &to).map_err(|e| e.to_string())? {
         return Err("Original path already exists. Undo aborted.".to_string());
     }
     if let Some(parent) = to.parent() {
@@ -712,6 +713,19 @@ mod tests {
     use crate::test_support::{run_after_lock, temp_library, text, write_mp3};
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn a_rename_that_changed_only_the_case_is_undone() {
+        let root = temp_library("undo-case", &["Techno/2024/New.mp3"]);
+        let undone = revert_move(UndoMoveRequest {
+            from_path: text(&root.join("Techno/2024/New.mp3")),
+            to_path: text(&root.join("Techno/2024/new.MP3")),
+        });
+        assert_eq!(undone, Ok(true));
+        let name = fs::read_dir(root.join("Techno/2024")).unwrap().next();
+        assert_eq!(name.unwrap().unwrap().file_name(), "new.MP3");
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn commercial_moves_into_the_genre_and_electronic_needs_a_year() {

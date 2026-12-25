@@ -8,17 +8,21 @@ import { ConflictDialog } from './library/ConflictDialog'
 import { configurePhone, pairingEnded, showCode } from './library/phone'
 import { undoFromPhone, addFiles, deleteLibraryTrack, downloadTrack, showsLibrary, showPhoneChange, showPhoneDrafts, type PhoneChange, exportDb, exportXml, rateUnrated, undoLast, moveBackToSorting, rateLibraryTrack } from './library/libraryActions'
 import type { LibraryContext, SetStatus, UndoStack } from './library/libraryContext'
+import { getPlayer } from './library/player'
 import { PrintStickers } from './screens/vinyl/PrintStickers'
 import { NowPlaying } from './shell/NowPlaying'
 import { RootNotice } from './shell/RootNotice'
 import { SettingsPage } from './screens/SettingsPage'
+import { SetsPage } from './screens/sets/SetsPage'
+import { keepPositions } from './screens/sets/positions'
+import { playableSets } from './screens/sets/setViews'
 import { SideNav } from './shell/SideNav'
 import { SortPage } from './screens/sort/SortPage'
 import { Topbar } from './shell/Topbar'
 import type { SetStatus as RowSetStatus } from './shared/TrackRow'
 import { filterTracks, LIBRARIES, statusSummary, type ActionEntry, type LibraryId, type Page, type SortMode, type UndoEntry } from './shared/tracks'
 import { UnratedPage } from './screens/UnratedPage'
-import { useLibraryData } from './library/useLibraryData'
+import { useLibraryData, type LibraryData } from './library/useLibraryData'
 import { useLibraryRoot } from './library/useLibraryRoot'
 import { usePlayer } from './screens/sort/usePlayer'
 import { VinylCollection } from './screens/vinyl/VinylCollection'
@@ -70,8 +74,8 @@ function useGlobalHotkeys(ctx: LibraryContext, goTo: (page: Page) => void) {
         ctx.undo()
         return
       }
-      const target = ({ '1': 'library', '2': 'sort', '3': 'duplicates', '4': 'unrated', '5': 'vinyls', '6': 'vinyl', '7': 'music', ',': 'settings' } as const)[
-        event.key as '1' | '2' | '3' | '4' | '5' | '6' | '7' | ','
+      const target = ({ '1': 'library', '2': 'sort', '3': 'duplicates', '4': 'unrated', '5': 'vinyls', '6': 'vinyl', '7': 'music', '8': 'sets', ',': 'settings' } as const)[
+        event.key as '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | ','
       ]
       if (!target) return
       event.preventDefault()
@@ -163,6 +167,24 @@ function useTrackList(root: string, incoming: LibraryContext['data']['tracks']) 
   return { search, setSearch, sortMode, setSortMode, tracks, shownRef, viewRef }
 }
 
+/** What is left to do on the screens, shown on their icons. */
+const navBadges = (data: LibraryData) => ({
+  sort: { count: data.tracks.length, label: 'to sort' },
+  duplicates: { count: data.duplicates.length, label: 'to resolve' },
+  unrated: { count: data.unrated.length, label: 'to rate' },
+  vinyl: { count: data.draftCount, label: 'in draft' },
+  // Not on the phone: it can't file, and "More" has room for one badge over another only.
+  sets: { count: onMac ? (data.sets?.filter((set) => !set.filed).length ?? 0) : 0, label: 'to file' },
+})
+
+/** Reads again what a screen shows and another may have changed. */
+function reloadFor(page: Page, data: LibraryData) {
+  // Tracks may have been moved, rated or deleted on another screen.
+  if (page === 'library' || page === 'music' || page === 'sets') void data.loadLibrary()
+  // Files may have been put into 01 Sets in Finder.
+  if (page === 'sets') void data.loadSets()
+}
+
 /** Every screen for one library. App mounts it with the library as key, so no state outlives a switch. */
 function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndoStack, onToast, backup, onBackUp, onDismissBackup, vinylChanges, onVinylChanged, askPrinted, setAskPrinted }: LibraryScreensProps) {
   const { label, other, hasYears } = LIBRARIES[libraryId]
@@ -215,11 +237,12 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
       onDismissBackup()
       if (root) setRootProblem(null)
     }
-    // Tracks may have been moved, rated or deleted on another screen.
-    if ((next === 'library' || next === 'music') && next !== page && root) void data.loadLibrary()
+    if (next !== page && root) reloadFor(next, data)
   }
 
   useGlobalHotkeys(ctx, goTo)
+  // Beside the bar, not on Sets: sets keep playing on other screens.
+  useEffect(() => keepPositions(getPlayer(), root, localStorage), [root])
 
   const backUp = async () => {
     const destination = backupFolder || (await pickBackupFolder())
@@ -254,6 +277,8 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
       duplicatesError: data.duplicatesError,
       unratedCount: data.unratedChecked ? data.unrated.length : null,
       library: data.library,
+      sets: data.sets,
+      setsError: data.setsError,
     })
 
   return (
@@ -278,12 +303,7 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
       <SideNav
         page={page}
         goTo={goTo}
-        badges={{
-          sort: { count: data.tracks.length, label: 'to sort' },
-          duplicates: { count: data.duplicates.length, label: 'to resolve' },
-          unrated: { count: data.unrated.length, label: 'to rate' },
-          vinyl: { count: data.draftCount, label: 'in draft' },
-        }}
+        badges={navBadges(data)}
       />
       {shownPage === 'blocked' && (
         <section className="page">
@@ -293,7 +313,7 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
           {rootNotice}
         </section>
       )}
-      {shownPage === 'library' && <LibraryPage library={libraryId} root={root} hasYears={hasYears} incomingName={incomingName} tracks={data.library} setStatus={setStatus} onDelete={(path) => void deleteLibraryTrack(ctx, path)} onRate={(path, stars) => void rateLibraryTrack(ctx, path, stars)} onBackToSorting={(path) => void moveBackToSorting(ctx, path)} />}
+      {shownPage === 'library' && <LibraryPage library={libraryId} root={root} hasYears={hasYears} incomingName={incomingName} tracks={data.library} sets={data.sets} setStatus={setStatus} onDelete={(path) => void deleteLibraryTrack(ctx, path)} onRate={(path, stars) => void rateLibraryTrack(ctx, path, stars)} onBackToSorting={(path) => void moveBackToSorting(ctx, path)} />}
       {shownPage === 'vinyls' && (
         <VinylCollection root={root} setStatus={setVinylsStatus} onAdd={() => goTo('vinyl')} onPrint={() => goTo('stickers')} onChanged={onVinylChanged} />
       )}
@@ -312,11 +332,12 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
           onPickBackupFolder={() => void pickBackupFolder()}
         />
       )}
+      {shownPage === 'sets' && <SetsPage ctx={ctx} incomingName={incomingName} onSwitch={onSwitch} />}
       {shownPage === 'duplicates' && <DuplicatesPage ctx={ctx} dupeIndex={dupeIndex} setDupeIndex={setDupeIndex} />}
       {shownPage === 'unrated' && <UnratedPage ctx={ctx} />}
       <SortPage ctx={ctx} shown={shownPage === 'sort'} list={list} selectedTrack={selectedTrack} player={player} actionLog={actionLog} />
       </div>
-      <NowPlaying library={data.library} setStatus={setStatus} />
+      <NowPlaying library={data.library} sets={playableSets(libraryId, data.sets)} setStatus={setStatus} />
       <footer className={styles.status}>
         <span className={styles.statusEvent} role={onMac ? undefined : 'status'}>{statuses[page] || summary()}</span>
         {backup && (

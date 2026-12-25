@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { addTrack, createPlaylist, deletePlaylist, deleteQuestion, entriesOf, MISSING, moveTrack, NO_PLAYLISTS, playableEntries, readPlaylists, relativePath, removeTrack, renamePlaylist, savePlaylists, type Playlist } from './playlists.ts'
+import { addTrack, createPlaylist, createPlaylistWith, deletePlaylist, deleteQuestion, entriesOf, MISSING, moveTrack, NO_PLAYLISTS, playableEntries, readPlaylists, relativePath, removeTrack, renamePlaylist, savePlaylists, type Playlist } from './playlists.ts'
 
 const car: Playlist[] = [{ name: 'Car', tracks: ['Techno/2024/a.mp3'] }]
 
@@ -99,4 +99,18 @@ void test('a missing entry is left out of the queue', () => {
   const entries = entriesOf(car[0]!, '/m', new Set(['/m/Techno/2024/a.mp3']))
   assert.deepEqual(playableEntries(entries, new Map([['/m/Techno/2024/a.mp3', 'A']])), ['A'])
   assert.deepEqual(playableEntries(entries, new Map()), [])
+})
+
+void test('a playlist is made with tracks in their order, each kept once, and says how many were saved', () => {
+  assert.deepEqual(createPlaylistWith([], '2024-11-22 einstein', ['b', 'a', 'b'], 3), {
+    playlists: [{ name: '2024-11-22 einstein', tracks: ['b', 'a'] }],
+    message: 'Saved 2 of 3 tracks as playlist 2024-11-22 einstein.',
+  })
+})
+
+void test('a playlist of that name is not changed', () => {
+  const list = [{ name: '2024-11-22 Einstein', tracks: ['x'] }]
+  const made = createPlaylistWith(list, '2024-11-22 einstein', ['a'], 1)
+  assert.equal(made.playlists, list)
+  assert.equal(made.error, 'A playlist named 2024-11-22 Einstein already exists.')
 })

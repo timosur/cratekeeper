@@ -52,6 +52,7 @@ function open(names: string[], selected: number) {
       loadLibrary: list('library'),
       loadUnrated: list('unrated'),
       loadDuplicates: list('duplicates'),
+      loadSets: list('sets'),
       ratingBusyRef: { current: false },
     },
     showToast: () => {},
@@ -70,7 +71,7 @@ void test('returning to the page reads the lists again and keeps the shown track
   await reread()
 
   assert.equal(seen.tracks[seen.selected]?.file_name, 'b.mp3')
-  assert.deepEqual([seen.genres, seen.canUndo, seen.lists], [['Techno'], true, ['library', 'unrated', 'duplicates']])
+  assert.deepEqual([seen.genres, seen.canUndo, seen.lists], [['Techno'], true, ['library', 'sets', 'unrated', 'duplicates']])
 })
 
 void test('after the shown track has left the next one is shown, and only the incoming list is read after a change', async () => {
@@ -107,7 +108,7 @@ void test('a read overtaken by another one still has the lists read and the want
   await older
 
   assert.equal(seen.tracks[seen.selected]?.file_name, 'a.mp3')
-  assert.deepEqual(seen.lists, ['library', 'unrated', 'duplicates'])
+  assert.deepEqual(seen.lists, ['library', 'sets', 'unrated', 'duplicates'])
 })
 
 void test('undo on the phone asks the Mac and shows the track that came back', async () => {

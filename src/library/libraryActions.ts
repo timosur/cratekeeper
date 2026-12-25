@@ -1,7 +1,12 @@
 import { call, onMac, pickAudio, uploadFile } from '../shared/backend.ts'
 import { askAboutConflict, type ConflictChoice } from './conflict.ts'
 import type { LibraryContext, UndoStack } from './libraryContext'
-import { artistNames, byName, fileNameFromPath, filterTracks, folderOf, indexWith, indexWithout, LIBRARIES, restoreUnrated, stillShown, type DuplicateCopy, type LibraryId, type TrackInfo } from '../shared/tracks.ts'
+import { inSets, artistNames, byName, fileNameFromPath, filterTracks, folderOf, indexWith, indexWithout, LIBRARIES, restoreUnrated, stillShown, type DuplicateCopy, type LibraryId, type TrackInfo } from '../shared/tracks.ts'
+
+import type { SetDetails } from '../screens/sets/setViews'
+import { movePosition } from './sets.ts'
+import { followRename } from './player.ts'
+import { relativePath } from './playlists.ts'
 
 type MoveResult = { status: string; moved_to?: string }
 
@@ -51,7 +56,9 @@ function refusedWhileResolving(ctx: LibraryContext) {
   return resolving
 }
 
-/** Library screen: trashes any MP3 of the library. */
+const hasSet = ({ data }: LibraryContext, path: string) => !!data.sets?.some((set) => set.track.path === path)
+
+/** Library and Sets screens: trashes any file of the library. */
 export async function deleteLibraryTrack(ctx: LibraryContext, path: string) {
   const { data } = ctx
   const name = fileNameFromPath(path)
@@ -63,6 +70,10 @@ export async function deleteLibraryTrack(ctx: LibraryContext, path: string) {
     ctx.pushUndo({ from_path: movedTo, to_path: path })
     const now = shownNow(ctx).data
     now.setLibrary((current) => current && current.filter((entry) => entry.track.path !== path))
+    if (hasSet(ctx, path)) {
+      now.setSets((current) => current && current.filter((set) => set.track.path !== path))
+      void now.loadSets()
+    }
     dropIncoming(ctx, path)
     ctx.appendAction({ label: 'Moved to Trash', detail: movedTo, trackPath: path, trackName: name })
     report(ctx, `Moved to trash: ${name}`)
@@ -154,15 +165,19 @@ async function saveLibraryRating(ctx: LibraryContext, path: string, stars: numbe
   const { data } = ctx
   await call('set_track_rating', { request: { path, stars } })
   showLibraryStars(ctx, path, stars)
+  if (hasSet(ctx, path)) {
+    data.setSets((current) => current && current.map((set) => (set.track.path === path ? { ...set, track: { ...set.track, rating: stars } } : set)))
+    void data.loadSets()
+  }
   void data.loadLibrary()
   void data.loadUnrated()
   void data.loadDuplicates()
 }
 
-/** Library screen: rates any sorted MP3 of the library; 0 stars clears the rating. */
+/** Library and Sets screens: rates any sorted MP3 or set; 0 stars clears the rating. */
 export async function rateLibraryTrack(ctx: LibraryContext, path: string, stars: number) {
   const { library, ratingBusyRef } = ctx.data
-  const previous = library?.find((entry) => entry.track.path === path)?.track.rating
+  const previous = (library?.find((entry) => entry.track.path === path) ?? ctx.data.sets?.find((set) => set.track.path === path))?.track.rating
   if (previous === undefined || ratingBusyRef.current || refusedWhileMoving(ctx, path)) return
   ratingBusyRef.current = true
   try {
@@ -324,6 +339,7 @@ export async function reread(lists = true, wanted?: string) {
   if (!listsWanted) return
   listsWanted = false
   void ctx.data.loadLibrary()
+  void ctx.data.loadSets()
   void ctx.data.loadUnrated()
   void ctx.data.loadDuplicates()
 }
@@ -372,7 +388,11 @@ export function showPhoneChange({ library, gone, arrived, sorted }: PhoneChange)
     void ctx.data.loadUnrated()
     void ctx.data.loadDuplicates()
   }
-  if (sorted) void ctx.data.loadGenres()
+  if (sorted) {
+    void ctx.data.loadGenres()
+    // A set was rated, or that taken back.
+    void ctx.data.loadSets()
+  }
 }
 
 /** A phone made, changed or removed a draft; Add vinyl reads its own list. */
@@ -425,6 +445,90 @@ async function sendFiles(root: string, files: File[]): Promise<Added> {
   }
   setSending(null)
   return { added, present: [], failed }
+}
+
+function addedSetsMessage(added: number, present: string[], failed: string[]) {
+  const sentences = present.map((name) => `${name} is already in this library.`)
+  if (added || failed.length) {
+    const failures = failed.length ? `, ${failed.length} failed: ${failed.join('; ')}` : ''
+    sentences.unshift(`Added ${added} set${added === 1 ? '' : 's'}${failures}.`)
+  }
+  return sentences.join(' ')
+}
+
+// Whether "Add sets" is copying. Outside React: a long recording takes a moment, also after a change of screen.
+let addingSets = false
+const setAddListeners = new Set<() => void>()
+const setAddingSets = (busy: boolean) => {
+  addingSets = busy
+  setAddListeners.forEach((listener) => listener())
+}
+export const currentSetAdd = () => addingSets
+export const subscribeSetAdd = (listener: () => void) => {
+  setAddListeners.add(listener)
+  return () => void setAddListeners.delete(listener)
+}
+
+/** Sets screen, on the Mac: copies picked recordings into `01 Sets`. */
+export async function addSets(ctx: LibraryContext) {
+  const say = (message: string) => reportOrToast(ctx, message)
+  // A second pick while one copies would add the files twice.
+  if (addingSets) return
+  try {
+    const picked = await pickAudio({ title: 'Add sets', extensions: ['mp3'] })
+    if (!picked || addingSets) return
+    setAddingSets(true)
+    const { added, present, failed } = await call<Added>('add_sets', { root: ctx.root, paths: picked })
+    say(addedSetsMessage(added.length, present, failed))
+    void shownNow(ctx).data.loadSets()
+  } catch (error) {
+    say(`Adding sets failed: ${String(error)}`)
+  }
+  setAddingSets(false)
+}
+
+// The set being saved. Outside React: rewriting a long recording takes a moment, also after a change of screen.
+let savingSet: string | null = null
+const setSaveListeners = new Set<() => void>()
+const setSavingSet = (path: string | null) => {
+  savingSet = path
+  setSaveListeners.forEach((listener) => listener())
+}
+export const currentSetSave = () => savingSet
+export const subscribeSetSave = (listener: () => void) => {
+  setSaveListeners.add(listener)
+  return () => void setSaveListeners.delete(listener)
+}
+
+/** Writes a set's details and files it by date; true once saved. */
+export async function saveSet(ctx: LibraryContext, path: string, details: SetDetails) {
+  const { ratingBusyRef } = ctx.data
+  if (savingSet !== null || ratingBusyRef.current || refusedWhileResolving(ctx)) return false
+  setSavingSet(path)
+  // A rating, delete or undo of the file meanwhile would act on a name that is about to change.
+  ratingBusyRef.current = true
+  try {
+    const saved = await call<string>('save_set', { root: ctx.root, path, details })
+    // The details stay in the file, so only a new name or place is worth undoing.
+    if (saved !== path) {
+      ctx.pushUndo({ from_path: saved, to_path: path })
+      movePosition(localStorage, relativePath(ctx.root, path), relativePath(ctx.root, saved))
+    }
+    // Also with the same path the file was replaced: the player loads it again, with its new name.
+    followRename(path, { path: saved, label: details.name, title: details.name, artist: details.players })
+    reportOrToast(ctx, `Saved ${fileNameFromPath(saved)}`)
+    return true
+  } catch (error) {
+    // `save_set` writes the tags before it moves: then the file was replaced where it is.
+    if (String(error).startsWith('The details are saved, but')) followRename(path, { path })
+    reportOrToast(ctx, String(error))
+    return false
+  } finally {
+    ratingBusyRef.current = false
+    setSavingSet(null)
+    // Also after a failure: the file may be gone, or hold the new details already.
+    void shownNow(ctx).data.loadSets()
+  }
 }
 
 /** Get music: copies picked audio files into the incoming folder. */
@@ -528,6 +632,8 @@ export async function undoLast(ctx: LibraryContext & UndoStack) {
       report(ctx, `Undo: ${restoredName} is no longer where it was moved to`)
       return
     }
+    // A set that was renamed may be the one in the player.
+    if (inSets(ctx.root, last.from_path)) followRename(last.from_path, { path: last.to_path })
     await data.refresh()
     ctx.appendAction({ label: 'Undone', detail: 'restored', trackPath: last.to_path, trackName: restoredName })
     ctx.showToast(`Undo: ${restoredName}`)

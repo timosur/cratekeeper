@@ -9,11 +9,11 @@ use std::{fs, io};
 
 #[derive(Serialize, Default)]
 pub(crate) struct AddedFiles {
-    added: Vec<TrackInfo>,
+    pub(crate) added: Vec<TrackInfo>,
     /// Names of picked files that are in the library already.
-    present: Vec<String>,
+    pub(crate) present: Vec<String>,
     /// "name: reason"
-    failed: Vec<String>,
+    pub(crate) failed: Vec<String>,
 }
 
 /// Copies one file; None when it is in the library already.
@@ -41,6 +41,16 @@ pub(crate) fn add_file(
 pub(crate) fn add_files(root: String, paths: Vec<String>) -> Result<AddedFiles, String> {
     let root = Path::new(&root);
     let incoming = open_incoming_dir(root)?;
+    add_each(root, &incoming, paths, |_| Ok(()))
+}
+
+/// Copies each file that `accept` lets through into `folder`, which is in the library at `root`.
+pub(crate) fn add_each(
+    root: &Path,
+    folder: &Path,
+    paths: Vec<String>,
+    accept: fn(&Path) -> io::Result<()>,
+) -> Result<AddedFiles, String> {
     let library = fs::canonicalize(root).map_err(|e| e.to_string())?;
     let mut result = AddedFiles::default();
     for path in paths {
@@ -50,7 +60,7 @@ pub(crate) fn add_files(root: String, paths: Vec<String>) -> Result<AddedFiles, 
             .unwrap_or_default()
             .to_string_lossy()
             .to_string();
-        match add_file(source, root, &library, &incoming) {
+        match accept(source).and_then(|()| add_file(source, root, &library, folder)) {
             Ok(Some(target)) => result.added.push(track_info_from_path(&target)),
             Ok(None) => result.present.push(name),
             Err(error) => result.failed.push(format!("{name}: {error}")),

@@ -24,6 +24,7 @@ use crate::release_year::{release_matches, ReleaseLookupRequest};
 use crate::scan::{
     find_duplicates, find_unrated, library_mp3s, scan_library, ScanRequest, SortedRequest,
 };
+use crate::sets::list_sets;
 use crate::tags::{file_stars, save_rating, track_cover, RatingRequest, TrackInfo};
 use crate::vinyl::{
     discogs::{vinyl_has_token, vinyl_search},
@@ -232,6 +233,15 @@ fn all_tracks(shared: &Shared, root: &str) -> Result<Value, Failure> {
     answer(tracks)
 }
 
+fn sets(shared: &Shared, root: &str) -> Result<Value, Failure> {
+    let open = open_at(shared, root)?;
+    // Commercial has none: its `01 Sets`, if there is one, is out of a phone's reach.
+    if open.library != Library::Electronic {
+        return Err(refused(paths::OUTSIDE));
+    }
+    answer(list_sets(text(&open.root)).map_err(refused)?)
+}
+
 /// The sorted lists, without the tags their screens don't show.
 fn sorted_lists(shared: &Shared, command: &str, args: Value) -> Result<Value, Failure> {
     let args: SortedArgs = request(args)?;
@@ -253,14 +263,14 @@ fn sorted_lists(shared: &Shared, command: &str, args: Value) -> Result<Value, Fa
 
 fn waveform(shared: &Shared, path: &str) -> Result<Value, Failure> {
     let open = open_library(shared, paths::library_of(path)?)?;
-    let places = [Place::Incoming, Place::Genre, Place::Draft];
+    let places = [Place::Incoming, Place::Genre, Place::Draft, Place::Set];
     let file = paths::file(&open, path, &places)?;
     answer(overview(&file).map_err(refused)?)
 }
 
 fn cover(shared: &Shared, path: &str) -> Result<Value, Failure> {
     let open = open_library(shared, paths::library_of(path)?)?;
-    let file = paths::file(&open, path, &[Place::Incoming, Place::Genre])?;
+    let file = paths::file(&open, path, &[Place::Incoming, Place::Genre, Place::Set])?;
     answer(track_cover(text(&file)).map_err(refused)?)
 }
 
@@ -284,6 +294,7 @@ fn read(shared: &Shared, command: &str, args: Value) -> Result<Value, Failure> {
         "scan_library" => scan(shared, &request::<RootArgs>(args)?.root),
         "library_mp3s" => all_tracks(shared, &request::<RootArgs>(args)?.root),
         "find_unrated" | "find_duplicates" => sorted_lists(shared, command, args),
+        "list_sets" => sets(shared, &parse::<RootArgs>(args)?.root),
         "track_waveform" => waveform(shared, &parse::<PathArgs>(args)?.path),
         "track_cover" => cover(shared, &parse::<PathArgs>(args)?.path),
         "playlists_load" => {
@@ -296,7 +307,7 @@ fn read(shared: &Shared, command: &str, args: Value) -> Result<Value, Failure> {
 
 fn rate(shared: &Shared, args: RateArgs) -> Result<Value, Failure> {
     let library = paths::library_of(&args.path)?;
-    let places = [Place::Incoming, Place::Genre];
+    let places = [Place::Incoming, Place::Genre, Place::Set];
     change_file(shared, library, &args.path, &places, |open, file| {
         let before = file_stars(&file);
         let stars = save_rating(RatingRequest {
@@ -517,6 +528,7 @@ fn reads_only(command: &str) -> bool {
             | "library_mp3s"
             | "find_unrated"
             | "find_duplicates"
+            | "list_sets"
             | "track_waveform"
             | "track_cover"
             | "playlists_load"
@@ -556,6 +568,7 @@ fn run(shared: &Shared, command: &str, args: Value) -> Result<Value, String> {
         | "library_mp3s"
         | "find_unrated"
         | "find_duplicates"
+        | "list_sets"
         | "track_waveform"
         | "track_cover"
         | "playlists_load" => read(shared, command, args),
@@ -675,13 +688,14 @@ pub(super) async fn result(
 mod tests {
     use super::super::api::tests::{paths, Running};
     use super::super::changes::tests::{
-        new, on_track, rate, rated_mp3, refused, sort, sort_with, trash, undo,
+        new, on_track, rate, rate_at, rated_mp3, refused, sort, sort_with, trash, undo,
     };
     use super::*;
     use crate::moves::lock_files;
     use crate::tags::{file_stars, track_info_from_path, TrackInfo};
     use crate::test_support::{temp_library, text, write_tagged_mp3};
     use std::fs;
+    use std::os::unix::fs::{symlink, PermissionsExt};
 
     /// Each library with a genre folder for a sorted track in it.
     const BOTH: [(&str, &str, &str); 2] = [
@@ -1212,6 +1226,7 @@ mod tests {
         "track_cover",
         "playlists_load",
         "playlists_save",
+        "list_sets",
         "load_playlist",
         "bandcamp_search",
         "bandcamp_price",
@@ -1254,6 +1269,8 @@ mod tests {
         "phone_state",
         "phone_pair_code",
         "phone_unpair_all",
+        "add_sets",
+        "save_set",
     ];
 
     #[test]
@@ -1285,6 +1302,152 @@ mod tests {
             "the phone's own call"
         );
         assert_eq!(phone.call("rm", json!({})), refused(NOT_ALLOWED));
+    }
+
+    const FILED: &str = "01 Sets/2024/2024-11-22 einstein.mp3";
+    const TO_FILE: &str = "01 Sets/new.mp3";
+
+    /// Both libraries with the same files in `01 Sets`; only Electronic's are sets.
+    fn with_sets(name: &str) -> Running {
+        let files = [FILED, TO_FILE, "Techno/2021/x.mp3"];
+        Running::new(name, &files, &files)
+    }
+
+    fn contents(phone: &Running) -> Vec<Vec<u8>> {
+        [&phone.electronic, &phone.commercial]
+            .iter()
+            .flat_map(|root| [FILED, TO_FILE].map(|path| fs::read(root.join(path)).unwrap()))
+            .collect()
+    }
+
+    #[test]
+    fn a_phone_lists_the_sets_of_electronic_by_made_up_path() {
+        let phone = with_sets("sets-list");
+        let found = phone
+            .call("list_sets", json!({ "root": "/electronic" }))
+            .unwrap();
+        let listed: Vec<_> = found
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|set| (set["track"]["path"].as_str().unwrap(), set["filed"] == true))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                (format!("/electronic/{FILED}").as_str(), true),
+                (format!("/electronic/{TO_FILE}").as_str(), false),
+            ]
+        );
+        for root in ["/commercial", &text(&phone.electronic)] {
+            assert_eq!(
+                phone.call("list_sets", json!({ "root": root })),
+                refused(paths::OUTSIDE)
+            );
+        }
+        // The message would name the real folder.
+        let locked = phone.electronic.join("01 Sets/2024");
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+        let message = phone
+            .call("list_sets", json!({ "root": "/electronic" }))
+            .unwrap_err();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(message.contains("/electronic/01 Sets/2024"), "{message}");
+    }
+
+    #[test]
+    fn a_phone_plays_and_rates_a_set_and_takes_the_rating_back() {
+        let phone = with_sets("sets-play");
+        for path in [FILED, TO_FILE] {
+            let made_up = format!("/electronic/{path}");
+            let real = phone.electronic.join(path);
+            let found = phone.call("track_waveform", json!({ "path": made_up }));
+            assert_eq!(found.unwrap()["bands"].as_array().unwrap().len(), 3600);
+            assert_eq!(
+                phone.call("track_cover", json!({ "path": made_up })),
+                Ok(Value::Null)
+            );
+            let bytes = fs::read(&real).unwrap();
+            let response = phone
+                .client
+                .get(format!("{}/audio", phone.base))
+                .query(&[("path", &made_up)])
+                .header("cookie", &phone.cookie)
+                .header("range", "bytes=2000-2999")
+                .send()
+                .unwrap();
+            assert_eq!(response.status().as_u16(), 206);
+            assert_eq!(response.bytes().unwrap(), bytes[2000..3000]);
+
+            phone.told();
+            rate_at(&phone, &made_up, 4).unwrap();
+            assert_eq!(file_stars(&real), 4);
+            assert_eq!(phone.told()[0]["sorted"], true, "the window hears of it");
+            assert_eq!(undo(&phone, "electronic"), Ok(json!({ "path": made_up })));
+            assert_eq!(file_stars(&real), 0);
+        }
+    }
+
+    #[test]
+    fn a_phone_cannot_move_trash_add_or_edit_a_set() {
+        let phone = with_sets("sets-refused");
+        let before = contents(&phone);
+        let root = "/electronic";
+        for path in [format!("{root}/{FILED}"), format!("{root}/{TO_FILE}")] {
+            for (command, args) in [
+                ("trash_track", json!({ "root": root, "path": path })),
+                ("move_to_incoming", json!({ "root": root, "path": path })),
+                (
+                    "move_to_other_library",
+                    json!({ "library": "electronic", "root": root, "path": path }),
+                ),
+                (
+                    "sort_track",
+                    json!({ "request": { "library": "electronic", "root": root, "path": path, "genre": "Techno", "year": "2021" } }),
+                ),
+                (
+                    "resolve_duplicate",
+                    json!({ "request": { "library": "electronic", "root": root, "paths": [path], "keep": path } }),
+                ),
+            ] {
+                let message = phone.call(command, args).unwrap_err();
+                assert_eq!(message, paths::OUTSIDE, "{command} {path}");
+            }
+        }
+        for command in ["save_set", "add_sets"] {
+            let args = json!({ "root": root, "path": format!("{root}/{TO_FILE}"), "paths": [] });
+            assert_eq!(phone.call(command, args), refused(NOT_ALLOWED));
+        }
+        assert_eq!(contents(&phone), before);
+        assert!(!phone.electronic.join("_BACKUP_ORGANIZE").exists());
+    }
+
+    #[test]
+    fn a_path_leaving_the_sets_folder_or_of_commercial_is_refused() {
+        let phone = with_sets("sets-outside");
+        let sets = phone.electronic.join("01 Sets");
+        let track = phone.electronic.join("Techno/2021/x.mp3");
+        symlink(&track, sets.join("link.mp3")).unwrap();
+        symlink(phone.electronic.join("Techno"), sets.join("2023")).unwrap();
+        let before = fs::read(&track).unwrap();
+        for path in [
+            "/electronic/01 Sets/../Techno/2021/x.mp3".to_string(),
+            "/electronic/01 Sets/link.mp3".to_string(),
+            "/electronic/01 Sets/2023/2021/x.mp3".to_string(),
+            format!("/commercial/{FILED}"),
+            format!("/commercial/{TO_FILE}"),
+        ] {
+            let response = phone.audio(&path);
+            assert_eq!(response.status().as_u16(), 403, "{path}");
+            assert_eq!(response.text().unwrap(), paths::OUTSIDE);
+            for command in ["track_waveform", "track_cover"] {
+                let message = phone.call(command, json!({ "path": path })).unwrap_err();
+                assert_eq!(message, paths::OUTSIDE, "{command} {path}");
+            }
+            assert_eq!(rate_at(&phone, &path, 3), refused(paths::OUTSIDE), "{path}");
+        }
+        assert_eq!(fs::read(&track).unwrap(), before);
+        assert_eq!(file_stars(&phone.commercial.join(FILED)), 0);
     }
 
     #[test]

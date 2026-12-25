@@ -4,7 +4,7 @@ use crate::moves::lock_files;
 use lofty::config::{ParseOptions, WriteOptions};
 use lofty::error::{ErrorKind, LoftyError};
 use lofty::file::{AudioFile, FileType, TaggedFileExt};
-use lofty::id3::v2::{Frame, FrameFlags, PopularimeterFrame};
+use lofty::id3::v2::{Frame, FrameFlags, Id3v2Tag, PopularimeterFrame};
 use lofty::mpeg::MpegFile;
 use lofty::picture::{MimeType, PictureType};
 use lofty::prelude::{Accessor, ItemKey, TagExt};
@@ -13,7 +13,7 @@ use lofty::tag::ItemValue;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::fs;
-use std::io::{Cursor, Write};
+use std::io::{BufReader, Read, Seek, SeekFrom, Write};
 use std::os::macos::fs::FileTimesExt;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -243,14 +243,30 @@ pub(crate) fn save_rating(request: RatingRequest) -> Result<u8, String> {
     Ok(request.stars)
 }
 
-/// Replaces only the ID3v2 tag. lofty's own save gives up when more than 1024 junk bytes follow the
-/// tag, and empties the file before rewriting it.
 pub(crate) fn write_mp3_rating(path: &Path, stars: u8) -> lofty::error::Result<()> {
-    // Resolved, because replacing a symlink would leave the file it points to unrated.
+    rewrite_id3(path, |tag| {
+        tag.retain(|frame| frame.id_str() != "POPM");
+        if stars > 0 {
+            tag.insert(Frame::Popularimeter(PopularimeterFrame::new(
+                POPM_EMAIL.to_string(),
+                POPM_BY_STARS[stars as usize],
+                0,
+            )));
+        }
+    })
+}
+
+/// Replaces only the ID3v2 tag. lofty's own save gives up when more than 1024 junk bytes follow the
+/// tag, and empties the file before rewriting it. Only the tag is held in memory: a set is huge.
+pub(crate) fn rewrite_id3(
+    path: &Path,
+    change: impl FnOnce(&mut Id3v2Tag),
+) -> lofty::error::Result<()> {
+    // Resolved, because replacing a symlink would leave the file it points to unchanged.
     let path = &fs::canonicalize(path)?;
-    let bytes = fs::read(path)?;
+    let mut source = fs::File::open(path)?;
     let options = ParseOptions::new().max_junk_bytes(MAX_JUNK_BYTES);
-    let probe = Probe::new(Cursor::new(&bytes)).options(options);
+    let probe = Probe::new(BufReader::new(&source)).options(options);
     if !matches!(
         probe.guess_file_type()?.file_type(),
         Some(FileType::Mpeg | FileType::Aac)
@@ -258,32 +274,36 @@ pub(crate) fn write_mp3_rating(path: &Path, stars: u8) -> lofty::error::Result<(
         return Err(LoftyError::new(ErrorKind::UnknownFormat));
     }
 
-    let mut file = MpegFile::read_from(&mut Cursor::new(&bytes), ParseOptions::new())?;
+    source.rewind()?;
+    let mut file = MpegFile::read_from(&mut BufReader::new(&source), ParseOptions::new())?;
     let mut tag = file.remove_id3v2().unwrap_or_default();
-    tag.retain(|frame| frame.id_str() != "POPM");
-    if stars > 0 {
-        tag.insert(Frame::Popularimeter(PopularimeterFrame::new(
-            POPM_EMAIL.to_string(),
-            POPM_BY_STARS[stars as usize],
-            0,
-        )));
-    }
-    let mut rated = Vec::with_capacity(bytes.len() + 2048);
-    tag.dump_to(&mut rated, WriteOptions::default())?;
-    rated.extend_from_slice(&bytes[id3v2_len(&bytes)..]);
-    replace_file(path, &rated)?;
+    change(&mut tag);
+    let mut new_tag = Vec::new();
+    tag.dump_to(&mut new_tag, WriteOptions::default())?;
+
+    let mut header = Vec::with_capacity(10);
+    source.rewind()?;
+    (&source).take(10).read_to_end(&mut header)?;
+    source.seek(SeekFrom::Start(id3v2_len(&header) as u64))?;
+    replace_file(path, |partial| {
+        partial.write_all(&new_tag)?;
+        std::io::copy(&mut source, partial).map(drop)
+    })?;
     Ok(())
 }
 
 /// Writes a new file next to the original and swaps it in, so a failure leaves the original in place.
-fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+fn replace_file(
+    path: &Path,
+    write: impl FnOnce(&mut fs::File) -> std::io::Result<()>,
+) -> std::io::Result<()> {
     let created = fs::metadata(path)?.created();
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_nanos();
     let partial = path.with_file_name(format!(".cratekeeper-{nanos}.partial"));
-    // Carries over permissions and Finder tags. Some shares refuse them; the rating is saved anyway.
+    // Carries over permissions and Finder tags. Some shares refuse them; the file is saved anyway.
     let _ = fs::copy(path, &partial);
     let result = fs::File::options()
         .write(true)
@@ -291,7 +311,7 @@ fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         .truncate(true)
         .open(&partial)
         .and_then(|mut file| {
-            file.write_all(bytes)?;
+            write(&mut file)?;
             if let Ok(created) = created {
                 let _ = file.set_times(fs::FileTimes::new().set_created(created));
             }
@@ -304,8 +324,8 @@ fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     result
 }
 
-/// Length of the ID3v2 tag at the start of the file, 0 without one.
-fn id3v2_len(bytes: &[u8]) -> usize {
+/// Length of the ID3v2 tag, from the first 10 bytes of the file; 0 without one.
+pub(crate) fn id3v2_len(bytes: &[u8]) -> usize {
     let Some([b'I', b'D', b'3', _, _, flags, size @ ..]) = bytes.first_chunk::<10>() else {
         return 0;
     };
@@ -313,7 +333,7 @@ fn id3v2_len(bytes: &[u8]) -> usize {
         .iter()
         .fold(0, |len, byte| len << 7 | usize::from(byte & 0x7F));
     let footer = if flags & 0x10 != 0 { 10 } else { 0 };
-    (10 + size + footer).min(bytes.len())
+    10 + size + footer
 }
 
 fn systemtime_to_epoch(ts: SystemTime) -> Option<i64> {
@@ -594,6 +614,50 @@ mod tests {
         assert_eq!(fs::read(&path).unwrap(), before);
         assert_eq!(fs::read_dir(dir).unwrap().count(), 1);
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_rewritten_tag_leaves_the_audio_byte_identical() {
+        let path = titled_mp3("stream", 0);
+        // Larger than any copy buffer, every frame different, with an ID3v1 tag at the end.
+        let mut audio = Vec::new();
+        for n in 0..1000u32 {
+            let mut frame = vec![0xFF, 0xFB, 0x90, 0x64];
+            frame.extend(n.to_le_bytes());
+            frame.resize(417, 1);
+            audio.extend(frame);
+        }
+        audio.extend(b"TAG");
+        audio.resize(audio.len() + 125, 0);
+        let mut bytes = fs::read(&path).unwrap();
+        bytes.truncate(id3v2_len(&bytes));
+        bytes.extend(&audio);
+        fs::write(&path, bytes).unwrap();
+
+        rewrite_id3(&path, |tag| {
+            tag.set_title("Longer than before ".repeat(500))
+        })
+        .unwrap();
+
+        let bytes = fs::read(&path).unwrap();
+        assert_eq!(bytes[id3v2_len(&bytes)..], audio);
+        let title = track_info_from_path(&path).title.unwrap();
+        assert!(title.starts_with("Longer than before"));
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_write_that_fails_halfway_leaves_the_original_and_no_partial_file() {
+        let path = titled_mp3("halfway", 0);
+        let before = fs::read(&path).unwrap();
+        let result = replace_file(&path, |file| {
+            file.write_all(b"ID3")?;
+            Err(std::io::Error::other("disk full"))
+        });
+        assert!(result.is_err());
+        assert_eq!(fs::read(&path).unwrap(), before);
+        assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 
     #[test]

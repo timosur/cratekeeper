@@ -1,7 +1,7 @@
 import { call } from '../../shared/backend.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SetStatus } from '../../shared/TrackRow'
-import { addTrack, createPlaylist, deletePlaylist, moveTrack, readPlaylists, removeTrack, renamePlaylist, savePlaylists, type Playlist, type PlaylistState } from '../../library/playlists'
+import { addTrack, createPlaylist, createPlaylistWith, deletePlaylist, moveTrack, readPlaylists, removeTrack, renamePlaylist, savePlaylists, type Playlist, type PlaylistState } from '../../library/playlists'
 
 type Read = PlaylistState & { root: string; error: string | null; loaded: boolean }
 
@@ -57,6 +57,7 @@ export function usePlaylists(root: string, setStatus: SetStatus) {
     loaded: mine && read.loaded,
     reload,
     create: (name: string) => change((list) => createPlaylist(list, name)),
+    createWith: (name: string, tracks: string[], of: number) => change((list) => createPlaylistWith(list, name, tracks, of)),
     rename: (from: string, name: string) => change((list) => renamePlaylist(list, from, name)),
     remove: (name: string) => change((list) => ({ playlists: deletePlaylist(list, name) })),
     add: (name: string, rel: string) => change((list) => addTrack(list, name, rel)),

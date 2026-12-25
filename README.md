@@ -30,9 +30,10 @@ There are two libraries. Switch between them at the top; every screen, export an
 ```text
 Electronic/                Commercial/
 ├── 00 New/                ├── 00 New/      # incoming tracks (or 00_NEW_IN)
-├── House/                 ├── Pop/
-│   ├── 2019/              │   └── Falco - Der Kommissar.mp3
-│   └── 2024/              └── Schlager/
+├── 01 Sets/               ├── Pop/
+├── House/                 │   └── Falco - Der Kommissar.mp3
+│   ├── 2019/              └── Schlager/
+│   └── 2024/
 └── Techno/
     └── 2023/
 ```
@@ -44,12 +45,14 @@ To use another folder, switch to the library and choose it under **Settings** (`
 
 Folders starting with `_` or `.` are never treated as genres, so a new genre can't be named like that. It can't contain `/` or be the name of the incoming folder either.
 
+`01 Sets` is reserved for recordings of DJ sets, in any spelling of its case: it is not a genre in either library, and a new genre can't be named like that. Its files are not listed on Sort, Library, Unrated or Duplicates, don't count as "In library" on Get music and are not exported to rekordbox. The NAS backup includes them.
+
 ## Features
 
 - **Library** (`⌘1`, the start screen) lists every sorted MP3 in the library in three views, switched at the top. **By genre** has one card per genre with 10 tracks per page; filter by genre, year (Electronic only) or text at the top, or by text within one genre. **Recently added** lists the 100 newest files, newest first, with the genre in each row; the text at the top filters them. **Playlists** lists your playlists (see below). Each row shows the cover from the MP3 (a plain square if there is none or it can't be read), and has a play button, **Add to playlist**, **Back to sorting** and **Delete** (moves the track to `_BACKUP_ORGANIZE/_TRASH`); click the stars to rate the track (the current star count clears it); `⌘Z` brings back the previous stars. Tracks already in rekordbox keep the rating they have there. If a track sits in the wrong genre, **Back to sorting** moves it to the incoming folder, as on Unrated (see below). Rows on Library have no waveform of their own: it is in the bar below.
-- **Playing from Library**: the play button starts a queue made of that track and the tracks after it in the list shown at that moment (a genre card with its filter, Recently added, or a playlist); the queue keeps its tracks if you change the filter later. **Shuffle all**, next to the genre and year pickers in By genre, plays every track the filters show in random order. Space plays or pauses and `⌘→` / `⌘←` go to the next and previous track while Library is shown; the bar's buttons work on every screen.
+- **Playing from Library**: the play button starts a queue made of that track and the tracks after it in the list shown at that moment (a genre card with its filter, Recently added, or a playlist); the queue keeps its tracks if you change the filter later. **Shuffle all**, next to the genre and year pickers in By genre, plays every track the filters show in random order. Space plays or pauses and `⌘→` / `⌘←` go to the next and previous track while Library or [Sets](#dj-sets) is shown (a set is a queue of its own, so there `⌘←` starts it over); the bar's buttons work on every screen.
 - **Queue player**: the bar under every screen while a queue exists and it isn't hidden: cover (read from the MP3, a placeholder if there is none), title, artist, its waveform (click it to play from there), **Previous** (starts the track again after 3 seconds, else goes back), **Play**/**Pause**, **Next** and **Shuffle** (remembered across restarts), on the Mac also **Auto mix**. It keeps playing when you change screens and stops when you switch library; playing a track on another screen, such as Sort, Unrated or Duplicates, pauses it and hides the bar. **✕** hides the bar without stopping the music. The bar is back when you open Library or play the queue again. A queued track that is gone or can't be played is skipped with a message in the status bar, and after three skips in a row it stops; if the phone loses the Mac it reloads like Sort does. Title, artist and cover go to the lock screen or Now Playing with next, previous and play/pause; whether the lock screen controls and the Mac's media keys work depends on the browser and the Mac.
-- **Auto mix** (Mac only; a button next to **Shuffle**, off at first and remembered across restarts) blends each track of the queue into the next; the order stays as it is. If rekordbox has analysed both tracks and the next one is within 6 % of the tempo that is playing, it is brought to that tempo and the two blend on the beat, bar on bar, over 16, 32 or 64 beats: as long as the shorter of the playing track's outro and the next one's intro. That needs rekordbox's phrase analysis (the coloured strip above its waveform; switch Phrase on in its analysis settings and analyse the tracks again). Without it the blend is 32 beats where that is at most 8 % of the shorter track, else 16. Where that doesn't fit it is shorter, down to 8 beats. The pitch moves with the tempo, as on a turntable, and the track keeps that tempo until it ends; starting a track yourself plays it at its own. Otherwise the last 8 seconds crossfade into the next track. When rekordbox's library can't be read, tracks are only crossfaded and the status bar says so once per queue. Tracks under a minute or over 15 minutes are not blended, nor is one that isn't loaded in time or can't be decoded for blending; it then plays as without auto mix. A track you moved in the app is only crossfaded until the next export, because rekordbox still has the old path. While **Auto mix** is on, the coming blend is marked on the bar's waveform, green on the beat and amber for a crossfade, and a line below says which track is next, how it blends and in how long, or why it doesn't. The beat grids and phrases are only read, also while rekordbox runs; nothing is written to rekordbox or to your files. Two tracks of a blend are held decoded in memory, about 320 MB for two 7-minute tracks and up to about 700 MB for two of 15 minutes.
+- **Auto mix** (Mac only; a button next to **Shuffle**, off at first and remembered across restarts) blends each track of the queue into the next; the order stays as it is. If rekordbox has analysed both tracks and the next one is within 6 % of the tempo that is playing, it is brought to that tempo and the two blend on the beat, bar on bar, over 16, 32 or 64 beats: as long as the shorter of the playing track's outro and the next one's intro. That needs rekordbox's phrase analysis (the coloured strip above its waveform; switch Phrase on in its analysis settings and analyse the tracks again). Without it the blend is 32 beats where that is at most 8 % of the shorter track, else 16. Where that doesn't fit it is shorter, down to 8 beats. The pitch moves with the tempo, as on a turntable, and the track keeps that tempo until it ends; starting a track yourself plays it at its own. Otherwise the last 8 seconds crossfade into the next track. When rekordbox's library can't be read, tracks are only crossfaded and the status bar says so once per queue. Tracks under a minute or over 15 minutes and [sets](#dj-sets) are not blended, nor is one that isn't loaded in time or can't be decoded for blending; it then plays as without auto mix. A track you moved in the app is only crossfaded until the next export, because rekordbox still has the old path. While **Auto mix** is on, the coming blend is marked on the bar's waveform, green on the beat and amber for a crossfade, and a line below says which track is next, how it blends and in how long, or why it doesn't. The beat grids and phrases are only read, also while rekordbox runs; nothing is written to rekordbox or to your files. Two tracks of a blend are held decoded in memory, about 320 MB for two 7-minute tracks and up to about 700 MB for two of 15 minutes.
 - **Playlists** are kept per library in `playlists.json` in the library folder; nothing is written until you change a playlist. **New playlist** makes one (1 to 100 characters, no `/` or `\`, not the same as another one when case is ignored), **Rename** and **Delete** (after a question; the tracks stay in the library) change it, **Add to playlist** in a row appends a track ("Added to Car.", or "Already in Car." if it is there), and each entry can be moved **Up**, **Down** or removed. Playing an entry starts a queue of the playlist. An entry whose file is no longer at its path stays listed greyed as "Not in the library any more" and is skipped when played; it shows normally again when the file is back, for example after `⌘Z` on a delete. Entries are not moved along when you move a file to another folder. If a phone changed the playlists since the Mac read them, your change is refused with "Playlists were changed on another device. They have been read again; try once more." and the list shows what is there now. The phone has the same views and playlists.
 - Waveform preview with play/pause; clicking the waveform plays from there, as it does on every screen
 - Queue from the incoming folder, with filtering and sorting
@@ -62,11 +65,12 @@ Folders starting with `_` or `.` are never treated as genres, so a new genre can
 - Moves, trash, ratings, undo and rekordbox exports run one after the other. The window stays usable while one waits, for example for a copy to another disk; the two export buttons are disabled while an export runs
 - **To Commercial** in Electronic, **To Electronic** in Commercial (under Actions on Sort) moves the selected incoming track into the other library's incoming folder, also on another disk. It needs no rating or year, and the file's tags and stars stay as they are. A file of the same name there is kept and the moved one gets a number (`x (1).mp3`). Moving one track of a vinyl record splits the record over both libraries; each library's **Vinyls** screen then shows its part. While a move to another disk runs, that track can't be sorted, rated or deleted on Sort or Library, and no second move to the other library starts.
 - **Duplicates** (`⌘3`) lists sorted tracks that are in the library more than once: files with the same name (case ignored) in more than one `Genre/Year` folder, in Commercial in more than one genre, and files with the same artist and title tags (case and surrounding spaces ignored) that are each at most 2 seconds longer than the shortest of them, in any format and also within one folder. Files without an artist, title or readable length are matched by name only. The two libraries are not compared with each other. Before it trashes a copy, the app checks again; if the copies have changed since they were listed, nothing is trashed and the list is updated. If a copy can't be moved, it stops there and `⌘Z` brings back the ones already trashed; the copy you keep is never trashed. It resolves one duplicate at a time: until it is done, further **Keep** clicks are ignored, and deleting on Library and `⌘Z` are refused. Each copy shows its file name. Cues in rekordbox belong to one copy: if you keep a copy with another file name, they are lost at the next export.
-- Undo the last move, or a rating made on Library or Unrated; each library has its own undo history while the app is running. If the moved file is no longer there, the app says so and drops that step, so you can still undo the ones before it. A move to the other library is undone from the library the track came from
+- Undo the last move, or a rating made on Library, Sets or Unrated; each library has its own undo history while the app is running. If the moved file is no longer there, the app says so and drops that step, so you can still undo the ones before it. A move to the other library is undone from the library the track came from
 - Light and dark mode: **Auto** follows macOS, or switch to **Light** / **Dark** in the header
+- **Sets** (`⌘8`) lists your recorded DJ sets and files them by date, see [DJ sets](#dj-sets)
 - **Vinyls** (`⌘5`) lists every vinyl record in the library; **Add vinyl** (`⌘6`): see [Add vinyl](#add-vinyl). **Print stickers** on the Vinyls screen: see [Print stickers](#print-stickers).
 - **Get music** (`⌘7`) shows which tracks of a Spotify playlist the library still lacks and where to buy them, see [Get music](#get-music)
-- Counters on the screen icons show what is left to do: tracks to sort, duplicates, unrated tracks and vinyl drafts
+- Counters on the screen icons show what is left to do: tracks to sort, duplicates, unrated tracks, vinyl drafts and, on the Mac, sets to file
 - **Write to Rekordbox DB**: see below
 - **Export Rekordbox XML**: writes the active library to `<library root>/rekordbox.xml` for rekordbox's XML import, with the same folders and playlists as below but without `★ Alltime Favs`
 - **Back up**: copies the active library to a NAS file share, see [Back up to a NAS](#back-up-to-a-nas)
@@ -114,9 +118,54 @@ The lookups need the Discogs token you enter under [Add vinyl](#add-vinyl); with
 
 A file of the same name in the incoming folder is kept and the copy gets a number (`x (1).mp3`). A file that is already inside the active library is not copied. If a file can't be copied, the others still are, and the app says which failed and why.
 
+## DJ sets
+
+**Sets** (`⌘8`) lists the recordings of your sets, which live in `01 Sets` in Electronic. Commercial has none: there the screen offers **Switch to Electronic**. Files directly in a folder named like a year (`01 Sets/2024`) are listed under that year, newest first, everything else under **To file** on top; on the Mac the icon counts those. The filter searches name, event, style, who played, date and track list. A phone has the screen too, [with less](#on-the-phone).
+
+### Add sets
+
+**Add sets…** copies the MP3 files you pick, for example from a recorder's card, into `01 Sets`, creating the folder if it is missing; while it copies, the button says **Adding…**. The originals are only read. A file of the same name is kept and the copy gets a number (`x (1).mp3`), a file that is already inside the library is not copied, and if one can't be copied the others still are. You can also put files into `01 Sets` in Finder.
+
+### File a set
+
+On the Mac, each file under **To file** has a form. **Save** writes the details into the MP3 and moves it to `01 Sets/<year>/<date> <name>.mp3`, with `-` for characters a file name can't have. Date and name are required; event, style and who played are optional. Nothing changes before you save. **Edit** on a filed set opens the same form; a changed date or name renames the file, and `Esc` or **Cancel** closes it.
+
+The suggested date and name come from the tags of a set filed before, else from the file name: `22-11-24`, `22.11.2024` or `22_11_24` is read with the day first, and `2024-11-22` year first. Without a date in the name, the file's own date is suggested with "Date taken from the file. Check it."
+
+The details are stored in the file's ID3 tags, so they move, are backed up and show in other players with it:
+
+| Detail | Tag |
+|---|---|
+| Name | Title |
+| Who played | Artist |
+| Event | Album |
+| Style | Genre |
+| Date | Recording date (`TDRC`) |
+| Stars | Rating (`POPM`), as for tracks |
+
+All other tags, the stars and the audio stay as they are. A save never replaces another file: if the name is taken, choose another one. A file under **To file** that is still growing is refused until it is complete.
+
+**Other formats:** a WAV or other audio file in `01 Sets` is listed with a note and can be played and deleted, but not filed or rated. Convert it to MP3 first.
+
+Click the stars to rate a set; **Delete** moves it to `_BACKUP_ORGANIZE/_TRASH`. `⌘Z` takes back a rating, a deletion and a move or rename by **Save**; the saved details stay in the file.
+
+### Listen
+
+**Play** plays a set in the bar at the bottom. It goes on when you change screens, also if you save it under another name meanwhile, and nothing follows it. Each set continues where you stopped, also after a restart: its row says **Continues at 42:10**, and **Play** starts there, at most 5 seconds off. **Previous** in the bar starts it from the beginning, and so does **Play** once a set was played into its last 30 seconds. The position is remembered on the device that played it, not in the file. A save that renames a set keeps it; `⌘Z` of that save or a rename in Finder loses it, unless the set is playing.
+
+Drawing the waveform of a set of several hours takes about a minute, so the Mac keeps it for recordings over 50 MB in `~/Library/Caches/timosur.genre-sorter/waveforms/`: it shows at once the next time, also after a restart, a rating, new details or a new name.
+
+### Track list
+
+**Edit** on a filed set has a text field for its track list: paste or type one track per line as `Artist - Title` (the dash can also be `–` or `—`, with a space on both sides), optionally starting with its time as `m:ss` or `h:mm:ss`, also numbered or bracketed (`3. [12:30] Bicep - Glue`). The text is saved in the MP3 (lyrics tag, `USLT`) exactly as entered, up to 100,000 characters. **Track list** on the row opens the lines. A line the app can't read is shown as it is.
+
+- A click on a line with a time plays the set from there, and the line that is playing is marked. A time after the end of the set can't be clicked.
+- Each line with an artist and a title shows the folder of the sorted track in Electronic it matches, or "Not in library". It matches as [Get music](#get-music) does; tracks still in the incoming folder don't count.
+- **Save as playlist** makes a [playlist](#features) named after the set with the matched tracks in the order played, each once: "Saved 2 of 3 tracks as playlist 2024-11-22 einstein." An existing playlist of that name is not changed.
+
 ## Phone access
 
-Work with your library from your phone's browser while the files stay on the Mac: sort incoming tracks, look tracks up, rate them, move them back to sorting, resolve duplicates, get new music and add vinyls. It works in your home network, or over your VPN from outside.
+Work with your library from your phone's browser while the files stay on the Mac: sort incoming tracks, look tracks up, rate them, move them back to sorting, resolve duplicates, get new music, add vinyls and listen to your sets. It works in your home network, or over your VPN from outside.
 
 Phone access is on until you turn it off under **Settings → Phone** (`⌘,`) with **Turn off**, and the app remembers that. Cratekeeper then listens on port 4710. It only works while the app is open and the Mac is awake; it doesn't keep the Mac awake. macOS may ask at the first start whether Cratekeeper may accept incoming connections.
 
@@ -137,7 +186,7 @@ It prints a new code, which also shows in Settings and replaces the one before. 
 
 ### On the phone
 
-The phone shows the app's own screens and opens with **Sort**. Switch between **Electronic** and **Commercial** at the top; what is open on the Mac stays as it is. At the bottom are **Sort**, **Library**, **Unrated** and **More** with **Duplicates**, **Add vinyl** and **Get music**, and how many tracks or drafts are left on each. Light and dark follow the phone.
+The phone shows the app's own screens and opens with **Sort**. Switch between **Electronic** and **Commercial** at the top; what is open on the Mac stays as it is. At the bottom are **Sort**, **Library**, **Unrated** and **More** with **Duplicates**, **Add vinyl**, **Get music** and **Sets**, and how many tracks or drafts are left on each. Light and dark follow the phone.
 
 The screens work as described above. There are no hotkeys: you tap.
 
@@ -153,9 +202,11 @@ The screens work as described above. There are no hotkeys: you tap.
 
 **Record** uses an audio input of the Mac, not the phone's microphone: connect the turntable there and pick its input on the phone, which shows level and length. The recording goes on when you lock the phone, lose the connection or close the panel. To find it again, open **Add vinyl**, which names it and has **Open**, and tap **Stop**; the audio is then saved as that track's snippet. It ends by itself after 60 minutes, and **Stop** still saves it. One recording runs at a time, from the Mac or a phone; another is refused with "Already recording." A phone stops only recordings a phone started. While a recording runs for a draft, whoever started it, that draft can't be finished or deleted, on the Mac or a phone: the app says "A recording for this draft is running. Stop it first." A recording that ended by itself (at its limit, or because `ffmpeg` stopped early) and wasn't stopped yet also holds off **Finish**, on the Mac too: the app says "A recording for this draft has ended and is not saved yet. Stop it first." Stopping it on the device that started it (**Stop it** when its track is no longer in the draft) or restarting the app clears it; **Delete draft** takes its audio along into the trash. After you choose another library folder on the Mac, a phone's recording in the old one ends the next time a phone shows **Add vinyl**; its audio stays in the draft's folder. Quitting Cratekeeper ends a recording. The draft keeps its snippets, and the audio stays in the draft's folder without becoming a snippet. If macOS hasn't allowed Cratekeeper the microphone yet, it asks on the Mac.
 
+**Sets** lists and filters the [sets](#dj-sets) of Electronic, plays them, opens their track lists, where a tap on a line plays from there, and rates them with undo. A set plays without being loaded whole, and the phone remembers its own place in it. Sets still to file are listed by their file names, with "File sets on the Mac." Filing, **Edit**, **Add sets…**, **Save as playlist** and **Delete** are only on the Mac. Playing a track on **Sort** pauses the set; **Play** on its row or in the bar goes on where it was.
+
 **Undo** at the top takes back the last move, trashing or rating made from a phone in the shown library, on whichever screen, step by step, while the app is running, also after you closed the page. It never takes back what you did on the Mac, and `⌘Z` on the Mac never takes back what a phone did. A file sent from the phone isn't a step, and neither is creating a genre or anything done on **Add vinyl**; trash an unwanted track on **Sort**, and find a deleted draft in the trash folder. After you choose another library folder on the Mac, the steps made in the old one are dropped once you change something from a phone.
 
-Only on the Mac are **Vinyls**, stickers, exports, backup, **Settings**, the Discogs token, choosing folders, creating a missing incoming folder and overwriting a file.
+Only on the Mac are **Vinyls**, stickers, exports, backup, **Settings**, the Discogs token, choosing folders, creating a missing incoming folder, adding, filing, editing and deleting sets, and overwriting a file.
 
 If the audio stops loading, **Sort** loads it once more by itself and then offers **Reload audio**. If a format can't be played on the phone, the page says so and you can still sort the track.
 
@@ -167,7 +218,7 @@ The Mac's lists follow what you do on the phone. What plays on **Sort** keeps pl
 
 - A phone gets in only with the code that **Pair a phone** shows. A code works once, for 5 minutes, and stops working after 5 wrong entries. Without pairing, the app only hands out the empty page. **Unpair all** removes every paired phone at once.
 - Requests from public internet addresses are refused, also from a paired phone.
-- A paired phone can, in both libraries: play the incoming and sorted tracks, rate them, move them into a genre, back to sorting or to the other library, move them to the trash, resolve duplicates and create genres. It can send audio files into the incoming folder, and look up Spotify playlists, Bandcamp with its prices, and vinyls and their prices on Discogs, with the Mac's token, which the phone never gets. On **Add vinyl** it can search Discogs, create, edit, delete and finish drafts, cut their audio, and record from any audio input of the Mac, its microphone included, and listen to the result. It can't overwrite or delete a track of the library for good: trashed files and deleted drafts stay in `_BACKUP_ORGANIZE/_TRASH`. Within a draft, as on the Mac, a new snippet replaces the old one, and **Finish** removes the draft with its recordings.
+- A paired phone can, in both libraries: play the incoming and sorted tracks, rate them, move them into a genre, back to sorting or to the other library, move them to the trash, resolve duplicates and create genres. In Electronic it can also list the sets in `01 Sets` with their track lists, play them and rate them; it can't move, trash, add or edit them. It can send audio files into the incoming folder, and look up Spotify playlists, Bandcamp with its prices, and vinyls and their prices on Discogs, with the Mac's token, which the phone never gets. On **Add vinyl** it can search Discogs, create, edit, delete and finish drafts, cut their audio, and record from any audio input of the Mac, its microphone included, and listen to the result. It can't overwrite or delete a track of the library for good: trashed files and deleted drafts stay in `_BACKUP_ORGANIZE/_TRASH`. Within a draft, as on the Mac, a new snippet replaces the old one, and **Finish** removes the draft with its recordings.
 - The connection is plain HTTP. The VPN encrypts the way from outside, but inside your home network someone who reads the traffic could take over the phone's access, and with it everything a paired phone can do. **Unpair all** ends that.
 - If another program uses port 4710, phone access stays off and the card says so.
 
@@ -212,7 +263,7 @@ rekordbox's own `master.db` lives outside the library root and is not part of it
 Puts a chosen part of a library on the SD card of an offline MP3 player and keeps the card up to date without copying everything again. On the Mac, **Sync to SD card…** on Library (not on the phone) opens a panel:
 
 1. **Pick folder…**: a folder on the SD card. A folder that doesn't exist (card not inserted) is answered with "<folder> is not connected. Insert the SD card and try again.", and a folder on the library's own disk with "Pick a folder on the SD card. <folder> is on the same disk as the library."
-2. Tick the genres to copy (in Electronic each genre also by its years) and the playlists. A playlist's tracks are copied even when their genre isn't ticked.
+2. Tick the genres to copy (in Electronic each genre also by its years) and the playlists. In Electronic, **01 Sets** is among them: ticked as a whole it copies all MP3 sets, also those still to file, and by year only that year's. A playlist's tracks are copied even when their genre isn't ticked.
 3. **Check** shows what would happen before anything is written, for example "Copies 12 tracks (96 MB), removes 3 from the card. 1,840 MB free." If the tracks don't fit, **Sync** stays disabled with "Not enough space on the card: <needed> MB needed, <free> MB free." If the free space can't be read it says so and **Sync** is still allowed.
 4. **Sync** copies, with progress in the status bar, and ends with "Synced n of m tracks." plus "k failed: file: reason" for files the card couldn't store. If the card is pulled out, it says "The SD card is no longer connected. Synced n of m tracks."; run it again to continue.
 
@@ -277,15 +328,16 @@ Printed record IDs are kept in `<library root>/_VINYL/printed.json`.
 
 ## Hotkeys
 
-- `Space`: play/pause selected track, or the vinyl track or snippet you are playing
+- `Space`: play/pause the selected track on Sort, what plays in the bar on Library and Sets, or the vinyl track or snippet you are playing
 - `←` / `→`: seek back/forward 10 seconds
 - `N` / `P`: next/previous track
+- `Cmd/Ctrl+→` / `Cmd/Ctrl+←`: next/previous track of the bar on Library and Sets
 - `Enter`: move selected track into the first quick slot genre
 - `1`–`9`: move selected track into that quick slot genre
 - `Delete` / `Backspace`: move selected track to `_BACKUP_ORGANIZE/_TRASH`
 - `1`–`5` on the Unrated screen: rate the track
-- `Cmd/Ctrl+Z`: undo last move (also to the other library), delete, or rating on Library or Unrated
-- `Cmd+1` … `Cmd+7`: Library, Sort, Duplicates, Unrated, Vinyls, Add vinyl, Get music
+- `Cmd/Ctrl+Z`: undo last move (also to the other library), filing a set, delete, or rating on Library, Sets or Unrated
+- `Cmd+1` … `Cmd+8`: Library, Sort, Duplicates, Unrated, Vinyls, Add vinyl, Get music, Sets
 - `Cmd+,`: Settings
 
 Hotkeys are ignored while typing in a text field.

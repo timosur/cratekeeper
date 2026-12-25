@@ -81,13 +81,15 @@ function coming(output: ReturnType<typeof createOutput>, queue: Queue | null, kn
   return blend && { track: upcoming(queue, known), blend }
 }
 
-/** The element's own troubles, which a deck doesn't have: a lost connection, or a file it can't play. */
+/** Seeks a newly loaded track to its start time, and handles the element's own troubles, which a deck doesn't have: a lost connection, or a file it can't play. */
 function recoverElement(
   deps: PlayerDeps,
   output: ReturnType<typeof createOutput>,
   queue: { track: () => QueueItem | null; skip: (reason: string) => void; say: (message: string) => void },
 ) {
   const el = deps.element
+  /** The track last loaded, and where the element still has to seek to once it has it. */
+  const pending = { path: '', at: 0 }
   let lost = false
   const recovery = createAudioRecovery({
     reachable: () => deps.reachable(queue.track()!.path),
@@ -106,18 +108,29 @@ function recoverElement(
   el.addEventListener('error', () => {
     if (!has() || !queue.track()) return
     const network = el.error?.code === MEDIA_ERR_NETWORK
-    void recovery.failed({ network, at: el.currentTime, playing: !el.paused })
+    void recovery.failed({ network, at: pending.at || el.currentTime, playing: !el.paused })
   })
   el.addEventListener('loadedmetadata', () => {
     if (!has()) return
     const from = recovery.loaded()
-    if (!from) return
+    const begin = pending.at
+    pending.at = 0
+    if (!from) {
+      if (begin) el.currentTime = begin
+      return
+    }
     el.currentTime = from.at
     if (from.playing) void el.play().catch(() => undefined)
   })
   el.addEventListener('timeupdate', () => has() && !el.paused && !el.seeking && recovery.played(el.currentTime))
   return {
+    pending,
     reset: recovery.reset,
+    /** A track is about to be loaded, to begin at `at`. */
+    begin: (path: string, at: number) => {
+      recovery.reset()
+      Object.assign(pending, { path, at })
+    },
     /** Tries again if the connection was lost; false when it wasn't. */
     retried: () => {
       if (lost) recovery.retry()
@@ -138,6 +151,33 @@ function barControls(set: (patch: Partial<PlayerState>) => void, pause: () => vo
     giveWay: () => {
       pause()
       set({ barHidden: true })
+    },
+  }
+}
+
+/** For what never plays on a deck, like a set. */
+function elementControls(
+  el: HTMLAudioElement,
+  output: ReturnType<typeof createOutput>,
+  pending: { path: string; at: number },
+  getQueue: () => Queue | null,
+  setQueue: (queue: Queue) => void,
+  load: (at: number, autoplay: boolean) => void,
+) {
+  /** The path of the queue's track in the element, or null. */
+  const loadedPath = () => (output.onElement && output.loaded() ? pending.path : null)
+  return {
+    /** Has the queue's track only while `loadedPath` answers. */
+    element: el,
+    loadedPath,
+    /** The current track's file was renamed: in the element it goes on from its new path at the same place. */
+    renamed: (from: string, to: Partial<QueueItem> & { path: string }) => {
+      const queue = getQueue()
+      if (!queue || current(queue).path !== from) return
+      const inElement = loadedPath() !== null
+      const at = pending.at || el.currentTime
+      setQueue({ ...queue, items: queue.items.map((entry) => (entry.path === from ? { ...entry, ...to } : entry)) })
+      if (inElement) load(at, !el.paused)
     },
   }
 }
@@ -166,9 +206,9 @@ export function createPlayer(deps: PlayerDeps) {
     showTrack(deps, track, () => !!state.queue && item() === track, (cover) => set({ cover }))
   }
 
-  const load = () => {
-    recovery.reset()
-    output.load(item().path, item().length)
+  const load = (at = 0, autoplay = true) => {
+    recovery.begin(item().path, at)
+    output.load(item().path, item().length, autoplay)
     show()
   }
 
@@ -188,7 +228,7 @@ export function createPlayer(deps: PlayerDeps) {
   function move(queue: Queue) {
     set({ queue })
     if (known && !known.has(item().path)) skipCurrent('not in the library any more')
-    else load()
+    else load(item().startAt)
   }
 
   const advance = () => {
@@ -316,7 +356,7 @@ export function createPlayer(deps: PlayerDeps) {
   deps.doc.addEventListener('play', (event) => event.target !== el && api.giveWay(), true)
 
   if (session) bindSession(session, () => output.media.duration, api)
-  return api
+  return { ...api, ...elementControls(el, output, recovery.pending, () => state.queue, (queue) => set({ queue }), load) }
 }
 
 /** The decks of auto mix. Two decoded tracks are too much for a phone, so only the Mac has them. */
@@ -326,6 +366,9 @@ function makeMix(): Mix {
 }
 
 let shared: Player | undefined
+
+/** For actions that rename a file: without a player there is nothing to follow. */
+export const followRename = (from: string, to: Partial<QueueItem> & { path: string }) => shared?.renamed(from, to)
 
 /** The one player of the app, made when first needed. */
 export function getPlayer() {

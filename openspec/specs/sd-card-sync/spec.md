@@ -7,7 +7,7 @@ Lets the user put a chosen part of a library, with its playlists, on the SD card
 ## Requirements
 
 ### Requirement: Choose what goes on the card
-On the Mac, Library SHALL offer "Sync to SD card…". There the user SHALL pick a folder on the card, the genres to copy (in Electronic also per genre the years), and the playlists to copy. The choices SHALL be remembered per library across restarts. The phone SHALL NOT offer it.
+On the Mac, Library SHALL offer "Sync to SD card…". There the user SHALL pick a folder on the card, the genres to copy (in Electronic also per genre the years), in Electronic the sets in `01 Sets` as a whole or by year, and the playlists to copy. The choices SHALL be remembered per library across restarts. The phone SHALL NOT offer it.
 
 #### Scenario: Electronic
 - **WHEN** the user opens "Sync to SD card…" in Electronic
@@ -20,6 +20,15 @@ On the Mac, Library SHALL offer "Sync to SD card…". There the user SHALL pick 
 #### Scenario: Remembered
 - **WHEN** the user opens it again after a restart
 - **THEN** the card folder, genres, years and playlists picked last time for that library are picked
+
+#### Scenario: Sets
+- **GIVEN** Electronic has sets filed under 2023 and 2024
+- **WHEN** the user picks "01 Sets" for 2024 only and syncs
+- **THEN** the sets of 2024 are at `Cratekeeper/Electronic/01 Sets/2024/` on the card and those of 2023 are not
+
+#### Scenario: Sets not filed yet
+- **WHEN** the user picks "01 Sets" as a whole
+- **THEN** MP3s still to be filed are copied too
 
 ### Requirement: Card layout
 The app SHALL write a library into `<card folder>/Cratekeeper/<Electronic|Commercial>/` with the library's own folder layout below it, and each picked playlist as `<Library folder>/Playlists/<name>.m3u` with paths relative to that file. A playlist's tracks SHALL be copied even if their genre is not picked. Missing playlist entries SHALL be left out of the `.m3u`.

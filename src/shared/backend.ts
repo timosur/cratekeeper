@@ -9,8 +9,8 @@ export type Backend = {
   /** What a player loads for a file of the library. */
   fileUrl: (path: string) => string
   openLink: (url: string) => Promise<void>
-  /** Audio files to add, as paths on the Mac or files of the phone; null if the user picked none. */
-  pickAudio: () => Promise<string[] | File[] | null>
+  /** Audio files to add, as paths on the Mac or files of the phone; null if the user picked none. `only` narrows the Mac's dialog. */
+  pickAudio: (only?: { title: string; extensions: string[] }) => Promise<string[] | File[] | null>
   /** Sends a file of the phone to the incoming folder below `root`; gives its `TrackInfo`. */
   upload?: <T>(root: string, file: File, progress: (part: number) => void) => Promise<T>
   pickFolder: (title: string, from?: string) => Promise<string | null>
@@ -30,7 +30,7 @@ export function installBackend(backend: Backend) {
 export const call = <T = void>(command: string, args?: Record<string, unknown>) => installed.call<T>(command, args)
 export const fileUrl = (path: string) => installed.fileUrl(path)
 export const openLink = (url: string) => installed.openLink(url)
-export const pickAudio = () => installed.pickAudio()
+export const pickAudio = (only?: { title: string; extensions: string[] }) => installed.pickAudio(only)
 // Only the phone's version picks files, and it has this.
 // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- as `call` does
 export const uploadFile = <T>(root: string, file: File, progress: (part: number) => void) => installed.upload!<T>(root, file, progress)

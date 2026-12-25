@@ -9,6 +9,7 @@ mod phone;
 mod playlists;
 mod release_year;
 mod scan;
+mod sets;
 mod tags;
 #[cfg(test)]
 mod test_support;
@@ -57,6 +58,9 @@ pub fn run() {
             playlists::playlists_load,
             playlists::playlists_save,
             tags::track_cover,
+            sets::list_sets,
+            sets::add_sets,
+            sets::save_set,
             backup::backup_library,
             card::card_plan,
             card::card_sync,

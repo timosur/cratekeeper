@@ -2,6 +2,7 @@ import { call } from '../shared/backend.ts'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { getPlayer } from '../library/player'
 import { current } from '../library/queue'
+import { knownPaths } from '../library/sets'
 import type { SetStatus } from '../library/libraryContext'
 import type { LibraryTrack } from '../screens/LibraryPage'
 import { barButtons, blendMark, showsBar, upcomingText } from './nowPlayingButtons'
@@ -10,7 +11,7 @@ import { drawBands, type Waveform } from '../shared/waveform'
 import styles from './NowPlaying.module.css'
 
 /** The queue's track with its controls, under every screen while a queue exists and the bar isn't hidden. */
-export function NowPlaying({ library, setStatus }: { library: LibraryTrack[] | null; setStatus: SetStatus }) {
+export function NowPlaying({ library, sets, setStatus }: { library: LibraryTrack[] | null; sets: { track: { path: string } }[] | null; setStatus: SetStatus }) {
   const player = getPlayer()
   const state = useSyncExternalStore(player.subscribe, player.getState)
   const { queue, cover, upcoming } = state
@@ -25,8 +26,8 @@ export function NowPlaying({ library, setStatus }: { library: LibraryTrack[] | n
   // The queue belongs to the library on screen: it ends with these screens, and skips what the library lost.
   useEffect(() => () => player.stop(), [player])
   useEffect(() => {
-    player.configure({ say: (message) => setStatus(message), known: library && new Set(library.map((entry) => entry.track.path)) })
-  }, [player, library, setStatus])
+    player.configure({ say: (message) => setStatus(message), known: knownPaths(library, sets) })
+  }, [player, library, sets, setStatus])
 
   useEffect(() => {
     setBands(new Uint8Array())

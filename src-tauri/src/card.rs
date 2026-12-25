@@ -443,6 +443,36 @@ mod tests {
     }
 
     #[test]
+    fn sets_go_to_the_card_by_year_or_whole_and_unpicking_removes_them_from_the_card_only() {
+        let sets = [
+            "01 Sets/2023/a.mp3",
+            "01 Sets/2024/b.mp3",
+            "01 Sets/new.mp3",
+        ];
+        let dirs = setup("sets", &sets);
+        let copied = |genres: &[&str]| {
+            make_plan(&request(Library::Electronic, &dirs, genres, &[]))
+                .unwrap()
+                .copy
+        };
+        assert_eq!(copied(&["01 Sets/2024"]), ["01 Sets/2024/b.mp3"]);
+        assert_eq!(copied(&["01 Sets"]), sets);
+
+        sync(
+            &request(Library::Electronic, &dirs, &["01 Sets"], &[]),
+            quiet,
+        )
+        .unwrap();
+        sync(&request(Library::Electronic, &dirs, &[], &[]), quiet).unwrap();
+
+        let (root, card) = &dirs;
+        for set in sets {
+            assert!(!card.join("Cratekeeper/Electronic").join(set).exists());
+            assert!(root.join(set).is_file());
+        }
+    }
+
+    #[test]
     fn a_playlist_track_is_copied_when_its_genre_is_not_picked() {
         let dirs = setup("playlist", &["House/2021/b.mp3", "Techno/2024/a.mp3"]);
         playlist(&dirs.0, "Car", &["House/2021/b.mp3", "Gone/2020/x.mp3"]);

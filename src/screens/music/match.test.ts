@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { libraryFolders, missingNote, sameTrack } from './match.ts'
+import { libraryFolders, libraryIndex, missingNote, sameTrack } from './match.ts'
 
 const entry = (location: string, artist: string, title: string, file_name = `${title}.mp3`) => ({ location, track: { file_name, artist, title } })
 const spotify = (title: string, ...artists: string[]) => ({ title, artists: artists.join(',\u00a0') })
@@ -100,4 +100,12 @@ void test('a remix is neither the original nor another remix', () => {
     assert.equal(has('Oxia', title, spotify(other, 'Oxia')), false, other)
     assert.equal(sameTrack(spotify(other, 'Oxia'), { artist: 'Oxia', title }), false, other)
   }
+})
+
+void test('a set line gives folder and path of a sorted track, and an incoming track does not count', () => {
+  const sorted = { location: 'House/2017', track: { path: '/m/House/2017/g.mp3', file_name: 'g.mp3', artist: 'Bicep', title: 'Glue' } }
+  const incoming = { location: '00 New', track: { path: '/m/00 New/b.mp3', file_name: 'b.mp3', artist: 'Marsh', title: 'Belle' } }
+  const find = libraryIndex([sorted, incoming], [], '00 New')
+  assert.deepEqual(find({ title: 'Glue', artists: 'Bicep' }), { folder: 'House/2017', path: '/m/House/2017/g.mp3', artist: 'Bicep' })
+  assert.equal(find({ title: 'Belle', artists: 'Marsh' }), undefined)
 })
