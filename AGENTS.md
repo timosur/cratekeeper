@@ -12,7 +12,7 @@ macOS app (Tauri 2: Rust in `src-tauri/`, React in `src/`) that sorts a DJ's mus
 | The dialog for a taken name | `src/library/conflict.ts`, `ConflictDialog.ts` in the same folder |
 | Opening a library folder / what was read from it / the player | `src/library/useLibraryRoot.ts` / `src/library/useLibraryData.ts` / `src/screens/sort/usePlayer.ts` |
 | Get music screen / which playlist tracks the library has, with tests | `src/screens/music/MusicPage.tsx` / `match.ts` in the same folder |
-| Loading a playlist and its Bandcamp lookups / shop search links, with tests | `src/screens/music/session.ts` / `shops.ts` |
+| Loading a playlist and its Bandcamp and Discogs lookups / shop links and price texts, with tests | `src/screens/music/session.ts` / `shops.ts` |
 | Rules without React or Tauri, with tests | `src/shared/tracks.ts` |
 | Library screen / its parts: views, genre cards, rows, playlists view, keys / shared track row | `src/screens/LibraryPage.tsx` / `src/screens/library/` / `src/shared/TrackRow.tsx` |
 | Queue player and the now-playing bar, with tests | `src/library/player.ts`, `queue.ts` / `src/shell/NowPlaying.tsx`, `nowPlayingButtons.ts` (with tests) in the same folder |
@@ -27,7 +27,7 @@ macOS app (Tauri 2: Rust in `src-tauri/`, React in `src/`) that sorts a DJ's mus
 | Release years from MusicBrainz / waveform overview | `src-tauri/src/release_year.rs` / `src-tauri/src/waveform.rs` |
 | rekordbox: what is exported / XML / `master.db` | `src-tauri/src/export/mod.rs` / `xml.rs` / `db.rs` in the same folder |
 | Vinyl: Discogs, drafts and IDs, snippets, recording, finishing, records, stickers | one file each in `src-tauri/src/vinyl/` |
-| Get music: the Spotify playlist / Bandcamp lookup / Add files | `src-tauri/src/intake/spotify.rs` / `bandcamp.rs` / `files.rs` in the same folder |
+| Get music: the Spotify playlist / Bandcamp lookup / vinyl offers on Discogs / Add files | `src-tauri/src/intake/spotify.rs` / `bandcamp.rs` / `vinyl_offers.rs` / `files.rs` in the same folder |
 | NAS backup | `src-tauri/src/backup.rs` |
 | Phone access: server, limits, commands and who gets in / pairing / a code for the shell / serving the page | `src-tauri/src/phone/mod.rs` / `pairing.rs` / `shell.rs` / `page.rs` in the same folder |
 | Phone access: what a phone may ask for / each call runs once, and its result | `src-tauri/src/phone/calls.rs` / `results.rs` in the same folder |

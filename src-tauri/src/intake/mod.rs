@@ -3,3 +3,4 @@
 pub(crate) mod bandcamp;
 pub(crate) mod files;
 pub(crate) mod spotify;
+pub(crate) mod vinyl_offers;

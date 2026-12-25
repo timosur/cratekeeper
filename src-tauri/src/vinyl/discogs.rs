@@ -53,12 +53,14 @@ pub(crate) fn vinyl_clear_token() -> Result<(), String> {
     }
 }
 
-pub(crate) fn http() -> Result<reqwest::blocking::Client, String> {
+pub(crate) fn http_builder() -> reqwest::blocking::ClientBuilder {
     reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(20))
         .user_agent(USER_AGENT)
-        .build()
-        .map_err(|e| e.to_string())
+}
+
+pub(crate) fn http() -> Result<reqwest::blocking::Client, String> {
+    http_builder().build().map_err(|e| e.to_string())
 }
 
 /// Sends again on a rate limit, a 5xx or a timeout, which all clear within seconds.
@@ -83,12 +85,18 @@ pub(crate) fn send_retrying(
     }
 }
 
-pub(crate) fn discogs_get(path: &str, query: &[(&str, String)]) -> Result<Value, String> {
-    let token = token()?;
+/// The answer whatever its status, except a rejected token. The token goes in a header only, so no
+/// error names it.
+pub(crate) fn discogs_send_to(
+    base: &str,
+    token: &str,
+    path: &str,
+    query: &[(&str, String)],
+) -> Result<reqwest::blocking::Response, String> {
     let client = http()?;
     let response = send_retrying(|| {
         client
-            .get(format!("https://api.discogs.com{path}"))
+            .get(format!("{base}{path}"))
             .query(query)
             .header("Authorization", format!("Discogs token={token}"))
     })
@@ -96,11 +104,26 @@ pub(crate) fn discogs_get(path: &str, query: &[(&str, String)]) -> Result<Value,
     if response.status() == reqwest::StatusCode::UNAUTHORIZED {
         return Err(format!("{TOKEN_REJECTED} Enter a new one."));
     }
+    Ok(response)
+}
+
+pub(crate) fn discogs_send(
+    path: &str,
+    query: &[(&str, String)],
+) -> Result<reqwest::blocking::Response, String> {
+    discogs_send_to("https://api.discogs.com", &token()?, path, query)
+}
+
+pub(crate) fn discogs_json(response: reqwest::blocking::Response) -> Result<Value, String> {
     response
         .error_for_status()
         .map_err(|e| format!("Discogs request failed: {e}"))?
         .json()
         .map_err(|e| format!("Could not read the Discogs response: {e}"))
+}
+
+pub(crate) fn discogs_get(path: &str, query: &[(&str, String)]) -> Result<Value, String> {
+    discogs_json(discogs_send(path, query)?)
 }
 
 pub(crate) fn text(value: &Value) -> String {
@@ -152,22 +175,29 @@ fn join_artists(artists: &Value) -> String {
     out.trim().to_string()
 }
 
-pub(crate) fn draft_from_release(id: String, release: &Value) -> Draft {
+/// A release's tracks, each with its own artists, else the release's.
+pub(crate) fn release_tracks(release: &Value) -> impl Iterator<Item = (&Value, String)> {
     let artist = join_artists(&release["artists"]);
-    let label = &release["labels"][0];
-    let tracks = release["tracklist"]
+    release["tracklist"]
         .as_array()
         .into_iter()
         .flatten()
         .filter(|t| t["type_"].as_str().unwrap_or("track") == "track")
-        .map(|t| {
+        .map(move |t| {
             let own = join_artists(&t["artists"]);
-            DraftTrack {
-                position: text(&t["position"]),
-                artist: if own.is_empty() { artist.clone() } else { own },
-                title: text(&t["title"]),
-                ..Default::default()
-            }
+            (t, if own.is_empty() { artist.clone() } else { own })
+        })
+}
+
+pub(crate) fn draft_from_release(id: String, release: &Value) -> Draft {
+    let artist = join_artists(&release["artists"]);
+    let label = &release["labels"][0];
+    let tracks = release_tracks(release)
+        .map(|(t, artist)| DraftTrack {
+            position: text(&t["position"]),
+            artist,
+            title: text(&t["title"]),
+            ..Default::default()
         })
         .collect();
     let videos = release["videos"]

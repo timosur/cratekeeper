@@ -7,6 +7,11 @@ use super::paths::{self, Mask, Place};
 use super::results::{Done, Pending, Started, KEPT_FOR, READS_KEPT_FOR};
 use super::undo::{self, Change};
 use super::{cookie, paired_token, vinyl, Shared};
+use crate::intake::{
+    bandcamp::{bandcamp_price, bandcamp_search},
+    spotify::load_playlist,
+    vinyl_offers::{vinyl_candidates, vinyl_offer, vinyl_price},
+};
 use crate::library::{
     check_library_root, create_genre, detect_library_root, discover_genres, GenreRequest, Library,
 };
@@ -128,6 +133,16 @@ struct LinkArgs {
 #[derive(Deserialize)]
 struct QueryArgs {
     query: String,
+}
+
+#[derive(Deserialize)]
+struct UrlArgs {
+    url: String,
+}
+
+#[derive(Deserialize)]
+struct ReleaseArgs {
+    id: u64,
 }
 
 #[derive(Deserialize)]
@@ -464,6 +479,13 @@ fn look_up(shared: &Shared, command: &str, args: Value) -> Result<Value, Failure
         "bandcamp_search" => {
             answer(bandcamp_search(parse::<QueryArgs>(args)?.query).map_err(refused)?)
         }
+        "bandcamp_price" => answer(bandcamp_price(parse::<UrlArgs>(args)?.url).map_err(refused)?),
+        "vinyl_candidates" => {
+            let args: VideoArgs = parse(args)?;
+            answer(vinyl_candidates(args.artist, args.title).map_err(refused)?)
+        }
+        "vinyl_offer" => answer(vinyl_offer(parse::<ReleaseArgs>(args)?.id).map_err(refused)?),
+        "vinyl_price" => answer(vinyl_price(parse::<ReleaseArgs>(args)?.id).map_err(refused)?),
             let args: VideoArgs = parse(args)?;
         }
         "vinyl_search" => answer(vinyl_search(parse::<QueryArgs>(args)?.query).map_err(refused)?),
@@ -501,6 +523,10 @@ fn reads_only(command: &str) -> bool {
             | "lookup_release_year"
             | "load_playlist"
             | "bandcamp_search"
+            | "bandcamp_price"
+            | "vinyl_candidates"
+            | "vinyl_offer"
+            | "vinyl_price"
             | "vinyl_search"
             | "vinyl_list_drafts"
             | "vinyl_tools"
@@ -1136,6 +1162,13 @@ mod tests {
         );
         assert_eq!(
             phone.call(
+                "bandcamp_price",
+                json!({ "url": "https://192.168.1.1/track/a" })
+            ),
+            refused("Not a page on Bandcamp.")
+        );
+        assert_eq!(
+            phone.call(
                 "lookup_release_year",
                 json!({ "request": { "artist": "", "title": "x" } })
             ),
@@ -1181,6 +1214,10 @@ mod tests {
         "playlists_save",
         "load_playlist",
         "bandcamp_search",
+        "bandcamp_price",
+        "vinyl_candidates",
+        "vinyl_offer",
+        "vinyl_price",
         "vinyl_tools",
         "vinyl_has_token",
         "vinyl_search",

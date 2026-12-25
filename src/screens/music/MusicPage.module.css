@@ -82,14 +82,45 @@
   color: var(--ink-dim);
 }
 
+/* A long release title is cut, the price is not. */
+.vinyl {
+  display: flex;
+}
+
+.vinyl span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vinyl span:last-child {
+  flex-shrink: 0;
+  white-space: pre;
+}
+
 .shops {
   display: flex;
   gap: 6px;
 }
 
-/* Keeps the columns in line whichever of its two labels it has. */
+/* Keeps the columns in line whichever of its two labels each has. */
 .shops button:first-child {
   width: 132px;
+}
+
+.shops .discogs {
+  width: 124px;
+}
+
+/* A narrow window: the buttons get their own line instead of squeezing the title. */
+@media (max-width: 1399px) {
+  .tracks li {
+    grid-template-columns: minmax(0, 1fr) 48px 180px;
+  }
+
+  .shops {
+    grid-column: 1 / -1;
+  }
 }
 
 /* Under the row, over its whole width. */
@@ -168,7 +199,8 @@
     grid-template-columns: 1fr 1fr;
   }
 
-  .shops button:first-child {
+  .shops button:first-child,
+  .shops .discogs {
     width: auto;
   }
 

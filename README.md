@@ -85,13 +85,27 @@ The list and its results stay while you use other screens. Only the last loaded 
 
 ### Shops
 
-After loading, the app looks up every track that is not in the library on Bandcamp, one after the other (**Checking Bandcamp… 12 of 40**). Every track, marked ones too, has these buttons; they open a page in your browser:
+After loading, the app looks up every track that is not in the library on Bandcamp, one after the other (**Checking Bandcamp… 12 of 40**), and on Discogs for [vinyls](#vinyls-on-discogs). Every track, marked ones too, has these buttons; they open a page in your browser:
 
 - **Buy on Bandcamp** opens the track's page when Bandcamp has that title by one of its artists. Otherwise the button is **Search Bandcamp**: nothing matching was found (bootlegs and other versions don't count), the page is on an artist's own domain, or the track wasn't looked up.
 - **Search Beatport** searches Beatport for the artists and title. It is only a search link, and the app can't tell whether Beatport has the track: Beatport blocks automated requests and gives its API only to partners.
 - **Search Google** searches Google for the track to buy on Beatport, Bandcamp, Traxsource or Juno Download. The app doesn't read the results.
+- **Vinyl in Germany** or **Search Discogs**, see [Vinyls on Discogs](#vinyls-on-discogs).
+
+Under a track with **Buy on Bandcamp**, the app shows what its page asks, in the page's own currency: **MP3: £1.00 on Bandcamp**, or **MP3: free or name your price on Bandcamp** when there is no minimum. No price is shown when the page has none for the track alone (it may be sold only with the album) or can't be read; the button still opens the page.
 
 If Bandcamp refuses or can't be reached, the lookups stop with **Bandcamp check stopped** and the reason; **Continue** takes them up again. The lookup uses Bandcamp's own search box, which is not an official interface either.
+
+### Vinyls on Discogs
+
+The app also looks up every track that is not in the library on Discogs (**Checking Discogs… 12 of 40**), beside the Bandcamp lookups. A vinyl release counts when its tracklist has that title by one of its artists, by the same rule as for the library. The first three releases Discogs finds are checked, one with copies for sale first, so another pressing that is for sale can be missed.
+
+- **Vinyl: Lux EP · from €8.50 worldwide, 12 for sale**: the release, its lowest price in euros and how many copies are for sale. The price is the lowest one **worldwide**: the copy may be in another country, there may be none in Germany, and shipping isn't included. Discogs gives the app no prices by country.
+- **Vinyl: Lux EP · none for sale**: no checked release with the track has a copy for sale.
+- **Vinyl in Germany** opens that release's offers on Discogs in your browser, filtered to copies that ship from Germany.
+- Without a match the button is **Search Discogs**: Discogs' marketplace search for the artists and title, filtered to vinyl that ships from Germany.
+
+The lookups need the Discogs token you enter under [Add vinyl](#add-vinyl); without one the screen says so, and they start once you have saved it. Discogs limits how often it can be asked, so the check takes up to about 10 minutes for 100 missing tracks, usually less. If Discogs refuses or can't be reached, the vinyl lookups stop with **Discogs check stopped** and the reason; **Continue** takes them up again at the same track. If the reason is **Discogs rejected the token**, search for a record under [Add vinyl](#add-vinyl): the token field appears there once that search is rejected too. Save a new token and go back to **Get music**, where the check goes on by itself.
 
 ### Add files
 
@@ -130,7 +144,7 @@ The screens work as described above. There are no hotkeys: you tap.
 
 **Library** has the three views, covers, the bar above the bottom navigation and the playlists with adding, moving and removing entries, as on the Mac; it doesn't offer **Sync to SD card…**. Playback goes on with the screen locked, and the lock screen controls depend on the browser and the phone. **Library**, **Unrated** and **Duplicates** have the same filters and actions as on the Mac. If a track was moved on the Mac meanwhile, or a duplicate resolved there, nothing is changed, the phone says so and reads the list again.
 
-**Get music** works as [above](#get-music). The shop buttons open in the phone's browser.
+**Get music** works as [above](#get-music). The Mac does the Bandcamp and Discogs lookups, with its own Discogs token; without one the phone says "Enter the Discogs token on the Mac under Add vinyl to see vinyls and their prices." The shop buttons open in the phone's browser.
 
 **Add files…** sends audio files from the phone (from the Files app, for example) into the incoming folder of the shown library, one after the other, with the progress. A file of the same name there is kept and the new one gets a number (`x (1).mp3`). A file can be at most 1 GB; other kinds of files, hidden ones and names over 200 bytes are refused, and the others are still sent. Keep the page open until it is done: locking the phone or leaving the page can cut the connection. Nothing of a file that didn't arrive complete is listed; the app names it, and you send it again.
 
@@ -152,7 +166,7 @@ The Mac's lists follow what you do on the phone. What plays on **Sort** keeps pl
 
 - A phone gets in only with the code that **Pair a phone** shows. A code works once, for 5 minutes, and stops working after 5 wrong entries. Without pairing, the app only hands out the empty page. **Unpair all** removes every paired phone at once.
 - Requests from public internet addresses are refused, also from a paired phone.
-- A paired phone can, in both libraries: play the incoming and sorted tracks, rate them, move them into a genre, back to sorting or to the other library, move them to the trash, resolve duplicates and create genres. It can send audio files into the incoming folder, and look up Spotify playlists and Bandcamp. On **Add vinyl** it can search Discogs, create, edit, delete and finish drafts, cut their audio, and record from any audio input of the Mac, its microphone included, and listen to the result. It can't overwrite or delete a track of the library for good: trashed files and deleted drafts stay in `_BACKUP_ORGANIZE/_TRASH`. Within a draft, as on the Mac, a new snippet replaces the old one, and **Finish** removes the draft with its recordings.
+- A paired phone can, in both libraries: play the incoming and sorted tracks, rate them, move them into a genre, back to sorting or to the other library, move them to the trash, resolve duplicates and create genres. It can send audio files into the incoming folder, and look up Spotify playlists, Bandcamp with its prices, and vinyls and their prices on Discogs, with the Mac's token, which the phone never gets. On **Add vinyl** it can search Discogs, create, edit, delete and finish drafts, cut their audio, and record from any audio input of the Mac, its microphone included, and listen to the result. It can't overwrite or delete a track of the library for good: trashed files and deleted drafts stay in `_BACKUP_ORGANIZE/_TRASH`. Within a draft, as on the Mac, a new snippet replaces the old one, and **Finish** removes the draft with its recordings.
 - The connection is plain HTTP. The VPN encrypts the way from outside, but inside your home network someone who reads the traffic could take over the phone's access, and with it everything a paired phone can do. **Unpair all** ends that.
 - If another program uses port 4710, phone access stays off and the card says so.
 

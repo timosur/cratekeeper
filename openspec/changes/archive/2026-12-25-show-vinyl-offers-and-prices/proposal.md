@@ -36,5 +36,5 @@ None.
 
 - Backend: `src-tauri/src/intake/bandcamp.rs` (price), a new `src-tauri/src/intake/vinyl_offers.rs` on top of `src-tauri/src/vinyl/discogs.rs`, `src-tauri/src/lib.rs`, `src-tauri/src/phone/calls.rs`, `src-tauri/capabilities/default.json` (links to Discogs' marketplace).
 - Frontend: `src/screens/music/` (`session.ts`, `shops.ts`, `MusicPage.tsx` and its styles), `src/phone/backend.ts`.
-- Network: one more request to Bandcamp per track found there; up to four to Discogs per missing track, with the user's token.
+- Network: one more request to Bandcamp per track found there; up to five to Discogs per missing track, with the user's token.
 - `README.md`, `AGENTS.md`. No new dependency.

@@ -7,7 +7,7 @@ import type { LibraryTrack } from '../LibraryPage'
 import type { Tools } from '../vinyl/drafts'
 import { libraryFolders, missingNote } from './match'
 import { createSession } from './session'
-import { bandcampSearch, beatportSearch, googleSearch } from './shops'
+import { bandcampPriceLine, bandcampSearch, beatportSearch, checkingLine, discogsButton, googleSearch, stoppedLine, tokenNote, vinylLine, type Price, type Vinyl } from './shops'
 import styles from './MusicPage.module.css'
 
 const LINK_KEY = 'spotifyPlaylist'
@@ -25,11 +25,62 @@ type Props = {
   onDownload: (track: { artists: string; title: string }, url: string) => void
 }
 
+/** Whether a Discogs token is saved; null until that is known. */
+function useHasToken(shown: boolean, onAnswer: (hasToken: boolean) => Promise<void>) {
+  const [hasToken, setHasToken] = useState<boolean | null>(null)
+  // Asked again each time the screen is opened, so a token saved under Add vinyl takes effect.
+  useEffect(() => {
+    if (!shown) return
+    void call<boolean>('vinyl_has_token').then(
+      (answer) => {
+        setHasToken(answer)
+        void onAnswer(answer)
+      },
+      // The last known answer stays; it is asked again when the screen is next shown.
+      () => {},
+    )
+  }, [shown, onAnswer])
+  return hasToken
+}
+
+/** How far one shop's lookups are, or why they stopped. */
+function ShopCheck({ shop, checking, stopped, onContinue }: { shop: string; checking: { done: number; total: number } | null; stopped: string | null; onContinue: () => void }) {
+  return (
+    <>
+      {checking && (
+        <p className={styles.line} role="status">
+          {checkingLine(shop, checking)}
+        </p>
+      )}
+      {stopped !== null && (
+        <p className={styles.line} role="alert">
+          {stoppedLine(shop, stopped)}{' '}
+          <button type="button" onClick={onContinue}>
+            Continue
+          </button>
+        </p>
+      )}
+    </>
+  )
+}
+
+function VinylLine({ vinyl }: { vinyl: Vinyl }) {
+  const [release, sale] = vinylLine(vinyl)
+  return (
+    <span className={styles.vinyl}>
+      <span title={vinyl.title}>{release}</span>
+      <span>{sale}</span>
+    </span>
+  )
+}
+
 type RowProps = {
   track: { artists: string; title: string; duration_seconds: number }
   /** Where the library has it. */
   folder?: string
   bandcampPage?: string
+  bandcampPrice?: Price
+  vinyl?: Vinyl
   isDownloading: boolean
   isOpen: boolean
   onOpen: (track: object | null) => void
@@ -39,11 +90,14 @@ type RowProps = {
   onError: (message: string) => void
 }
 
+  const discogs = discogsButton(vinyl, track.artists, track.title)
   return (
     <li>
       <div>
         <strong>{track.title}</strong>
         <span>{track.artists}</span>
+        {bandcampPrice && <span>{bandcampPriceLine(bandcampPrice)}</span>}
+        {vinyl && <VinylLine vinyl={vinyl} />}
       </div>
       <span>{formatDuration(track.duration_seconds)}</span>
       {isDownloading ? (
@@ -62,6 +116,9 @@ type RowProps = {
         </button>
         <button type="button" onClick={() => openPage(googleSearch(track.artists, track.title))}>
           Search Google
+        </button>
+        <button type="button" className={styles.discogs} onClick={() => openPage(discogs.address)}>
+          {discogs.label}
         </button>
         </button>
       </div>
@@ -88,7 +145,8 @@ export function MusicPage({ shown, library, incoming, incomingName, setStatus, c
   const sending = useSyncExternalStore(subscribeSending, currentSending)
   const [link, setLink] = useState(() => localStorage.getItem(LINK_KEY) ?? '')
   const [session] = useState(createSession)
-  const { playlist, isLoading, links, checking, stopped } = useSyncExternalStore(session.subscribe, session.snapshot)
+  const { playlist, isLoading, links, prices, vinyls, bandcamp, discogs } = useSyncExternalStore(session.subscribe, session.snapshot)
+  const hasToken = useHasToken(shown, session.setToken)
   const folderOfTrack = useMemo(() => library && libraryFolders(library, incoming, incomingName), [library, incoming, incomingName])
 
   useEffect(() => {
@@ -171,19 +229,8 @@ export function MusicPage({ shown, library, incoming, incomingName, setStatus, c
             </p>
           )}
           {note && <p className={styles.line}>{note}</p>}
-          {checking && (
-            <p className={styles.line} role="status">
-              Checking Bandcamp… {checking.done} of {checking.total}
-            </p>
-          )}
-          {stopped !== null && (
-            <p className={styles.line} role="alert">
-              Bandcamp check stopped: {stopped}{' '}
-              <button type="button" onClick={() => void session.resume()}>
-                Continue
-              </button>
-            </p>
-          )}
+          <ShopCheck shop="Bandcamp" {...bandcamp} onContinue={() => void session.resume('bandcamp')} />
+          {hasToken === false ? <p className={styles.line}>{tokenNote(onMac)}</p> : <ShopCheck shop="Discogs" {...discogs} onContinue={() => void session.resume('discogs')} />}
           {rows.length === 0 && <p className="empty-note">This playlist has no tracks.</p>}
           <ol className={styles.tracks}>
             {rows.map((row, index) => {
@@ -195,6 +242,8 @@ export function MusicPage({ shown, library, incoming, incomingName, setStatus, c
                   track={track}
                   folder={row.folder}
                   bandcampPage={links[index]}
+                  bandcampPrice={prices[index]}
+                  vinyl={vinyls[index]}
                   isDownloading={downloading?.artists === track.artists && downloading.title === track.title}
                   isOpen={openTrack === track}
                   onOpen={setOpenTrack}

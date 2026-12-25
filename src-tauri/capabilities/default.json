@@ -25,6 +25,9 @@
         },
         {
           "url": "https://www.discogs.com/settings/developers"
+        },
+        {
+          "url": "https://www.discogs.com/sell/*"
         }
       ]
     },
