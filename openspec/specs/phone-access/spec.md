@@ -21,6 +21,10 @@ Settings SHALL have a "Phone" card that turns phone access on and off for both l
 - **WHEN** the user clicks "Turn on"
 - **THEN** the card shows the address to open on the phone, such as `http://192.168.1.20:4710`, and "Works while Cratekeeper is open and the Mac is awake."
 
+#### Scenario: VPN on the Mac
+- **WHEN** a VPN tunnel is the Mac's default route
+- **THEN** the card shows the Mac's Wi-Fi or cable address, not the tunnel's
+
 #### Scenario: App restarted
 - **WHEN** phone access was on and the app is started again
 - **THEN** it is on again at the same port, and paired phones still have access

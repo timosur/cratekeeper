@@ -22,8 +22,9 @@ use hyper_util::service::TowerToHyperService;
 use pairing::{Pairing, Refused};
 use serde::{Deserialize, Serialize};
 use std::io::{self, ErrorKind};
-use std::net::{IpAddr, SocketAddr, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 use tauri::async_runtime::{spawn, spawn_blocking, JoinHandle};
@@ -225,11 +226,41 @@ fn is_local(address: IpAddr) -> bool {
     }
 }
 
-/// The address of the interface with the default route. Connecting a UDP socket sends nothing.
+/// The Mac's address for the phone.
 fn own_address() -> Option<IpAddr> {
+    let interfaces = Command::new("/sbin/ifconfig").args(["-u", "-a"]).output();
+    let listed = interfaces.map_or(String::new(), |found| {
+        String::from_utf8_lossy(&found.stdout).into_owned()
+    });
+    reachable_address(default_route_address(), &listed)
+}
+
+/// Connecting a UDP socket sends nothing.
+fn default_route_address() -> Option<IpAddr> {
     let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
     socket.connect("192.0.2.1:9").ok()?;
     Some(socket.local_addr().ok()?.ip())
+}
+
+/// The default route's address if it is one of Wi-Fi or cable (`en…`), else the first of those: a VPN
+/// on the Mac can take the default route, and the phone can't reach the tunnel's address.
+fn reachable_address(default: Option<IpAddr>, ifconfig: &str) -> Option<IpAddr> {
+    let mut on_network = false;
+    let mut found = Vec::new();
+    for line in ifconfig.lines() {
+        if !line.starts_with(char::is_whitespace) {
+            on_network = line.starts_with("en");
+        } else if let Some(rest) = line.trim_start().strip_prefix("inet ") {
+            let address = rest.split_whitespace().next().and_then(|a| a.parse().ok());
+            // A link-local address means that the network gave none.
+            found.extend(address.filter(|a: &Ipv4Addr| on_network && !a.is_link_local()));
+        }
+    }
+    let mut found = found.into_iter().map(IpAddr::V4);
+    match default {
+        Some(default) if found.clone().any(|address| address == default) => Some(default),
+        _ => found.next().or(default),
+    }
 }
 
 /// The token in the request's cookie, if it is a paired phone's.
@@ -651,6 +682,25 @@ mod tests {
             .unwrap()
             .status()
             .as_u16()
+    }
+
+    #[test]
+    fn the_shown_address_is_not_that_of_a_vpn_tunnel() {
+        let list = "lo0: flags=8049<UP,LOOPBACK> mtu 16384\n\tinet 127.0.0.1 netmask 0xff000000\n\
+            en5: flags=8863<UP> mtu 1500\n\tinet 169.254.3.4 netmask 0xffff0000\n\
+            en0: flags=8863<UP> mtu 1500\n\tinet6 fe80::1%en0 prefixlen 64\n\tinet 192.168.1.16 netmask 0xffffff00\n\
+            en7: flags=8863<UP> mtu 1500\n\tinet 192.168.1.17 netmask 0xffffff00\n\
+            bridge100: flags=8a63<UP> mtu 1500\n\tinet 192.168.139.3 netmask 0xfffffe00\n\
+            utun14: flags=8051<UP> mtu 1420\n\tinet 10.2.0.2 --> 10.2.0.2 netmask 0xffffffff\n";
+        let shown = |default: &str, list| {
+            reachable_address(default.parse().ok(), list).map(|address| address.to_string())
+        };
+        assert_eq!(shown("10.2.0.2", list).unwrap(), "192.168.1.16");
+        assert_eq!(shown("192.168.1.17", list).unwrap(), "192.168.1.17");
+        assert_eq!(shown("none", list).unwrap(), "192.168.1.16");
+        // Nothing better is known.
+        assert_eq!(shown("10.2.0.2", "").unwrap(), "10.2.0.2");
+        assert_eq!(shown("none", ""), None);
     }
 
     #[test]
