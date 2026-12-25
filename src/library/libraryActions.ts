@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
 import type { LibraryContext } from './libraryContext'
-import { artistNames, byName, fileNameFromPath, folderOf, indexWith, indexWithout, LIBRARIES, restoreUnrated, trashPathFor, type DuplicateCopy, type TrackInfo, type UndoEntry } from '../shared/tracks.ts'
+import { artistNames, byName, fileNameFromPath, filterTracks, folderOf, indexWith, indexWithout, LIBRARIES, restoreUnrated, trashPathFor, type DuplicateCopy, type LibraryId, type TrackInfo, type UndoEntry } from '../shared/tracks.ts'
 
 type MovePlan = { target_dir: string; target_path: string; rename_candidate: string; conflict: boolean }
 type MoveResult = { status: string; moved_to?: string }
@@ -11,6 +11,26 @@ const pushUndo = (ctx: LibraryContext, entry: UndoEntry) => ctx.setUndoStack((st
 function report(ctx: LibraryContext, message: string) {
   ctx.showToast(message)
   ctx.setStatus(message)
+}
+
+/** After a switch of library and back, another screen shows the library than the one an action started with. */
+function shownNow(started: LibraryContext) {
+  const again = onScreen && onScreen !== started && onScreen.libraryId === started.libraryId && onScreen.listViewRef.current.root === started.root
+  return again ? onScreen! : started
+}
+
+/** Takes a track that left the incoming folder out of the Sort list; the selection stays unless it was that one. */
+function dropIncoming(started: LibraryContext, path: string) {
+  // A folder read under way may be older than this.
+  reading.forEach((during) => during.push({ gone: path, arrived: null }))
+  const ctx = shownNow(started)
+  // The list as shown now: search, order and selection may have changed since the action started.
+  const shown = ctx.shownTracksRef.current
+  const left = shown.filter((track) => track.path !== path)
+  ctx.data.setSelectedIndex((index) => indexWithout(shown, index, path))
+  ctx.data.setTracks((current) => current.filter((track) => track.path !== path))
+  // Ahead of the render, for a change that comes before it.
+  ctx.shownTracksRef.current = left
 }
 
 function moveToTrash(root: string, path: string) {
@@ -49,13 +69,14 @@ export async function deleteLibraryTrack(ctx: LibraryContext, path: string) {
     const movedTo = result.moved_to
     if (!movedTo) throw new Error(`Trash move returned: ${result.status}`)
     pushUndo(ctx, { from_path: movedTo, to_path: path })
-    data.setLibrary((current) => current && current.filter((entry) => entry.track.path !== path))
-    data.setTracks((current) => current.filter((track) => track.path !== path))
+    const now = shownNow(ctx).data
+    now.setLibrary((current) => current && current.filter((entry) => entry.track.path !== path))
+    dropIncoming(ctx, path)
     ctx.appendAction({ label: 'Moved to Trash', detail: movedTo, trackPath: path, trackName: name })
     report(ctx, `Moved to trash: ${name}`)
-    void data.loadLibrary()
-    void data.loadUnrated()
-    void data.loadDuplicates()
+    void now.loadLibrary()
+    void now.loadUnrated()
+    void now.loadDuplicates()
   } catch (error) {
     report(ctx, `Delete failed: ${String(error)}`)
   }
@@ -70,7 +91,7 @@ export async function deleteIncomingTrack(ctx: LibraryContext, track: TrackInfo)
     if (result.status !== 'moved') throw new Error(`Trash move returned: ${result.status}`)
     if (result.moved_to) pushUndo(ctx, { from_path: result.moved_to, to_path: track.path })
     ctx.appendAction({ label: 'Moved to Trash', detail: result.moved_to || 'via delete action', trackPath: track.path, trackName: track.file_name })
-    ctx.data.setTracks((current) => current.filter((entry) => entry.path !== track.path))
+    dropIncoming(ctx, track.path)
     report(ctx, `Moved to trash: ${track.file_name}`)
   } catch (error) {
     report(ctx, `Delete failed: ${String(error)}`)
@@ -109,7 +130,7 @@ export async function moveIncomingTrack(ctx: LibraryContext, track: TrackInfo, g
     if (result.moved_to) pushUndo(ctx, { from_path: result.moved_to, to_path: track.path })
     appendAction({ label: 'Moved to Genre', detail: genre, trackPath: track.path, trackName: track.file_name })
     showToast(`Moved: ${track.file_name} -> ${genre}`)
-    data.setTracks((current) => current.filter((entry) => entry.path !== track.path))
+    dropIncoming(ctx, track.path)
     setStatus(`Moved: ${track.file_name} -> ${genre}`)
     // The file may now sit next to a same-named copy in another genre.
     void data.loadDuplicates()
@@ -295,7 +316,54 @@ function showAdded(started: LibraryContext, added: TrackInfo[]) {
   const paths = new Set(added.map((track) => track.path))
   ctx.data.setSelectedIndex((index) => indexWith(shown, index, added, search, sortMode))
   ctx.data.setTracks((current) => [...current.filter((track) => !paths.has(track.path)), ...added])
+  // Ahead of the render, for a change that comes before it.
+  ctx.shownTracksRef.current = filterTracks([...shown.filter((track) => !paths.has(track.path)), ...added], search, sortMode)
   void ctx.data.loadLibrary()
+}
+
+type TrackChange = Pick<PhoneChange, 'gone' | 'arrived'>
+
+// What left or came during each folder read under way.
+const reading = new Set<TrackChange[]>()
+
+/** `read`, with what left or came under `root` meanwhile: the answer may be older than that. */
+export async function readWithPhoneChanges<T extends { tracks: TrackInfo[] }>(root: string, read: () => Promise<T>): Promise<T> {
+  const during: TrackChange[] = []
+  reading.add(during)
+  try {
+    const found = await read()
+    let { tracks } = found
+    for (const { gone, arrived } of during) {
+      if (!(gone ?? arrived?.path)?.startsWith(`${root}/`)) continue
+      tracks = tracks.filter((track) => track.path !== (gone ?? arrived?.path))
+      if (arrived) tracks.push(arrived)
+    }
+    return { ...found, tracks }
+  } finally {
+    reading.delete(during)
+  }
+}
+
+export type PhoneChange = { library: LibraryId; gone: string | null; arrived: TrackInfo | null }
+
+/** Shows what a phone did in the open library; the selection stays unless that track left. */
+export function showPhoneChange({ library, gone, arrived }: PhoneChange) {
+  reading.forEach((during) => during.push({ gone, arrived }))
+  const ctx = onScreen
+  if (!ctx || ctx.libraryId !== library) return
+  const { root } = ctx.listViewRef.current
+  if (!root || !(gone ?? arrived?.path)?.startsWith(`${root}/`)) return
+  const shown = ctx.shownTracksRef.current
+  if (gone) {
+    dropIncoming(ctx, gone)
+    void ctx.data.loadLibrary()
+  }
+  // A track that is already listed was only rated, which the sorted lists don't show.
+  const rated = shown.some((track) => track.path === arrived?.path)
+  if (arrived) showAdded(ctx, [arrived])
+  if (rated) return
+  void ctx.data.loadUnrated()
+  void ctx.data.loadDuplicates()
 }
 
 function addedMessage(added: number, present: string[], failed: string[], incomingName: string) {
@@ -346,10 +414,7 @@ export async function moveToOtherLibrary(ctx: LibraryContext, track: TrackInfo) 
     })
     pushUndo(ctx, { from_path: movedTo, to_path: track.path })
     ctx.appendAction({ label: `Moved to ${label}`, detail: movedTo, trackPath: track.path, trackName: track.file_name })
-    // The list as shown now: search, order and selection may have changed during a long copy.
-    const shown = ctx.shownTracksRef.current
-    ctx.data.setSelectedIndex((index) => indexWithout(shown, index, track.path))
-    ctx.data.setTracks((current) => current.filter((entry) => entry.path !== track.path))
+    dropIncoming(ctx, track.path)
     report(ctx, `Moved to ${label}: ${fileNameFromPath(movedTo)}`)
   } catch (error) {
     if (ctx.mountedRef.current) report(ctx, `Moving to ${label} failed: ${String(error)}`)
@@ -456,23 +521,50 @@ function warnDuplicates({ data: { duplicates, duplicatesCheck }, showToast }: Li
     showToast(`${duplicates.length} duplicate track${duplicates.length > 1 ? 's' : ''} were exported as is. Resolve them under Duplicates (⌘3).`)
 }
 
+// Every export message names its library, so only a failure needs the name after a switch.
+const sayExport = (ctx: LibraryContext, message: string, afterSwitch = message) =>
+  ctx.mountedRef.current ? ctx.setStatus(message) : ctx.onToast(afterSwitch)
+
+const sayExportFailed = (ctx: LibraryContext, error: unknown) =>
+  sayExport(ctx, String(error), `${LIBRARIES[ctx.libraryId].label}: ${String(error)}`)
+
+// The window stays usable during an export, so a second one has to be refused. Outside React, like `downloading`.
+let exporting = false
+const exportListeners = new Set<() => void>()
+const setExporting = (running: boolean) => {
+  exporting = running
+  exportListeners.forEach((listener) => listener())
+}
+export const isExporting = () => exporting
+export const subscribeExport = (listener: () => void) => {
+  exportListeners.add(listener)
+  return () => void exportListeners.delete(listener)
+}
+
 export async function exportXml(ctx: LibraryContext) {
-  const { libraryId, root, setStatus } = ctx
+  const { libraryId, root } = ctx
+  if (exporting) return
+  setExporting(true)
   try {
     const result = await invoke<{ folder_count: number; playlist_count: number; track_count: number; output_path: string }>('export_rekordbox_xml', {
       request: { library: libraryId, root, output_path: `${root}/rekordbox.xml` },
     })
-    setStatus(
+    sayExport(
+      ctx,
       `${LIBRARIES[libraryId].label} exported as XML: ${result.output_path} (${result.folder_count} folders, ${result.playlist_count} playlists, ${result.track_count} tracks)`,
     )
     warnDuplicates(ctx)
   } catch (error) {
-    setStatus(String(error))
+    sayExportFailed(ctx, error)
+  } finally {
+    setExporting(false)
   }
 }
 
 export async function exportDb(ctx: LibraryContext) {
-  const { libraryId, root, setStatus } = ctx
+  const { libraryId, root } = ctx
+  if (exporting) return
+  setExporting(true)
   try {
     const result = await invoke<{
       playlist_count: number
@@ -484,12 +576,15 @@ export async function exportDb(ctx: LibraryContext) {
       favorite_count: number
       refused: string[]
     }>('export_rekordbox_db', { request: { library: libraryId, root } })
-    setStatus(
+    sayExport(
+      ctx,
       `${LIBRARIES[libraryId].label} written to rekordbox DB: ${result.added_count} added, ${result.existing_count} already there, ${result.playlist_count} playlists, ${result.favorite_count} alltime favs, ${result.deleted_count} stale playlists deleted, ${result.relocated_count} moved tracks relocated, ${result.removed_count} missing tracks removed` +
         (result.refused.length ? ` | refused: ${result.refused.join('; ')}` : ''),
     )
     warnDuplicates(ctx)
   } catch (error) {
-    setStatus(String(error))
+    sayExportFailed(ctx, error)
+  } finally {
+    setExporting(false)
   }
 }

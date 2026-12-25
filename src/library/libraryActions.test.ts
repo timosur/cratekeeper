@@ -3,8 +3,9 @@ import { test } from 'node:test'
 import { filterTracks, type DuplicateCopy, type TrackInfo, type UndoEntry } from '../shared/tracks.ts'
 import { invoke } from '@tauri-apps/api/core'
 import { libraryFolders } from '../screens/music/match.ts'
-import { addFiles, currentDownload, downloadTrack, showsLibrary, subscribeDownload, deleteIncomingTrack, deleteLibraryTrack, moveIncomingTrack, moveToOtherLibrary, rateIncomingTrack, rateUnrated, undoLast, exportDb, exportXml, keepDuplicate, moveBackToSorting, rateLibraryTrack } from './libraryActions.ts'
+import { readWithPhoneChanges, addFiles, currentDownload, downloadTrack, showsLibrary, showPhoneChange, subscribeDownload, deleteIncomingTrack, deleteLibraryTrack, moveIncomingTrack, moveToOtherLibrary, rateIncomingTrack, rateUnrated, undoLast, exportDb, exportXml, isExporting, subscribeExport, keepDuplicate, moveBackToSorting, rateLibraryTrack } from './libraryActions.ts'
 import type { LibraryContext } from './libraryContext.ts'
+import type { LibraryTrack } from '../screens/LibraryPage'
 
 /** Answers `invoke` in place of the Tauri backend. */
 function mockInvoke(handler: (command: string, args: { request: unknown }) => unknown) {
@@ -26,6 +27,7 @@ function context(stack: UndoEntry[]) {
     appendAction: () => {},
     showToast: () => {},
     setStatus: (message: string) => status.push(message),
+    mountedRef: { current: true },
   }
   return { ctx: ctx as unknown as LibraryContext, status }
 }
@@ -689,6 +691,44 @@ void test('an export after a check points at the duplicates only if there are an
   assert.deepEqual(await exportToasts('done', [[]]), [found, found])
 })
 
+void test('a second export is not started while one runs', async () => {
+  const { ctx } = context([])
+  Object.assign(ctx.data, { duplicatesCheck: 'done', duplicates: [] })
+  const asked: string[] = []
+  let finish: (value: unknown) => void = () => {}
+  mockInvoke((command) => {
+    asked.push(command)
+    return new Promise((resolve) => (finish = resolve))
+  })
+  const busy: boolean[] = []
+  const unsubscribe = subscribeExport(() => busy.push(isExporting()))
+
+  for (const [first, command] of [[exportDb, 'export_rekordbox_db'], [exportXml, 'export_rekordbox_xml']] as const) {
+    asked.length = busy.length = 0
+    const running = first(ctx)
+    await exportXml(ctx)
+    await exportDb(ctx)
+    assert.deepEqual(asked, [command])
+    assert.equal(isExporting(), true)
+    finish({ refused: [] })
+    await running
+    assert.deepEqual(busy, [true, false])
+  }
+  unsubscribe()
+})
+
+void test('a failed export allows the next one', async () => {
+  const { ctx, status } = context([])
+  mockInvoke(() => {
+    throw 'Close rekordbox first.'
+  })
+
+  await exportDb(ctx)
+
+  assert.equal(status.at(-1), 'Close rekordbox first.')
+  assert.equal(isExporting(), false)
+})
+
 /** A Library screen listing one track with `rating` stars. */
 function libraryContext(rating: number) {
   const { ctx, status } = context([])
@@ -1065,4 +1105,220 @@ void test('undoing an Unrated rating asks for a library read that is still runni
   await undoLast(ctx)
 
   assert.equal(rechecks, 1)
+})
+
+/** The open library with `a.mp3` to `d.mp3` to sort and `c.mp3` selected. Nothing renders between calls. */
+function phoneContext() {
+  const { ctx } = sortContext()
+  let tracks = ['a.mp3', 'b.mp3', 'c.mp3', 'd.mp3'].map((name) => arrived(name))
+  let selected = 2
+  const reloads: string[] = []
+  ctx.shownTracksRef = { current: filterTracks(tracks, '', 'name') }
+  ctx.listViewRef = { current: { root: '/m', search: '', sortMode: 'name' } }
+  ctx.data.setTracks = (update) => {
+    tracks = typeof update === 'function' ? update(tracks) : update
+  }
+  ctx.data.setSelectedIndex = (update) => {
+    selected = typeof update === 'function' ? update(selected) : update
+  }
+  ctx.data.loadLibrary = async () => void reloads.push('library')
+  ctx.data.loadUnrated = async () => void reloads.push('unrated')
+  ctx.data.loadDuplicates = async () => {
+    reloads.push('duplicates')
+    return undefined
+  }
+  showsLibrary(ctx)
+  const shown = () => filterTracks(tracks, '', 'name')
+  return { ctx, reloads, listed: () => shown().map((shownTrack) => shownTrack.file_name), selected: () => shown()[Math.min(selected, shown().length - 1)], reloaded: () => reloads.splice(0).sort() }
+}
+
+const goneOnPhone = (name: string) => showPhoneChange({ library: 'electronic', gone: `/m/00 New/${name}`, arrived: null })
+const arrivedOnPhone = (name: string, rating = 0) => showPhoneChange({ library: 'electronic', gone: null, arrived: arrived(name, { rating }) })
+const everything = ['duplicates', 'library', 'unrated']
+
+void test('tracks sorted on the phone leave the list and the selected one stays selected', () => {
+  const { listed, selected, reloaded } = phoneContext()
+  goneOnPhone('a.mp3')
+  goneOnPhone('d.mp3')
+  assert.deepEqual(listed(), ['b.mp3', 'c.mp3'])
+  assert.equal(selected()?.file_name, 'c.mp3')
+  assert.deepEqual(reloaded(), [...everything, ...everything].sort())
+})
+
+void test('the next track is selected when the phone sorts the selected one', () => {
+  const { selected } = phoneContext()
+  goneOnPhone('a.mp3')
+  goneOnPhone('c.mp3')
+  assert.equal(selected()?.file_name, 'd.mp3')
+})
+
+void test('a track undone on the phone comes back with the selection kept', () => {
+  const { listed, selected, reloaded } = phoneContext()
+  goneOnPhone('a.mp3')
+  reloaded()
+  arrivedOnPhone('a.mp3')
+  assert.deepEqual(listed(), ['a.mp3', 'b.mp3', 'c.mp3', 'd.mp3'])
+  assert.equal(selected()?.file_name, 'c.mp3')
+  assert.deepEqual(reloaded(), everything)
+})
+
+void test('a rating from the phone shows in the list and only reads the library again', () => {
+  const { listed, selected, reloaded } = phoneContext()
+  arrivedOnPhone('c.mp3', 4)
+  assert.deepEqual(listed(), ['a.mp3', 'b.mp3', 'c.mp3', 'd.mp3'])
+  assert.equal(selected()?.rating, 4)
+  assert.deepEqual(reloaded(), ['library'])
+})
+
+void test('changes to the other library, another folder or while none is open are ignored', () => {
+  const { ctx, listed, reloads } = phoneContext()
+  showPhoneChange({ library: 'commercial', gone: '/m/00 New/a.mp3', arrived: null })
+  showPhoneChange({ library: 'electronic', gone: '/mm/00 New/a.mp3', arrived: null })
+  showPhoneChange({ library: 'electronic', gone: null, arrived: { ...arrived('e.mp3'), path: '/other/00 New/e.mp3' } })
+  ctx.listViewRef.current.root = ''
+  goneOnPhone('a.mp3')
+  showsLibrary(null)
+  goneOnPhone('a.mp3')
+  assert.deepEqual(listed(), ['a.mp3', 'b.mp3', 'c.mp3', 'd.mp3'])
+  assert.deepEqual(reloads, [])
+})
+
+/** `phoneContext` whose backend holds `execute_move` until the test lets it finish. */
+function pendingMove() {
+  const base = phoneContext()
+  base.ctx.data.genres = ['Pop']
+  base.ctx.data.ratingBusyRef = { current: false }
+  base.ctx.showToast = base.ctx.appendAction = () => {}
+  base.ctx.setUndoStack = () => {}
+  let finish: () => void = () => {}
+  mockInvoke((command) => {
+    if (command === 'plan_move') return { target_path: '/m/Pop/x.mp3', rename_candidate: '/m/Pop/x (1).mp3', conflict: false }
+    return new Promise((resolve) => (finish = () => resolve({ status: 'moved', moved_to: '/m/Pop/x.mp3' })))
+  })
+  return { ...base, finish: () => finish() }
+}
+
+const sortActions = {
+  move: (ctx: LibraryContext, moved: TrackInfo) => moveIncomingTrack(ctx, moved, 'Pop', '2021'),
+  trash: deleteIncomingTrack,
+  'delete on Library': (ctx: LibraryContext, moved: TrackInfo) => deleteLibraryTrack(ctx, moved.path),
+}
+
+for (const [name, run] of Object.entries(sortActions)) {
+  void test(`a ${name} that finishes after another track was selected keeps that one selected`, async () => {
+    const { ctx, selected, listed, finish } = pendingMove()
+    // c.mp3 was selected when it was sent; d.mp3 is by the time it answers.
+    const running = run(ctx, arrived('c.mp3'))
+    await new Promise((done) => setImmediate(done))
+    ctx.data.setSelectedIndex(3)
+    finish()
+    await running
+    assert.deepEqual(listed(), ['a.mp3', 'b.mp3', 'd.mp3'])
+    assert.equal(selected()?.file_name, 'd.mp3')
+  })
+
+  void test(`the next track is selected after a ${name} of the selected one`, async () => {
+    const { ctx, selected, finish } = pendingMove()
+    const running = run(ctx, arrived('c.mp3'))
+    await new Promise((done) => setImmediate(done))
+    finish()
+    await running
+    assert.equal(selected()?.file_name, 'd.mp3')
+  })
+}
+
+void test('what a phone did while the folder was read is applied to what was read, in one read', async () => {
+  let reads = 0
+  const found = await readWithPhoneChanges('/m', async () => {
+    reads++
+    goneOnPhone('a.mp3')
+    goneOnPhone('b.mp3')
+    arrivedOnPhone('b.mp3', 5)
+    arrivedOnPhone('e.mp3')
+    showPhoneChange({ library: 'commercial', gone: null, arrived: { ...arrived('z.mp3'), path: '/c/00 New/z.mp3' } })
+    return { genres: ['Pop'], tracks: ['a.mp3', 'b.mp3', 'c.mp3'].map((name) => arrived(name)) }
+  })
+  assert.equal(reads, 1)
+  assert.deepEqual(found.genres, ['Pop'])
+  assert.deepEqual(
+    found.tracks.map((listedTrack) => [listedTrack.file_name, listedTrack.rating]),
+    [['c.mp3', undefined], ['b.mp3', 5], ['e.mp3', 0]],
+  )
+  // Nothing is kept for the next read.
+  const next = await readWithPhoneChanges('/m', async () => ({ tracks: [arrived('a.mp3')] }))
+  assert.equal(next.tracks.length, 1)
+})
+
+for (const [name, run] of Object.entries(sortActions)) {
+  void test(`after switching the library and back, a ${name} that finishes takes the track off the new screen`, async () => {
+    const before = pendingMove()
+    const running = run(before.ctx, arrived('c.mp3'))
+    await new Promise((done) => setImmediate(done))
+    const now = phoneContext()
+    before.finish()
+    await running
+    assert.deepEqual(now.listed(), ['a.mp3', 'b.mp3', 'd.mp3'])
+    assert.equal(now.selected()?.file_name, 'd.mp3')
+  })
+}
+
+void test('what an export did is still said after a switch of library', async () => {
+  for (const [run, message] of [
+    [exportXml, /^Electronic exported as XML/],
+    [exportDb, /^Electronic written to rekordbox DB/],
+  ] as const) {
+    const { ctx } = context([])
+    const said: string[] = []
+    Object.assign(ctx, { onToast: (text: string) => said.push(text) })
+    mockInvoke(() => {
+      ctx.mountedRef.current = false
+      return { refused: [] }
+    })
+    await run(ctx)
+    assert.match(said.join(), message)
+  }
+})
+
+void test('a failed export is still said after a switch of library', async () => {
+  for (const run of [exportXml, exportDb]) {
+    const { ctx } = context([])
+    const said: string[] = []
+    Object.assign(ctx, { onToast: (text: string) => said.push(text) })
+    mockInvoke(() => {
+      ctx.mountedRef.current = false
+      throw 'Close rekordbox first.'
+    })
+    await run(ctx)
+    assert.deepEqual(said, ['Electronic: Close rekordbox first.'])
+  }
+})
+
+for (const [name, run] of Object.entries(sortActions)) {
+  void test(`a folder read under way does not bring back a track after a ${name}`, async () => {
+    const { ctx, finish } = pendingMove()
+    const found = await readWithPhoneChanges('/m', async () => {
+      const running = run(ctx, arrived('c.mp3'))
+      await new Promise((done) => setImmediate(done))
+      finish()
+      await running
+      return { tracks: ['b.mp3', 'c.mp3'].map((file) => arrived(file)) }
+    })
+    assert.deepEqual(found.tracks.map((listedTrack) => listedTrack.file_name), ['b.mp3'])
+  })
+}
+
+void test('after switching the library and back, a delete on Library takes the track off the new screen', async () => {
+  const before = pendingMove()
+  const running = deleteLibraryTrack(before.ctx, '/m/00 New/c.mp3')
+  await new Promise((done) => setImmediate(done))
+  const now = phoneContext()
+  let library = ['/m/00 New/c.mp3', '/m/Pop/y.mp3'].map((path) => ({ location: '', track: { path } as TrackInfo })) as LibraryTrack[]
+  now.ctx.data.setLibrary = (update) => {
+    library = (typeof update === 'function' ? update(library) : update)!
+  }
+  before.finish()
+  await running
+  assert.deepEqual(library.map((kept) => kept.track.path), ['/m/Pop/y.mp3'])
+  // Read again there, as a read under way may be older than the delete.
+  assert.deepEqual(now.reloaded(), everything)
 })

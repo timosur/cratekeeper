@@ -6,7 +6,7 @@ Sorting new tracks means listening to each one, rating it and picking a genre. T
 
 ## What Changes
 
-- **Phone access** in Settings, off by default: while it is on and the app is open, the Mac serves a web page for the phone. The page can be added to the iPhone's home screen.
+- **Phone access**, on by default and turned off in Settings: while it is on and the app is open, the Mac serves a web page for the phone. The page can be added to the iPhone's home screen.
 - **Pairing**: a phone gets in only after typing a code that the Mac shows. Paired phones can be removed on the Mac.
 - **Sort on the phone**, for both libraries: list and play the incoming tracks, rate them, move them into a genre, move them to the trash, and undo what was done on the phone.
 - The Mac's lists follow what the phone does, without interrupting playback on Sort.
@@ -37,6 +37,6 @@ Electronic and Commercial both work on the phone. Electronic needs a year for a 
 
 - **Backend**: new module `src-tauri/src/phone/`; a shared lock in the commands that change library files (`moves.rs`, `tags.rs`, `export/`, `vinyl/`).
 - **Frontend**: second page `phone.html` with `src/phone/`; a Phone card in `SettingsPage.tsx`; `App.tsx` listens for changes made on the phone.
-- **Dependencies**: `axum`, `tower-http` with file serving, `getrandom` and `sha2`. All but `axum` are already in `Cargo.lock` through other crates.
+- **Dependencies**: `axum`, `hyper`, `hyper-util`, `tokio`, `tower-http` with file serving, `getrandom` and `sha2`. All but `axum` are already in `Cargo.lock` through other crates.
 - **Security**: the app accepts network connections for the first time. The threat model in `AGENTS.md` gets requests from the network as an untrusted source.
 - **Docs**: `README.md`, `AGENTS.md`.

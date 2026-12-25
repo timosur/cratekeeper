@@ -1,6 +1,7 @@
 //! Finished releases as tagged `[VINYL <id>-<position>] …` MP3s in the incoming folder.
 
 use crate::library::find_incoming_dir;
+use crate::moves::lock_files;
 use crate::tags::write_mp3_rating;
 use crate::vinyl::discogs::download_cover;
 use crate::vinyl::drafts::{draft_dir, load_draft, Draft, DraftTrack};
@@ -155,7 +156,9 @@ fn finish_draft(root: &Path, draft: &Draft, cover: Option<&[u8]>) -> Result<Vec<
 pub(crate) fn vinyl_finish(root: String, id: String) -> Result<Vec<String>, String> {
     let root = PathBuf::from(root);
     let draft = load_draft(&root, &id)?;
+    // The download stays outside the lock, so a slow server doesn't hold up sorting.
     let cover = download_cover(&draft.cover_url);
+    let _lock = lock_files();
     finish_draft(&root, &draft, cover.as_deref())
 }
 
@@ -164,7 +167,7 @@ pub(crate) fn vinyl_finish(root: String, id: String) -> Result<Vec<String>, Stri
 mod tests {
     use super::*;
 
-    use crate::test_support::temp_root;
+    use crate::test_support::{run_after_lock, temp_root};
     use crate::vinyl::drafts::{
         draft_dir, existing_release, next_id, save_draft, Draft, DraftTrack,
     };
@@ -174,6 +177,24 @@ mod tests {
     use std::fs;
     use std::path::Path;
     use std::process::Command;
+
+    #[test]
+    fn finishing_and_deleting_a_record_wait_for_other_file_changes() {
+        let root = temp_root("wait-vinyl");
+        let draft = Draft {
+            id: "000001".into(),
+            ..Default::default()
+        };
+        save_draft(&root, &draft).unwrap();
+        let root_s = root.to_string_lossy().to_string();
+        let finished = run_after_lock(|| vinyl_finish(root_s.clone(), "000001".into()));
+        assert_eq!(finished, Err("The draft has no tracks.".to_string()));
+
+        crate::test_support::write_mp3(&root.join("Pop/[VINYL 000002-A1] A - B.mp3"), 0);
+        let deleted = run_after_lock(|| vinyl_delete_record(root_s.clone(), "000002".into()));
+        assert_eq!(deleted, Ok(1));
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn finish_writes_tagged_mp3s_or_nothing() {

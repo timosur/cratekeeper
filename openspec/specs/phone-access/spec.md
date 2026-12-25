@@ -1,13 +1,21 @@
-# Spec Delta
+# phone-access Specification
 
 ## Purpose
 
 Lets the user sort incoming tracks from a phone's browser while the library stays on the Mac, and keeps everyone else on the network out.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Turn phone access on and off
-Settings SHALL have a "Phone" card that turns phone access on and off for both libraries. It SHALL be off until the user turns it on, and the choice SHALL be remembered. While it is off, the app SHALL NOT accept network connections.
+Settings SHALL have a "Phone" card that turns phone access on and off for both libraries. It SHALL be on until the user turns it off, and the choice SHALL be remembered. While it is off, the app SHALL NOT accept network connections.
+
+#### Scenario: First start
+- **WHEN** the app is started and the user has never changed the setting
+- **THEN** phone access is on, and no phone is paired
+
+#### Scenario: Stays off
+- **WHEN** the user turned phone access off and starts the app again
+- **THEN** it is off
 
 #### Scenario: Turned on
 - **WHEN** the user clicks "Turn on"
@@ -98,6 +106,10 @@ The phone SHALL play the shown track and let the user jump to any position witho
 #### Scenario: Format not supported
 - **WHEN** the phone can't play the file's format
 - **THEN** it says "This file can't be played on the phone." and the track can still be sorted
+
+#### Scenario: Audio stops loading
+- **WHEN** the connection drops while a track plays and the Mac can be reached again
+- **THEN** the track is loaded again once and goes on from the same place; if that fails too, the phone says "The audio stopped loading." and offers "Reload audio"
 
 ### Requirement: Rate on the phone
 The phone SHALL save 1 to 5 stars into an MP3 and clear them with a tap on the current star count. Other formats SHALL have no rating.

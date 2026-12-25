@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { useRef, useState } from 'react'
 import type { LibraryTrack } from '../screens/LibraryPage'
 import type { SetStatus } from './libraryContext'
+import { readWithPhoneChanges } from './libraryActions'
 import { checkFailedMessage, openOtherFolder, takeLatest, withoutCheckFailure, type DuplicateCopy, type LibraryId, type TrackInfo } from '../shared/tracks'
 
 type ScanResult = { tracks: TrackInfo[]; genres: string[]; incoming_path: string }
@@ -102,7 +103,7 @@ export function useLibraryData(libraryId: LibraryId, root: string, setStatus: Se
     const duplicatesChecked = loadDuplicates(rootPath)
     // Waited for also when the scan fails, so that the caller reports after the check has.
     try {
-      const result = await invoke<ScanResult>('scan_library', { request: { root: rootPath } })
+      const result = await readWithPhoneChanges(rootPath, () => invoke<ScanResult>('scan_library', { request: { root: rootPath } }))
       setTracks(result.tracks)
       setGenres(result.genres)
       setSelectedIndex(0)

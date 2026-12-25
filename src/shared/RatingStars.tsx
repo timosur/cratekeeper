@@ -21,7 +21,8 @@ export function RatingStars({ rating, disabled, onRate }: { rating: number; disa
                 ? '5 stars: goes into Alltime Favs when first exported to rekordbox'
                 : undefined
           }
-          onMouseEnter={() => setHover(stars)}
+          // A tap would leave the stars lit after clearing the rating.
+          onPointerEnter={(event) => event.pointerType === 'mouse' && setHover(stars)}
           onClick={() => onRate(rating === stars ? 0 : stars)}
         >
           {(hover || rating) >= stars ? '★' : '☆'}

@@ -54,7 +54,8 @@ Folders starting with `_` or `.` are never treated as genres.
 - Move into `Genre/Year`, or `Genre` in Commercial, which needs no year. In Electronic the year comes from the track's year tag; you can override it by typing a year, clicking **Current year**, or clicking **Find** and picking a MusicBrainz result (it searches by the title and artist tags, retrying if MusicBrainz is busy, and opens a Google search when tags are missing or nothing is found). **Reset** goes back to the tag year.
 - Star rating (1–5) saved into the file's tags (MP3 only). An MP3 needs a rating before it can be moved; other formats can't store one and move without. Click the current star count again to clear it.
 - **Unrated** (`⌘4`) lists sorted MP3s that have no star rating, one at a time: listen, click the stars or press `1`–`5`, and the next one follows. Tracks already in rekordbox keep the rating they have there. If the genre doesn't fit, **Back to sorting** moves the track to the incoming folder, where you rate and sort it again on Sort; `⌘Z` puts it back in its genre folder. A file of the same name there is kept and the moved one gets a number (`x (1).mp3`). If the track is already in rekordbox, sort it again before the next export: an export while it waits in the incoming folder removes it from rekordbox, cues included, and a numbered file is added as a new track.
-- Conflict handling per track: skip, rename or overwrite
+- Conflict handling per track: skip, rename or overwrite. A file is only replaced if you chose to overwrite it: if one of that name appears in the target folder after the app checked, nothing is moved and the app says "A file with this name has just appeared in the target folder. Try again."
+- Moves, trash, ratings, undo and rekordbox exports run one after the other. The window stays usable while one waits, for example for a copy to another disk; the two export buttons are disabled while an export runs
 - **To Commercial** in Electronic, **To Electronic** in Commercial (under Actions on Sort) moves the selected incoming track into the other library's incoming folder, also on another disk. It needs no rating or year, and the file's tags and stars stay as they are. A file of the same name there is kept and the moved one gets a number (`x (1).mp3`). Moving one track of a vinyl record splits the record over both libraries; each library's **Vinyls** screen then shows its part. While a move to another disk runs, that track can't be sorted, rated or deleted on Sort or Library, and no second move to the other library starts.
 - **Duplicates** (`⌘3`) lists sorted tracks that are in the library more than once: files with the same name (case ignored) in more than one `Genre/Year` folder, in Commercial in more than one genre, and files with the same artist and title tags (case and surrounding spaces ignored) that are each at most 2 seconds longer than the shortest of them, in any format and also within one folder. Files without an artist, title or readable length are matched by name only. The two libraries are not compared with each other. Before it trashes a copy, the app checks again; if the copies have changed since they were listed, nothing is trashed and the list is updated. It resolves one duplicate at a time: until it is done, further **Keep** clicks are ignored, and deleting on Library and `⌘Z` are refused. Each copy shows its file name. Cues in rekordbox belong to one copy: if you keep a copy with another file name, they are lost at the next export.
 - Undo the last move, or a rating made on Library or Unrated; each library has its own undo history while the app is running. If the moved file is no longer there, the app says so and drops that step, so you can still undo the ones before it. A move to the other library is undone from the library the track came from
@@ -94,6 +95,41 @@ If Bandcamp refuses or can't be reached, the lookups stop with **Bandcamp check 
 **Add files…** copies the audio files you pick (MP3, M4A, WAV, AIFF, FLAC, OGG), such as your purchases in Downloads, into the active library's incoming folder. They then show up on Sort, without moving the selection or stopping what plays there. The originals stay where they are and are not changed. Unpack ZIP files first; the app doesn't.
 
 A file of the same name in the incoming folder is kept and the copy gets a number (`x (1).mp3`). A file that is already inside the active library is not copied. If a file can't be copied, the others still are, and the app says which failed and why.
+
+## Phone access
+
+Sort the incoming tracks from your phone's browser while the library stays on the Mac: listen, rate, move into a genre, trash and undo. It works in your home network, or over your VPN from outside.
+
+Phone access is on until you turn it off under **Settings → Phone** (`⌘,`) with **Turn off**, and the app remembers that. Cratekeeper then listens on port 4710. It only works while the app is open and the Mac is awake; it doesn't keep the Mac awake. macOS may ask at the first start whether Cratekeeper may accept incoming connections.
+
+### Set up the phone
+
+1. The **Phone** card in Settings shows the address of your Mac, such as `http://192.168.1.20:4710`. Give the Mac a fixed IP address in your router (in UniFi), so the address stays the same.
+2. From outside your home network, connect the phone to your VPN first. Cratekeeper doesn't set up the VPN.
+3. Open the address in the phone's browser and add the page to the home screen.
+4. Open it from the home screen. On the Mac click **Pair a phone**, type the six digits on the phone and tap **Pair**.
+
+### Sort on the phone
+
+Switch between **Electronic** and **Commercial** at the top. The page shows one incoming track at a time, with **Previous** and **Next**, and plays it.
+
+- **Stars** rate an MP3; tap the current star count again to clear it. Other formats have no rating.
+- **A genre** moves the track into it and shows the next one. As on the Mac, an MP3 needs a rating first, and Electronic needs a four-digit **Year**, taken from the tag or typed. If the folder already has a file of that name, nothing is moved until you choose **Keep both**, which adds a number (`x (1).mp3`).
+- **Trash** moves the file to `_BACKUP_ORGANIZE/_TRASH`; nothing is deleted.
+- **Undo** takes back the moves, trashing and ratings made from a phone in the shown library, one by one, while the app is running. It never takes back what you did on the Mac, and `⌘Z` on the Mac never takes back what a phone did. After you choose another library folder on the Mac, the steps made in the old one are dropped once you change something from a phone.
+
+If the audio stops loading, the page loads it once more by itself and then offers **Reload audio**. If a format can't be played on the phone, the page says so and you can still sort the track. When the connection drops, the page doesn't send the action again: tap **Try again** and the list shows what happened.
+
+The Mac's lists follow what you do on the phone. What plays on **Sort** keeps playing unless you sort that very track.
+
+Creating genres, moving to the other library, looking up a year and replacing a file are only possible on the Mac.
+
+### Who gets in
+
+- A phone gets in only with the code that **Pair a phone** shows. A code works once, for 5 minutes, and stops working after 5 wrong entries. Without pairing, the app only hands out the empty page. **Unpair all** removes every paired phone at once.
+- Requests from public internet addresses are refused, also from a paired phone.
+- The connection is plain HTTP. The VPN encrypts the way from outside, but inside your home network someone who reads the traffic could take over the phone's access, and sort or trash incoming tracks; **Unpair all** ends that.
+- If another program uses port 4710, phone access stays off and the card says so.
 
 ## Write to Rekordbox DB
 
@@ -206,6 +242,8 @@ Needs Node.js and a recent stable Rust toolchain.
 npm install
 npm run tauri:dev
 ```
+
+In `tauri:dev` the phone's page comes from `dist/`, not from the dev server: run `npm run build` first, and again after changing it.
 
 Tests (`RBXPORT_TEST=1` stops them from writing to your real rekordbox library):
 

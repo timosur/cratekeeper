@@ -2,6 +2,7 @@
 
 use crate::export::export_groups;
 use crate::library::Library;
+use crate::moves::lock_files;
 use crate::tags::{track_info_from_path, TrackInfo};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -27,8 +28,9 @@ pub(crate) type Playlist = (String, String, Vec<usize>);
 
 type GenrePlaylists = (String, Vec<(String, Vec<usize>)>);
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn export_rekordbox_xml(request: ExportXmlRequest) -> Result<ExportXmlResult, String> {
+    let _lock = lock_files();
     let (_, groups) = export_groups(request.library, Path::new(&request.root))?;
 
     let mut known_tracks: Vec<TrackInfo> = Vec::new();
@@ -178,7 +180,7 @@ mod tests {
     use crate::library::Library;
     use crate::scan::SortedRequest;
     use crate::tags::TrackInfo;
-    use crate::test_support::{temp_library, text, write_mp3};
+    use crate::test_support::{run_after_lock, temp_library, text, write_mp3};
     use std::fs;
 
     #[test]
@@ -228,6 +230,28 @@ mod tests {
         );
 
         assert!(xml.find("Name=\"1999\"").unwrap() < xml.find("Name=\"2024\"").unwrap());
+    }
+
+    #[test]
+    fn both_exports_wait_for_other_file_changes() {
+        // The reserved genre makes the database export stop before it looks for rekordbox.
+        let root = temp_library("wait-export", &["Commercial/2024/c.mp3"]);
+        let xml = run_after_lock(|| {
+            export_rekordbox_xml(ExportXmlRequest {
+                library: Library::Electronic,
+                root: text(&root),
+                output_path: text(&root.join("rekordbox.xml")),
+            })
+        });
+        let db = run_after_lock(|| {
+            export_rekordbox_db(SortedRequest {
+                library: Library::Electronic,
+                root: text(&root),
+            })
+        });
+        assert!(xml.err().unwrap().contains("Rename the genre folder"));
+        assert!(db.err().unwrap().contains("Rename the genre folder"));
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

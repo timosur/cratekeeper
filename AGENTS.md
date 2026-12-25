@@ -23,6 +23,11 @@ macOS app (Tauri 2: Rust in `src-tauri/`, React in `src/`) that sorts a DJ's mus
 | Vinyl: Discogs, drafts and IDs, snippets, recording, finishing, records, stickers | one file each in `src-tauri/src/vinyl/` |
 | Get music: the Spotify playlist / Bandcamp lookup / Add files | `src-tauri/src/intake/spotify.rs` / `bandcamp.rs` / `files.rs` in the same folder |
 | NAS backup | `src-tauri/src/backup.rs` |
+| Phone access: server, limits, commands and who gets in / pairing / serving the page | `src-tauri/src/phone/mod.rs` / `pairing.rs` / `page.rs` in the same folder |
+| Phone access: list and audio / rate, move, trash and the `phone-change` event / undo | `src-tauri/src/phone/api.rs` / `changes.rs` / `undo.rs` in the same folder |
+| The phone's page / its screen / its state, with tests | `phone.html` / `src/phone/PhoneApp.tsx` / `src/phone/session.ts` |
+| Phone card's state in the window / showing what a phone did | `src/library/phone.ts` / `showPhoneChange` in `src/library/libraryActions.ts` |
+| The lock around moves, ratings, undo, exports and finishing or deleting a vinyl (not Add files or downloads) | `lock_files` in `src-tauri/src/moves.rs` |
 
 Frontend folders: `src/shell/` is the frame around the screens, `src/screens/` has one file per screen, or a folder when a screen has parts of its own, `src/library/` is the open library's state and actions, `src/shared/` is what several screens use. Tests sit next to the file they test.
 
@@ -50,7 +55,9 @@ Backend: `src-tauri/src/lib.rs` only registers the commands; each module holds i
 
 ## Threat model
 
-Untrusted: Spotify, Bandcamp, Discogs and MusicBrainz responses, pasted URLs, audio files with their tags and file names, `draft.json` and other files in the library folder. Watch for paths built from them that leave the library root, arguments to `ffmpeg` that start with `-`, and unescaped values in the rekordbox XML. The Discogs token stays in the Keychain and out of logs and error messages. Trusted: folders the user picks in the app.
+Untrusted: requests from the network (phone access), Spotify, Bandcamp, Discogs and MusicBrainz responses, pasted URLs, audio files with their tags and file names, `draft.json` and other files in the library folder. Watch for paths built from them that leave the library root, arguments to `ffmpeg` that start with `-`, and unescaped values in the rekordbox XML. The Discogs token stays in the Keychain and out of logs and error messages. Trusted: folders the user picks in the app.
+
+Network requests are let in from private addresses only and, apart from the page and pairing, only with a paired phone's cookie (`phone/mod.rs`). A path they name becomes a file only through `track_file` (`phone/api.rs`), a genre must be an existing one, and tokens and codes stay out of logs and error messages.
 
 ## Making a change
 

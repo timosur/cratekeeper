@@ -17,7 +17,7 @@ Checked in source on 2026-12-25:
 | Second page | Vite 8.2.1 has `build.rolldownOptions` for several inputs |
 | `moves::delete_track` | Removes the file for good and uses the trash only when that fails. The UI doesn't call it, and the phone must not |
 
-Not verified; task 1.1 tries these on the user's iPhone first:
+Not verified; manual check 7.0 tries these on the user's iPhone before merging:
 
 - A home screen page on plain HTTP opens without the browser bar and keeps its cookie. (unverified)
 - The home screen page may not share cookies with Safari, so pairing is done inside it. (unverified)
@@ -35,9 +35,11 @@ Not verified; task 1.1 tries these on the user's iPhone first:
 
 **A web page served by the app.** Decided by the user over a native app through SSH, and over a background service: the server runs inside the desktop app, so one in-process lock is enough.
 
-**`axum` with `tower-http`'s `ServeFile`.** Tauri already runs on tokio, and `ServeFile` handles ranges. Writing HTTP and range handling by hand was rejected: it is the part that faces the network. The code goes into `src-tauri/src/phone/`: `mod.rs` (commands, start and stop), `pairing.rs`, `api.rs`.
+**`axum` with `tower-http`'s `ServeFile`.** Tauri already runs on tokio, and `ServeFile` handles ranges. Writing HTTP and range handling by hand was rejected: it is the part that faces the network. Connections are accepted in a small loop on `hyper` instead of `axum::serve`, which has no timeouts: at most 32 connections, 30 s for a request head, and 10 s and 1 KB for the pairing request. Otherwise a stranger on the same network could use up the files the app may have open (256 for an app started from Finder). The code goes into `src-tauri/src/phone/`: `mod.rs` (commands, start and stop), `pairing.rs`, `api.rs`.
 
 **One command, `phone_configure(enabled, electronic_root, commercial_root)`.** The window calls it at start and whenever the switch or a folder changes. It is safe to repeat. An empty root goes through `detect_library_root` as today. The roots stay in `localStorage`, so there is no second copy that could differ. Separate commands start pairing, unpair all and read the state.
+
+**On by default.** Decided by the user. An unpaired device gets only the empty page and the pairing form, which is why pairing stays: the Mac may also be on a club's or hotel's network. macOS may ask about incoming connections at the first start. A failed start shows only in Settings.
 
 **Fixed port 4710 on all IPv4 interfaces.** The home screen page is tied to its address, so the port must not change. The shown address is that of the interface with the default route. `README.md` recommends a fixed IP for the Mac in UniFi. Binding to one interface was rejected, because it breaks when Wi-Fi and cable are switched. Source addresses that are not private, link-local or loopback are refused, so an accidental port forward exposes nothing.
 
@@ -67,7 +69,7 @@ The commands that are not async yet run on the main thread, where waiting would 
 
 **Trash** uses `_BACKUP_ORGANIZE/_TRASH` with `unique_candidate`, through the same inner move.
 
-**Undo in Rust, one stack per library for all phones**, in memory, 100 steps as on the Mac. An entry is a move (from, to) or a rating (path, stars before). The phone only says "undo". A shared history with the Mac was rejected: ⌘Z would revert something done elsewhere. A step whose file is gone is dropped; one that fails for another reason stays.
+**Undo in Rust, one stack per library for all phones**, in memory, 100 steps as on the Mac. The steps belong to the folder they were made in: the first change from a phone after another folder was chosen drops them, so an undo never writes into the old one. An entry is a move (from, to) or a rating (path, stars before). The phone only says "undo". A shared history with the Mac was rejected: ⌘Z would revert something done elsewhere. A step whose file is gone is dropped; one that fails for another reason stays.
 
 **The Mac follows by event.** After each change Rust emits `phone-change` with `{ library, gone, arrived }`: `gone` is a path that left the incoming folder, `arrived` the `TrackInfo` of one that came back or was rated. If that library is open, `gone` is handled like in `moveToOtherLibrary` (`indexWithout`) and `arrived` by `showAdded`; both keep the selection. Library, Unrated and Duplicates are then loaded again. `refresh` is not used, because it selects the first track. A library that isn't open is read anyway when the user switches to it.
 
@@ -81,7 +83,7 @@ The commands that are not async yet run on the main thread, where waiting would 
 - all genres as buttons in two columns, in alphabetical order; this part scrolls
 - fixed at the bottom, in reach of the thumb: Previous, Trash, Undo, Next
 
-Buttons are at least 44 px high and are disabled while an action runs, so a double tap can't sort the next track too. Everything is a real button or field with a label, in tab order; there are no hotkeys. The audio element stays the same between tracks, because iOS lets only an element that the user has started play again by itself (unverified, part of 1.1).
+Buttons are at least 44 px high and are disabled while an action runs, so a double tap can't sort the next track too. Everything is a real button or field with a label, in tab order; there are no hotkeys. The audio element stays the same between tracks, because iOS lets only an element that the user has started play again by itself (unverified, part of 7.0).
 
 - Loading: "Loading…" instead of the track. Empty: "Nothing to sort."
 - Errors: a line above the bottom bar that stays until the next action. Not reachable: full page with "Try again".

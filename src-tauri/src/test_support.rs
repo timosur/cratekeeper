@@ -1,5 +1,6 @@
 //! Helpers shared by the tests.
 
+use crate::moves::lock_files;
 use crate::tags::write_mp3_rating;
 use lofty::config::WriteOptions;
 use lofty::prelude::{Accessor, TagExt};
@@ -52,4 +53,16 @@ pub(crate) fn temp_root(name: &str) -> PathBuf {
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join("00 New")).unwrap();
     root
+}
+
+/// Runs `change` while the file lock is held, checks that it waits, then lets it finish.
+pub(crate) fn run_after_lock<T: Send>(change: impl FnOnce() -> T + Send) -> T {
+    std::thread::scope(|scope| {
+        let held = lock_files();
+        let running = scope.spawn(change);
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        assert!(!running.is_finished(), "ran without waiting for the lock");
+        drop(held);
+        running.join().unwrap()
+    })
 }

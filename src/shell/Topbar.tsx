@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from 'react'
+import { isExporting, subscribeExport } from '../library/libraryActions'
 import { keepKeyOnButton } from '../shared/keys'
 import { ThemeButton } from './ThemeButton'
 import { LIBRARIES, type LibraryId } from '../shared/tracks'
@@ -34,6 +36,7 @@ type Props = {
 
 export function Topbar({ libraryId, open, live, isLoading, backingUp, backupFolder, onSwitch, onRescan, onExportXml, onBackUp, onExportDb }: Props) {
   const { label } = LIBRARIES[libraryId]
+  const exporting = useSyncExternalStore(subscribeExport, isExporting)
   return (
     <header className={styles.topbar}>
       <div className={styles.brand}>
@@ -52,7 +55,7 @@ export function Topbar({ libraryId, open, live, isLoading, backingUp, backupFold
         <button type="button" className="ghost" onClick={onRescan} disabled={isLoading}>
           Rescan
         </button>
-        <button type="button" className="ghost" onClick={onExportXml} disabled={!open} title={`Export ${label} for rekordbox's XML import`}>
+        <button type="button" className="ghost" onClick={onExportXml} disabled={!open || exporting} title={`Export ${label} for rekordbox's XML import`}>
           Export XML
         </button>
         <button
@@ -72,7 +75,7 @@ export function Topbar({ libraryId, open, live, isLoading, backingUp, backupFold
           type="button"
           className="primary"
           onClick={onExportDb}
-          disabled={!open}
+          disabled={!open || exporting}
           title={`Writes ${label}. Close rekordbox first; reload the library in rbxport afterwards`}
         >
           Write to Rekordbox DB

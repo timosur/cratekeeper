@@ -5,7 +5,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DuplicatesPage } from './screens/DuplicatesPage'
 import { LibraryPage } from './screens/LibraryPage'
 import { MusicPage } from './screens/music/MusicPage'
-import { addFiles, deleteLibraryTrack, downloadTrack, showsLibrary, exportDb, exportXml, rateUnrated, undoLast, moveBackToSorting, rateLibraryTrack } from './library/libraryActions'
+import { configurePhone, pairingEnded } from './library/phone'
+import { addFiles, deleteLibraryTrack, downloadTrack, showsLibrary, showPhoneChange, type PhoneChange, exportDb, exportXml, rateUnrated, undoLast, moveBackToSorting, rateLibraryTrack } from './library/libraryActions'
 import type { LibraryContext, SetStatus } from './library/libraryContext'
 import { PrintStickers } from './screens/vinyl/PrintStickers'
 import { RootNotice } from './shell/RootNotice'
@@ -158,7 +159,10 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
     setRoot,
     refresh: data.refresh,
     setStatus,
-    onPicked: () => setAskPrinted([]),
+    onPicked: () => {
+      setAskPrinted([])
+      void configurePhone()
+    },
   })
   const list = useTrackList(root, data.tracks)
   const selectedTrack = list.tracks[Math.min(data.selectedIndex, Math.max(list.tracks.length - 1, 0))]
@@ -304,6 +308,18 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
   )
 }
 
+/** Turns phone access on at start, unless the user turned it off, and hears what phones do. */
+function usePhoneAccess() {
+  useEffect(() => {
+    const unlisten = [
+      listen<boolean>('phone-pairing', (event) => void pairingEnded(event.payload)),
+      listen<PhoneChange>('phone-change', (event) => showPhoneChange(event.payload)),
+    ]
+    void configurePhone()
+    return () => unlisten.forEach((listening) => void listening.then((stop) => stop()))
+  }, [])
+}
+
 /** Holds what outlives a switch between the libraries; everything else belongs to one library. */
 function App() {
   const [libraryId, setLibraryId] = useState<LibraryId>(() => (localStorage.getItem(ACTIVE_LIBRARY_KEY) === 'commercial' ? 'commercial' : 'electronic'))
@@ -317,6 +333,7 @@ function App() {
   const [askPrinted, setAskPrinted] = useState<Record<LibraryId, string[]>>({ electronic: [], commercial: [] })
 
   const showToast = (message: string) => setToast({ id: Date.now() + Math.random(), message })
+  usePhoneAccess()
 
   useEffect(() => {
     if (!toast) return

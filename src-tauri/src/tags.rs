@@ -1,5 +1,6 @@
 //! Reading tags and star ratings, and writing ratings.
 
+use crate::moves::lock_files;
 use lofty::config::{ParseOptions, WriteOptions};
 use lofty::error::{ErrorKind, LoftyError};
 use lofty::file::{AudioFile, FileType, TaggedFileExt};
@@ -54,8 +55,8 @@ pub(crate) struct TrackInfo {
 
 #[derive(Deserialize)]
 pub(crate) struct RatingRequest {
-    path: String,
-    stars: u8,
+    pub(crate) path: String,
+    pub(crate) stars: u8,
 }
 
 pub(crate) fn track_info_from_path(path: &Path) -> TrackInfo {
@@ -215,8 +216,14 @@ pub(crate) fn file_stars(path: &Path) -> u8 {
         .unwrap_or(0)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn set_track_rating(request: RatingRequest) -> Result<u8, String> {
+    let _lock = lock_files();
+    save_rating(request)
+}
+
+/// `set_track_rating` for a caller that holds the lock.
+pub(crate) fn save_rating(request: RatingRequest) -> Result<u8, String> {
     let path = Path::new(&request.path);
     if request.stars > 5 {
         return Err("Rating must be 0 to 5 stars.".to_string());
@@ -227,6 +234,9 @@ pub(crate) fn set_track_rating(request: RatingRequest) -> Result<u8, String> {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("mp3"))
     {
         return Err("Star ratings can only be saved to MP3 files.".to_string());
+    }
+    if !path.is_file() {
+        return Err("Source file no longer exists.".to_string());
     }
     write_mp3_rating(path, request.stars).map_err(|e| format!("Could not save rating: {e}"))?;
     Ok(request.stars)
@@ -314,6 +324,7 @@ fn systemtime_to_epoch(ts: SystemTime) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::run_after_lock;
     use lofty::config::{ParseOptions, WriteOptions};
     use lofty::file::AudioFile;
     use lofty::id3::v2::PopularimeterFrame;
@@ -432,6 +443,17 @@ mod tests {
             .unwrap();
         write_mp3_rating(&path, 3).unwrap();
         assert_eq!(fs::metadata(&path).unwrap().created().unwrap(), created);
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_rating_waits_for_other_file_changes() {
+        let path = titled_mp3("wait-rating", 0);
+        let request = RatingRequest {
+            path: path.to_string_lossy().to_string(),
+            stars: 3,
+        };
+        assert_eq!(run_after_lock(|| set_track_rating(request)), Ok(3));
         fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 

@@ -22,7 +22,7 @@ const SKIP_TOP_LEVEL: [&str; 9] = [
 const MEDIA_EXTENSIONS: [&str; 6] = ["mp3", "m4a", "wav", "aiff", "flac", "ogg"];
 
 /// The two libraries; each has a fixed folder layout.
-#[derive(Deserialize, Clone, Copy, PartialEq, Debug)]
+#[derive(Deserialize, serde::Serialize, Clone, Copy, PartialEq, Debug)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Library {
     /// `Genre/Year/<file>`

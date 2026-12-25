@@ -2,6 +2,7 @@
 
 use crate::export::{export_groups, COMMERCIAL_FOLDER, FAVS_PLAYLIST};
 use crate::library::{is_valid_year, Library, TrackGroup};
+use crate::moves::lock_files;
 use crate::scan::SortedRequest;
 use crate::tags::file_stars;
 use rbl_db::write::{ImportOutcome, Writer, ATTRIBUTE_FOLDER, ATTRIBUTE_PLAYLIST, ROOT};
@@ -21,8 +22,9 @@ pub(crate) struct ExportDbResult {
     pub(crate) refused: Vec<String>,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn export_rekordbox_db(request: SortedRequest) -> Result<ExportDbResult, String> {
+    let _lock = lock_files();
     let root = PathBuf::from(&request.root);
     let (genres, groups) = export_groups(request.library, &root)?;
     let location = rbl_db::detect().map_err(|e| e.to_string())?;

@@ -7,26 +7,30 @@ use crate::library::{
 };
 use serde::{Deserialize, Serialize};
 use std::io::{self, ErrorKind};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::{fs, thread};
+use tokio::runtime::{Handle, RuntimeFlavor};
+use tokio::task::block_in_place;
 
 #[derive(Deserialize)]
 pub(crate) struct MovePlanRequest {
-    library: Library,
-    root: String,
-    source_path: String,
-    target_genre: String,
+    pub(crate) library: Library,
+    pub(crate) root: String,
+    pub(crate) source_path: String,
+    pub(crate) target_genre: String,
     /// Ignored for Commercial, which has no year folders.
-    year: String,
+    pub(crate) year: String,
 }
 
 #[derive(Serialize)]
 pub(crate) struct MovePlan {
-    target_dir: String,
-    target_path: String,
-    rename_candidate: String,
-    conflict: bool,
+    pub(crate) target_dir: String,
+    pub(crate) target_path: String,
+    pub(crate) rename_candidate: String,
+    pub(crate) conflict: bool,
 }
 
 #[derive(Deserialize)]
@@ -39,23 +43,23 @@ pub(crate) enum ConflictDecision {
 
 #[derive(Deserialize)]
 pub(crate) struct ExecuteMoveRequest {
-    source_path: String,
-    target_path: String,
-    rename_candidate: String,
-    conflict: bool,
-    decision: Option<ConflictDecision>,
+    pub(crate) source_path: String,
+    pub(crate) target_path: String,
+    pub(crate) rename_candidate: String,
+    pub(crate) conflict: bool,
+    pub(crate) decision: Option<ConflictDecision>,
 }
 
 #[derive(Serialize)]
 pub(crate) struct MoveResult {
-    status: String,
-    moved_to: Option<String>,
+    pub(crate) status: String,
+    pub(crate) moved_to: Option<String>,
 }
 
 #[derive(Deserialize)]
 pub(crate) struct UndoMoveRequest {
-    from_path: String,
-    to_path: String,
+    pub(crate) from_path: String,
+    pub(crate) to_path: String,
 }
 
 #[derive(Deserialize)]
@@ -68,6 +72,22 @@ pub(crate) struct DeleteTrackRequest {
 pub(crate) struct DeleteTrackResult {
     status: String,
     moved_to: Option<String>,
+}
+
+/// Held for the changes that move, rename, rate or export library files and for finishing and
+/// deleting a vinyl record. Add files and downloads don't take it: they only add files under free
+/// names. Not reentrant: take it in commands only.
+pub(crate) fn lock_files() -> MutexGuard<'static, ()> {
+    static FILES: Mutex<()> = Mutex::new(());
+    // It guards no data, so one left by a panic is as good as new.
+    let wait = || FILES.lock().unwrap_or_else(PoisonError::into_inner);
+    match Handle::try_current() {
+        // Commands wait on the runtime the phone server runs on, which must go on meanwhile.
+        Ok(runtime) if runtime.runtime_flavor() == RuntimeFlavor::MultiThread => {
+            block_in_place(wait)
+        }
+        _ => wait(),
+    }
 }
 
 #[tauri::command]
@@ -107,14 +127,24 @@ pub(crate) fn plan_move(request: MovePlanRequest) -> Result<MovePlan, String> {
     })
 }
 
-#[tauri::command]
+// async, like every command that takes the lock: waiting must not freeze the window.
+#[tauri::command(async)]
 pub(crate) fn execute_move(request: ExecuteMoveRequest) -> Result<MoveResult, String> {
+    let _lock = lock_files();
+    move_as_planned(request)
+}
+
+const APPEARED: &str = "A file with this name has just appeared in the target folder. Try again.";
+
+/// `execute_move` for a caller that holds the lock.
+pub(crate) fn move_as_planned(request: ExecuteMoveRequest) -> Result<MoveResult, String> {
     let source_path = PathBuf::from(&request.source_path);
     if !source_path.exists() {
         return Err("Source file no longer exists.".to_string());
     }
 
     let mut final_target = PathBuf::from(&request.target_path);
+    let mut overwrite = false;
     if request.conflict {
         match request.decision {
             Some(ConflictDecision::Skip) => {
@@ -123,11 +153,8 @@ pub(crate) fn execute_move(request: ExecuteMoveRequest) -> Result<MoveResult, St
                     moved_to: None,
                 })
             }
-            Some(ConflictDecision::Overwrite) => {
-                if final_target.exists() {
-                    fs::remove_file(&final_target).map_err(|e| e.to_string())?;
-                }
-            }
+            // The move replaces it, so a failed move leaves it in place.
+            Some(ConflictDecision::Overwrite) => overwrite = true,
             Some(ConflictDecision::Rename) => {
                 final_target = PathBuf::from(&request.rename_candidate);
             }
@@ -139,11 +166,29 @@ pub(crate) fn execute_move(request: ExecuteMoveRequest) -> Result<MoveResult, St
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
 
-    rename_with_retry(&source_path, &final_target).map_err(|e| e.to_string())?;
+    // The plan is older than this move: a file may have appeared at the target since.
+    if !overwrite && is_taken(&source_path, &final_target).map_err(|e| e.to_string())? {
+        return Err(APPEARED.to_string());
+    }
+    move_file(&source_path, &final_target, overwrite).map_err(|e| match e.kind() {
+        ErrorKind::AlreadyExists => APPEARED.to_string(),
+        _ => e.to_string(),
+    })?;
     Ok(MoveResult {
         status: "moved".to_string(),
         moved_to: Some(final_target.to_string_lossy().to_string()),
     })
+}
+
+/// Whether another file than `source` is at `target`; another spelling of its own name is not one.
+fn is_taken(source: &Path, target: &Path) -> io::Result<bool> {
+    let there = match fs::symlink_metadata(target) {
+        Ok(there) => there,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error),
+    };
+    let source = fs::symlink_metadata(source)?;
+    Ok((there.dev(), there.ino()) != (source.dev(), source.ino()))
 }
 
 /// The other library's incoming folder; `found` is what `other_library` says about it.
@@ -174,6 +219,7 @@ pub(crate) fn move_to_other_library(
     other_root: Option<String>,
     path: String,
 ) -> Result<MoveResult, String> {
+    let _lock = lock_files();
     let source = PathBuf::from(&path);
     let incoming = find_incoming_dir(Path::new(&root))?;
     let resolved = fs::canonicalize(&source).map_err(|_| "Source file no longer exists.")?;
@@ -197,6 +243,7 @@ pub(crate) fn move_to_other_library(
 // async: a linked genre folder can be on another disk, so the move may copy the file.
 #[tauri::command(async)]
 pub(crate) fn move_to_incoming(root: String, path: String) -> Result<MoveResult, String> {
+    let _lock = lock_files();
     let (root, source) = (Path::new(&root), Path::new(&path));
     if !source.is_file() {
         return Err("Source file no longer exists.".to_string());
@@ -223,6 +270,12 @@ pub(crate) fn move_to_incoming(root: String, path: String) -> Result<MoveResult,
 // async: moving back from another disk copies the file, so it must not block the window.
 #[tauri::command(async)]
 pub(crate) fn undo_move(request: UndoMoveRequest) -> Result<bool, String> {
+    let _lock = lock_files();
+    revert_move(request)
+}
+
+/// `undo_move` for a caller that holds the lock.
+pub(crate) fn revert_move(request: UndoMoveRequest) -> Result<bool, String> {
     let from = PathBuf::from(&request.from_path);
     let to = PathBuf::from(&request.to_path);
     if !from.try_exists().map_err(|e| e.to_string())? {
@@ -245,12 +298,17 @@ pub(crate) fn undo_move(request: UndoMoveRequest) -> Result<bool, String> {
 }
 
 pub(crate) fn rename_with_retry(source: &Path, target: &Path) -> std::io::Result<()> {
+    move_file(source, target, false)
+}
+
+/// `replace`: a file at `target` may give way, also when the move has to copy.
+fn move_file(source: &Path, target: &Path, replace: bool) -> io::Result<()> {
     for attempt in 0..6 {
         match fs::rename(source, target) {
             Ok(()) => return Ok(()),
             // EXDEV: source and target are on different disks.
             Err(error) if error.raw_os_error() == Some(18) => {
-                return move_across_disks(source, target)
+                return move_across_disks(source, target, replace)
             }
             Err(error)
                 if attempt < 5
@@ -265,8 +323,8 @@ pub(crate) fn rename_with_retry(source: &Path, target: &Path) -> std::io::Result
 }
 
 /// Copies, then removes the original, which stays untouched until the whole copy is in place.
-fn move_across_disks(source: &Path, target: &Path) -> io::Result<()> {
-    copy_into_place(source, target)?;
+fn move_across_disks(source: &Path, target: &Path, replace: bool) -> io::Result<()> {
+    place_copy(source, target, replace)?;
     // Puts the new name on disk before the old one goes; not every file system can.
     if let Some(parent) = target.parent() {
         let _ = fs::File::open(parent).and_then(|dir| dir.sync_all());
@@ -274,7 +332,10 @@ fn move_across_disks(source: &Path, target: &Path) -> io::Result<()> {
     match fs::remove_file(source) {
         // Already gone: the copy is then the only one and has to stay.
         Err(error) if error.kind() != ErrorKind::NotFound => {
-            let _ = fs::remove_file(target);
+            // A copy that replaced a file stays: removing it would leave neither.
+            if !replace {
+                let _ = fs::remove_file(target);
+            }
             Err(error)
         }
         _ => Ok(()),
@@ -284,13 +345,17 @@ fn move_across_disks(source: &Path, target: &Path) -> io::Result<()> {
 /// Copies to a hidden file that takes the name `target` only once it is complete and on disk.
 /// A failure leaves neither, and a file already at `target` stays.
 pub(crate) fn copy_into_place(source: &Path, target: &Path) -> io::Result<()> {
+    place_copy(source, target, false)
+}
+
+fn place_copy(source: &Path, target: &Path, replace: bool) -> io::Result<()> {
     let partial = partial_path(target);
     let placed = copy_to_partial(source, &partial)
         .and_then(|()| fs::File::open(&partial)?.sync_all())
         .and_then(|()| {
             // shortcut: a file created between this check and the rename is replaced;
             // std has no exclusive rename, use renamex_np(RENAME_EXCL) if that ever matters.
-            if target.try_exists()? {
+            if !replace && target.try_exists()? {
                 return Err(io::Error::new(
                     ErrorKind::AlreadyExists,
                     "a file with this name appeared at the target",
@@ -407,7 +472,8 @@ mod tests {
     use crate::library::{genre_year_tracks, Library};
     use crate::scan::{library_mp3s, scan_library, ScanRequest};
     use crate::tags::file_stars;
-    use crate::test_support::{temp_library, text, write_mp3};
+    use crate::tags::{set_track_rating, RatingRequest};
+    use crate::test_support::{run_after_lock, temp_library, text, write_mp3};
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
 
@@ -460,7 +526,7 @@ mod tests {
             .unwrap();
         let content = fs::read(&source).unwrap();
 
-        move_across_disks(&source, &target).unwrap();
+        move_across_disks(&source, &target, false).unwrap();
 
         assert!(!source.exists());
         assert_eq!(fs::read(&target).unwrap(), content);
@@ -482,14 +548,14 @@ mod tests {
         // The target folder can't be written.
         fs::create_dir_all(base.join("locked")).unwrap();
         set_mode("locked", 0o555);
-        assert!(move_across_disks(&source, &base.join("locked/x.mp3")).is_err());
+        assert!(move_across_disks(&source, &base.join("locked/x.mp3"), false).is_err());
         set_mode("locked", 0o755);
         unchanged();
         assert!(names(&base.join("locked")).is_empty());
 
         // A file appeared at the target meanwhile.
         fs::write(base.join("taken/x.mp3"), "other").unwrap();
-        assert!(move_across_disks(&source, &base.join("taken/x.mp3")).is_err());
+        assert!(move_across_disks(&source, &base.join("taken/x.mp3"), false).is_err());
         unchanged();
         assert_eq!(fs::read(base.join("taken/x.mp3")).unwrap(), b"other");
         assert_eq!(names(&base.join("taken")), ["x.mp3"]);
@@ -497,7 +563,7 @@ mod tests {
         // The original can't be removed: no second copy stays behind.
         fs::create_dir_all(base.join("b")).unwrap();
         set_mode("a", 0o555);
-        assert!(move_across_disks(&source, &base.join("b/x.mp3")).is_err());
+        assert!(move_across_disks(&source, &base.join("b/x.mp3"), false).is_err());
         set_mode("a", 0o755);
         unchanged();
         assert!(names(&base.join("b")).is_empty());
@@ -773,6 +839,228 @@ mod tests {
         assert!(root.join("Pop/x.mp3").is_file() && base.join("outside.mp3").is_file());
         assert_eq!(names(&root.join("00 New")), ["y.mp3"]);
         fs::remove_dir_all(base).unwrap();
+    }
+
+    fn execute(
+        root: &Path,
+        source: &str,
+        target: &str,
+        rename: &str,
+        decision: Option<ConflictDecision>,
+    ) -> Result<Option<String>, String> {
+        execute_move(ExecuteMoveRequest {
+            source_path: text(&root.join(source)),
+            target_path: text(&root.join(target)),
+            rename_candidate: text(&root.join(rename)),
+            conflict: decision.is_some(),
+            decision,
+        })
+        .map(|result| result.moved_to)
+    }
+
+    const JUST_APPEARED: &str =
+        "A file with this name has just appeared in the target folder. Try again.";
+
+    #[test]
+    fn a_file_that_appeared_at_the_target_is_not_replaced() {
+        let root = temp_library("appeared", &["00 New/x.mp3"]);
+        fs::create_dir_all(root.join("Pop")).unwrap();
+        fs::write(root.join("Pop/x.mp3"), "appeared").unwrap();
+        fs::write(root.join("Pop/x (1).mp3"), "also").unwrap();
+        let content = fs::read(root.join("00 New/x.mp3")).unwrap();
+
+        for decision in [None, Some(ConflictDecision::Rename)] {
+            assert_eq!(
+                execute(
+                    &root,
+                    "00 New/x.mp3",
+                    "Pop/x.mp3",
+                    "Pop/x (1).mp3",
+                    decision
+                ),
+                Err(JUST_APPEARED.to_string())
+            );
+            assert_eq!(fs::read(root.join("00 New/x.mp3")).unwrap(), content);
+            assert_eq!(fs::read(root.join("Pop/x.mp3")).unwrap(), b"appeared");
+            assert_eq!(fs::read(root.join("Pop/x (1).mp3")).unwrap(), b"also");
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_chosen_overwrite_or_rename_moves_and_so_does_a_move_onto_the_same_file() {
+        let root = temp_library("chosen", &["00 New/x.mp3", "00 New/y.mp3"]);
+        fs::create_dir_all(root.join("Pop")).unwrap();
+        fs::write(root.join("Pop/x.mp3"), "old").unwrap();
+        fs::write(root.join("Pop/y.mp3"), "old").unwrap();
+        let content = fs::read(root.join("00 New/x.mp3")).unwrap();
+        let read = |path: &str| fs::read(root.join(path)).unwrap();
+
+        let rename = Some(ConflictDecision::Rename);
+        execute(&root, "00 New/y.mp3", "Pop/y.mp3", "Pop/y (1).mp3", rename).unwrap();
+        assert_eq!(
+            (read("Pop/y.mp3"), read("Pop/y (1).mp3")),
+            (b"old".to_vec(), content.clone())
+        );
+
+        let overwrite = Some(ConflictDecision::Overwrite);
+        execute(
+            &root,
+            "00 New/x.mp3",
+            "Pop/x.mp3",
+            "Pop/x (1).mp3",
+            overwrite,
+        )
+        .unwrap();
+        assert_eq!(read("Pop/x.mp3"), content);
+        assert!(!root.join("00 New/x.mp3").exists());
+
+        // Under its own name or another case spelling, whatever the answer to the conflict was.
+        for (from, to, decision) in [
+            ("Pop/x.mp3", "Pop/x.mp3", None),
+            ("Pop/x.mp3", "Pop/X.mp3", None),
+            ("Pop/X.mp3", "Pop/x.mp3", Some(ConflictDecision::Overwrite)),
+        ] {
+            execute(&root, from, to, to, decision).unwrap();
+            assert_eq!(read(to), content);
+            assert!(names(&root.join("Pop")).contains(&to[4..].to_string()));
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_failed_overwrite_keeps_both_files() {
+        let root = temp_library("overwrite-fail", &["a/x.mp3"]);
+        fs::create_dir_all(root.join("Pop")).unwrap();
+        fs::write(root.join("Pop/x.mp3"), "old").unwrap();
+        let set_mode =
+            |mode| fs::set_permissions(root.join("a"), fs::Permissions::from_mode(mode)).unwrap();
+
+        set_mode(0o555);
+        let overwrite = Some(ConflictDecision::Overwrite);
+        let result = execute(&root, "a/x.mp3", "Pop/x.mp3", "Pop/x.mp3", overwrite);
+        set_mode(0o755);
+
+        assert!(result.is_err());
+        assert!(root.join("a/x.mp3").is_file());
+        assert_eq!(fs::read(root.join("Pop/x.mp3")).unwrap(), b"old");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn an_overwrite_on_another_disk_replaces_the_target() {
+        let base = temp_library("across-over", &["a/x.mp3"]);
+        fs::create_dir_all(base.join("b")).unwrap();
+        fs::write(base.join("b/x.mp3"), "old").unwrap();
+        let content = fs::read(base.join("a/x.mp3")).unwrap();
+
+        move_across_disks(&base.join("a/x.mp3"), &base.join("b/x.mp3"), true).unwrap();
+
+        assert!(!base.join("a/x.mp3").exists());
+        assert_eq!(fs::read(base.join("b/x.mp3")).unwrap(), content);
+        assert_eq!(names(&base.join("b")), ["x.mp3"]);
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn an_overwrite_on_another_disk_whose_original_stays_keeps_the_new_file() {
+        let base = temp_library("across-over-stuck", &["a/x.mp3"]);
+        fs::create_dir_all(base.join("b")).unwrap();
+        fs::write(base.join("b/x.mp3"), "old").unwrap();
+        let content = fs::read(base.join("a/x.mp3")).unwrap();
+        let set_mode =
+            |mode| fs::set_permissions(base.join("a"), fs::Permissions::from_mode(mode)).unwrap();
+
+        set_mode(0o555);
+        let result = move_across_disks(&base.join("a/x.mp3"), &base.join("b/x.mp3"), true);
+        set_mode(0o755);
+
+        assert!(result.is_err());
+        assert_eq!(fs::read(base.join("a/x.mp3")).unwrap(), content);
+        assert_eq!(fs::read(base.join("b/x.mp3")).unwrap(), content);
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn waiting_for_the_lock_leaves_the_runtime_working() {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .build()
+            .unwrap();
+        let held = lock_files();
+        let waiting: Vec<_> = (0..4)
+            .map(|_| runtime.spawn(async { drop(lock_files()) }))
+            .collect();
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let (ran, probe) = std::sync::mpsc::channel();
+        runtime.spawn(async move { ran.send(()) });
+
+        let answered = probe.recv_timeout(std::time::Duration::from_secs(2));
+
+        drop(held);
+        for task in waiting {
+            runtime.block_on(task).unwrap();
+        }
+        assert!(answered.is_ok(), "no worker was free");
+    }
+
+    #[test]
+    fn a_planned_move_waits_for_other_file_changes() {
+        let root = temp_library("wait-move", &["00 New/x.mp3"]);
+        run_after_lock(|| execute(&root, "00 New/x.mp3", "Pop/x.mp3", "Pop/x.mp3", None)).unwrap();
+        assert!(root.join("Pop/x.mp3").is_file());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn an_undo_waits_for_other_file_changes() {
+        let root = temp_library("wait-undo", &["Pop/x.mp3"]);
+        let request = UndoMoveRequest {
+            from_path: text(&root.join("Pop/x.mp3")),
+            to_path: text(&root.join("00 New/x.mp3")),
+        };
+        assert_eq!(run_after_lock(|| undo_move(request)), Ok(true));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_move_to_the_other_library_waits_for_other_file_changes() {
+        let base = two_libraries("wait-across", &["e/00_NEW_IN/x.mp3"]);
+        run_after_lock(|| to_other(&base, Library::Electronic, "e/00_NEW_IN/x.mp3")).unwrap();
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn a_move_back_to_incoming_waits_for_other_file_changes() {
+        let root = temp_library("wait-back", &["Pop/x.mp3"]);
+        fs::create_dir_all(root.join("00 New")).unwrap();
+        run_after_lock(|| to_incoming(&root, "Pop/x.mp3")).unwrap();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_track_rated_and_moved_at_once_exists_once() {
+        for round in 0..50 {
+            let root = temp_library("race", &["00 New/x.mp3"]);
+            let source = text(&root.join("00 New/x.mp3"));
+            let (rated, moved) = std::thread::scope(|scope| {
+                let rating = scope.spawn(|| {
+                    set_track_rating(RatingRequest {
+                        path: source.clone(),
+                        stars: 4,
+                    })
+                });
+                let moved = execute(&root, "00 New/x.mp3", "Pop/x.mp3", "Pop/x.mp3", None);
+                (rating.join().unwrap(), moved)
+            });
+            moved.unwrap();
+            assert!(!root.join("00 New/x.mp3").exists(), "round {round}");
+            match rated {
+                Ok(_) => assert_eq!(file_stars(&root.join("Pop/x.mp3")), 4),
+                Err(error) => assert_eq!(error, "Source file no longer exists."),
+            }
+            fs::remove_dir_all(root).unwrap();
+        }
     }
 
     fn names(dir: &Path) -> Vec<String> {

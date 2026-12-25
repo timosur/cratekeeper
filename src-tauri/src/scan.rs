@@ -13,14 +13,14 @@ use walkdir::WalkDir;
 
 #[derive(Serialize)]
 pub(crate) struct ScanResult {
-    tracks: Vec<TrackInfo>,
-    genres: Vec<String>,
+    pub(crate) tracks: Vec<TrackInfo>,
+    pub(crate) genres: Vec<String>,
     incoming_path: String,
 }
 
 #[derive(Deserialize)]
 pub(crate) struct ScanRequest {
-    root: String,
+    pub(crate) root: String,
 }
 
 /// For commands that depend on the folder layout.

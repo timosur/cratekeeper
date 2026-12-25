@@ -1,7 +1,7 @@
 //! The finished vinyls in the library.
 
 use crate::library::INCOMING_CANDIDATES;
-use crate::moves::unique_candidate;
+use crate::moves::{lock_files, unique_candidate};
 use crate::tags::file_stars;
 use crate::vinyl::drafts::valid_id;
 use crate::vinyl::{library_vinyl_files, strip_vinyl_prefix};
@@ -222,6 +222,7 @@ pub(crate) fn fill_from_rekordbox(
 #[tauri::command(async)]
 pub(crate) fn vinyl_delete_record(root: String, id: String) -> Result<usize, String> {
     valid_id(&id)?;
+    let _lock = lock_files();
     let root = PathBuf::from(root);
     let id_number: u32 = id
         .parse()

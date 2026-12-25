@@ -3,6 +3,7 @@ mod export;
 mod intake;
 mod library;
 mod moves;
+mod phone;
 mod release_year;
 mod scan;
 mod tags;
@@ -25,6 +26,7 @@ pub fn run() {
                         .build(),
                 )?;
             }
+            phone::setup(app)?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -68,7 +70,11 @@ pub fn run() {
             vinyl::records::vinyl_records,
             vinyl::records::vinyl_delete_record,
             vinyl::stickers::vinyl_stickers,
-            vinyl::stickers::vinyl_mark_printed
+            vinyl::stickers::vinyl_mark_printed,
+            phone::phone_configure,
+            phone::phone_state,
+            phone::phone_pair_code,
+            phone::phone_unpair_all
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
