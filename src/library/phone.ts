@@ -75,14 +75,19 @@ export async function turnPhone(on: boolean) {
 
 export async function pairPhone() {
   try {
-    const code = await invoke<string>('phone_pair_code')
-    update({ code, message: '' })
-    setTimeout(() => {
-      if (phone.code === code) update({ code: '' })
-    }, CODE_LIFETIME)
+    // The code itself comes with the event, as one asked for in the shell does.
+    await invoke('phone_pair_code')
   } catch (error) {
     update({ message: String(error) })
   }
+}
+
+let hiding: ReturnType<typeof setTimeout> | undefined
+/** There is a new code, from the button or the shell; the one before is no longer valid. */
+export function showCode(code: string) {
+  update({ code, message: '' })
+  clearTimeout(hiding)
+  hiding = setTimeout(() => update({ code: '' }), CODE_LIFETIME)
 }
 
 export async function unpairPhones() {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { beforeEach, mock, test } from 'node:test'
-import { configurePhone, getPhone, refreshPhone, pairingEnded, pairPhone, turnPhone, unpairPhones, watchPhone } from './phone.ts'
+import { configurePhone, getPhone, refreshPhone, pairingEnded, pairPhone, showCode, turnPhone, unpairPhones, watchPhone } from './phone.ts'
 
 type Call = { command: string; args: Record<string, unknown> }
 
@@ -12,7 +12,10 @@ function mockBackend({ portTaken = false, phones = 0 } = {}) {
       __TAURI_INTERNALS__: {
         invoke: async (command: string, args: Record<string, unknown>) => {
           calls.push({ command, args })
-          if (command === 'phone_pair_code') return '042137'
+          if (command === 'phone_pair_code') {
+            showCode('042137')
+            return '042137'
+          }
           if (command === 'phone_configure' && args.enabled && portTaken) throw 'Port 4710 is used by another program.'
           const on = command === 'phone_configure' ? args.enabled === true : !portTaken
           return { on, url: on ? 'http://192.168.1.20:4710' : null, phones: command === 'phone_unpair_all' ? 0 : phones }
@@ -100,6 +103,19 @@ void test('the code is hidden once it is guessed too often, too old, or the phon
   await pairPhone()
   await unpairPhones()
   assert.deepEqual([getPhone().code, getPhone().phones], ['', 0])
+})
+
+void test('a code asked for in the shell replaces the shown one and has its own five minutes', async () => {
+  mockBackend()
+  await configurePhone()
+  await pairPhone()
+  mock.timers.tick(4 * 60 * 1000)
+  showCode('555555')
+  assert.equal(getPhone().code, '555555')
+  mock.timers.tick(5 * 60 * 1000 - 1)
+  assert.equal(getPhone().code, '555555')
+  mock.timers.tick(1)
+  assert.equal(getPhone().code, '')
 })
 
 void test('the address is read again, and a shown code and message stay', async () => {

@@ -109,6 +109,14 @@ Phone access is on until you turn it off under **Settings → Phone** (`⌘,`) w
 3. Open the address in the phone's browser and add the page to the home screen.
 4. Open it from the home screen. On the Mac click **Pair a phone**, type the six digits on the phone and tap **Pair**.
 
+To get a code in the shell instead, while phone access is on:
+
+```bash
+nc -U ~/Library/Application\ Support/timosur.genre-sorter/phone.sock
+```
+
+It prints a new code, which also shows in Settings and replaces the one before. Only your own macOS user can ask for it.
+
 ### Sort on the phone
 
 Switch between **Electronic** and **Commercial** at the top. The page shows one incoming track at a time, with **Previous** and **Next**, and plays it.

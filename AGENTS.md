@@ -23,7 +23,7 @@ macOS app (Tauri 2: Rust in `src-tauri/`, React in `src/`) that sorts a DJ's mus
 | Vinyl: Discogs, drafts and IDs, snippets, recording, finishing, records, stickers | one file each in `src-tauri/src/vinyl/` |
 | Get music: the Spotify playlist / Bandcamp lookup / Add files | `src-tauri/src/intake/spotify.rs` / `bandcamp.rs` / `files.rs` in the same folder |
 | NAS backup | `src-tauri/src/backup.rs` |
-| Phone access: server, limits, commands and who gets in / pairing / serving the page | `src-tauri/src/phone/mod.rs` / `pairing.rs` / `page.rs` in the same folder |
+| Phone access: server, limits, commands and who gets in / pairing / a code for the shell / serving the page | `src-tauri/src/phone/mod.rs` / `pairing.rs` / `shell.rs` / `page.rs` in the same folder |
 | Phone access: list and audio / rate, move, trash and the `phone-change` event / undo | `src-tauri/src/phone/api.rs` / `changes.rs` / `undo.rs` in the same folder |
 | The phone's page / its screen / its state, with tests | `phone.html` / `src/phone/PhoneApp.tsx` / `src/phone/session.ts` |
 | Phone card's state in the window / showing what a phone did | `src/library/phone.ts` / `showPhoneChange` in `src/library/libraryActions.ts` |

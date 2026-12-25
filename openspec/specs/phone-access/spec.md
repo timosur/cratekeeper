@@ -34,7 +34,7 @@ Settings SHALL have a "Phone" card that turns phone access on and off for both l
 - **THEN** phone access stays off and the card says "Port 4710 is used by another program. Quit it and turn phone access on again."
 
 ### Requirement: Pair a phone
-A phone SHALL get access only by entering a six-digit code that the Mac shows after a click on "Pair a phone". A code SHALL work once, for 5 minutes, and SHALL stop working after 5 wrong entries.
+A phone SHALL get access only by entering a six-digit code that the Mac shows after a click on "Pair a phone" or hands out in the shell. A code SHALL work once, for 5 minutes, and SHALL stop working after 5 wrong entries.
 
 #### Scenario: Right code
 - **WHEN** the user enters the shown code on the phone
@@ -47,6 +47,17 @@ A phone SHALL get access only by entering a six-digit code that the Mac shows af
 #### Scenario: Code no longer valid
 - **WHEN** a code is entered that was used, is older than 5 minutes or had 5 wrong entries, or when no code is shown on the Mac
 - **THEN** the phone says "This code is no longer valid. Click Pair a phone on the Mac for a new one."
+
+### Requirement: Pairing code in the shell
+While phone access is on, the Mac user who runs the app SHALL be able to get a new pairing code in the shell. Other users and the network SHALL NOT. The code SHALL follow the same rules as one from "Pair a phone" and replace the one before.
+
+#### Scenario: Code asked for
+- **WHEN** the user runs the command from `README.md`
+- **THEN** it prints a six-digit code that pairs a phone, and the Phone card shows the same code
+
+#### Scenario: Phone access off
+- **WHEN** phone access is off or the app is closed
+- **THEN** the command prints no code
 
 ### Requirement: Remove paired phones
 The Phone card SHALL show how many phones are paired and SHALL offer "Unpair all", which takes effect at once.

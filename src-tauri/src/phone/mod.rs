@@ -4,6 +4,7 @@ mod api;
 mod changes;
 mod page;
 mod pairing;
+mod shell;
 mod undo;
 
 use crate::library::Library;
@@ -22,7 +23,7 @@ use pairing::{Pairing, Refused};
 use serde::{Deserialize, Serialize};
 use std::io::{self, ErrorKind};
 use std::net::{IpAddr, SocketAddr, UdpSocket};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 use tauri::async_runtime::{spawn, spawn_blocking, JoinHandle};
@@ -60,6 +61,8 @@ struct Shared {
     /// What phones can undo, one per library.
     history: [Mutex<History>; 2],
     assets: page::Assets,
+    /// There is a new code, from the window or the shell; the one shown before is no longer valid.
+    code_shown: Box<dyn Fn(&str) + Send + Sync>,
     /// The shown code is gone: `true` if a phone paired with it, `false` if it was guessed or too old.
     code_ended: Box<dyn Fn(bool) + Send + Sync>,
     /// A phone changed a library's files.
@@ -70,6 +73,12 @@ impl Shared {
     // Pairing never leaves itself half changed, so a lock left by a panic is still good.
     fn pairing(&self) -> MutexGuard<'_, Pairing> {
         self.pairing.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn new_code(&self) -> Result<String, String> {
+        let code = self.pairing().new_code(Instant::now())?;
+        (self.code_shown)(&code);
+        Ok(code)
     }
 
     fn roots(&self) -> Roots {
@@ -103,14 +112,18 @@ struct Server {
     stop: watch::Sender<()>,
     /// Ends once the listening socket is closed.
     accepting: JoinHandle<()>,
+    /// Hands out codes to the shell; `None` if its socket couldn't be opened.
+    shell: Option<JoinHandle<()>>,
 }
 
 impl Server {
     /// Returns once nothing listens. Requests already running still finish.
     async fn stop(self) {
         drop(self.stop);
-        if let Err(error) = self.accepting.await {
-            log::error!("phone server: {error}");
+        for task in std::iter::once(self.accepting).chain(self.shell) {
+            if let Err(error) = task.await {
+                log::error!("phone server: {error}");
+            }
         }
     }
 }
@@ -329,7 +342,11 @@ pub(crate) struct PhoneState {
 
 /// Wires phone access to the app: its web files, its data folder and the events the window hears.
 pub(crate) fn setup(app: &tauri::App) -> tauri::Result<()> {
-    let (pairing, changes) = (app.handle().clone(), app.handle().clone());
+    let (codes, pairing, changes) = (
+        app.handle().clone(),
+        app.handle().clone(),
+        app.handle().clone(),
+    );
     let assets = app.asset_resolver();
     app.manage(Phone::new(
         &app.path().app_data_dir()?,
@@ -338,6 +355,12 @@ pub(crate) fn setup(app: &tauri::App) -> tauri::Result<()> {
             assets
                 .get(path.into())
                 .map(|asset| (asset.bytes, asset.mime_type))
+        },
+        move |code| {
+            // Without the error's details: they could hold the code.
+            if codes.emit("phone-code", code).is_err() {
+                log::error!("phone-code event failed");
+            }
         },
         move |paired| {
             if let Err(error) = pairing.emit("phone-pairing", paired) {
@@ -358,6 +381,8 @@ pub(crate) struct Phone {
     /// Held while starting and stopping, so concurrent calls leave one server.
     server: tauri::async_runtime::Mutex<Option<Server>>,
     shared: Arc<Shared>,
+    /// Where the shell gets a code.
+    socket: PathBuf,
     port: u16,
     allow: fn(IpAddr) -> bool,
     limits: Limits,
@@ -368,6 +393,7 @@ impl Phone {
         data_dir: &Path,
         port: u16,
         assets: impl Fn(&str) -> Option<page::Asset> + Send + Sync + 'static,
+        code_shown: impl Fn(&str) + Send + Sync + 'static,
         code_ended: impl Fn(bool) + Send + Sync + 'static,
         changed: impl Fn(PhoneChange) + Send + Sync + 'static,
     ) -> Phone {
@@ -378,9 +404,11 @@ impl Phone {
                 roots: Default::default(),
                 history: Default::default(),
                 assets: Box::new(assets),
+                code_shown: Box::new(code_shown),
                 code_ended: Box::new(code_ended),
                 changed: Box::new(changed),
             }),
+            socket: data_dir.join("phone.sock"),
             port,
             allow: is_local,
             limits: LIMITS,
@@ -426,10 +454,10 @@ impl Phone {
     }
 
     async fn start(&self) -> Result<Server, String> {
-        let shared = self.shared.clone();
+        let (shared, socket) = (self.shared.clone(), self.socket.clone());
         let (wanted, allow, limits) = (self.port, self.allow, self.limits);
         // On the runtime, which the listener has to be created on.
-        spawn(async move { listen(shared, wanted, allow, limits) })
+        spawn(async move { listen(shared, socket, wanted, allow, limits) })
             .await
             .map_err(|e| failed(&e))?
     }
@@ -440,7 +468,7 @@ impl Phone {
         if server.is_none() {
             return Err("Turn phone access on first.".into());
         }
-        self.shared.pairing().new_code(Instant::now())
+        self.shared.new_code()
     }
 
     async fn unpair_all(&self) -> Result<PhoneState, String> {
@@ -459,6 +487,7 @@ fn failed(error: &dyn std::fmt::Display) -> String {
 /// Binds the port and serves it. Must run on the async runtime.
 fn listen(
     shared: Arc<Shared>,
+    socket: PathBuf,
     wanted: u16,
     allow: fn(IpAddr) -> bool,
     limits: Limits,
@@ -476,11 +505,25 @@ fn listen(
     let listener = TcpListener::from_std(listener).map_err(|e| failed(&e))?;
     let port = listener.local_addr().map_err(|e| failed(&e))?.port();
     let (stop, stopped) = watch::channel(());
+    // The window can still show a code, so the phone works without it.
+    let shell = match shell::open(&socket) {
+        Ok(codes) => Some(spawn(shell::hand_out(
+            codes,
+            socket,
+            shared.clone(),
+            stopped.clone(),
+        ))),
+        Err(error) => {
+            log::error!("socket for pairing codes: {error}");
+            None
+        }
+    };
     let router = router(shared, limits.body);
     Ok(Server {
         port,
         stop,
         accepting: spawn(accept(listener, allow, limits, router, stopped)),
+        shell,
     })
 }
 
@@ -534,18 +577,26 @@ mod tests {
 
     /// Port 0 lets the system pick a free one.
     pub(super) fn phone(name: &str) -> (Phone, Arc<AtomicUsize>) {
+        let (phone, paired, _) = phone_in(&temp_root(name));
+        (phone, paired)
+    }
+
+    /// Also counts the phones that paired and lists the codes the window was told.
+    pub(super) fn phone_in(dir: &Path) -> (Phone, Arc<AtomicUsize>, Arc<Mutex<Vec<String>>>) {
         let paired = Arc::new(AtomicUsize::new(0));
-        let count = paired.clone();
+        let shown = Arc::new(Mutex::new(Vec::new()));
+        let (count, codes) = (paired.clone(), shown.clone());
         let phone = Phone::new(
-            &temp_root(name),
+            dir,
             0,
             bundle,
+            move |code| codes.lock().unwrap().push(code.to_string()),
             move |was_paired| {
                 count.fetch_add(usize::from(was_paired), Ordering::SeqCst);
             },
             |_| {},
         );
-        (phone, paired)
+        (phone, paired, shown)
     }
 
     pub(super) fn configure(
@@ -668,7 +719,14 @@ mod tests {
     fn a_taken_port_keeps_phone_access_off() {
         let other = std::net::TcpListener::bind("0.0.0.0:0").unwrap();
         let port = other.local_addr().unwrap().port();
-        let phone = Phone::new(&temp_root("port-taken"), port, bundle, |_| {}, |_| {});
+        let phone = Phone::new(
+            &temp_root("port-taken"),
+            port,
+            bundle,
+            |_| {},
+            |_| {},
+            |_| {},
+        );
         let Err(message) = configure(&phone, true, "/a") else {
             panic!("started on a taken port");
         };

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DuplicatesPage } from './screens/DuplicatesPage'
 import { LibraryPage } from './screens/LibraryPage'
 import { MusicPage } from './screens/music/MusicPage'
-import { configurePhone, pairingEnded } from './library/phone'
+import { configurePhone, pairingEnded, showCode } from './library/phone'
 import { addFiles, deleteLibraryTrack, downloadTrack, showsLibrary, showPhoneChange, type PhoneChange, exportDb, exportXml, rateUnrated, undoLast, moveBackToSorting, rateLibraryTrack } from './library/libraryActions'
 import type { LibraryContext, SetStatus } from './library/libraryContext'
 import { PrintStickers } from './screens/vinyl/PrintStickers'
@@ -312,6 +312,7 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
 function usePhoneAccess() {
   useEffect(() => {
     const unlisten = [
+      listen<string>('phone-code', (event) => showCode(event.payload)),
       listen<boolean>('phone-pairing', (event) => void pairingEnded(event.payload)),
       listen<PhoneChange>('phone-change', (event) => showPhoneChange(event.payload)),
     ]
