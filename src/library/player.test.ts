@@ -135,6 +135,33 @@ void test('another player starting pauses the queue and keeps it', () => {
   assert.notEqual(on.player.getState().queue, null)
 })
 
+void test('the bar hides when another player starts and is back when the queue plays again', () => {
+  const on = setup()
+  const shown = () => showsBar(on.player.getState())
+  on.player.start(['A', 'B'].map(item), 0)
+  on.doc.emit('play', {})
+  assert.equal(shown(), false)
+  on.player.togglePlay()
+  assert.equal(shown(), true)
+  on.player.giveWay()
+  assert.equal(on.player.getState().playing, false)
+  assert.equal(shown(), false)
+  on.player.start(['C'].map(item), 0)
+  assert.equal(shown(), true)
+})
+
+void test('hiding the bar keeps the queue playing, and it stays hidden for the next track', () => {
+  const on = setup()
+  on.player.start(['A', 'B'].map(item), 0)
+  on.player.hideBar()
+  on.el.emit('ended')
+  assert.equal(on.playing(), 'B.mp3')
+  assert.equal(on.player.getState().playing, true)
+  assert.equal(showsBar(on.player.getState()), false)
+  on.player.showBar()
+  assert.equal(showsBar(on.player.getState()), true)
+})
+
 void test("on the phone the queue has an element of its own, so Sort's player can't pause it", () => {
   const made: Fake[] = []
   class Recorded extends Fake {

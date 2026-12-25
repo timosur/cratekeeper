@@ -9,7 +9,7 @@ import { CoverImage } from '../shared/CoverCell'
 import { drawBands, type Waveform } from '../shared/waveform'
 import styles from './NowPlaying.module.css'
 
-/** The queue's track with its controls, under every screen while a queue exists. */
+/** The queue's track with its controls, under every screen while a queue exists and the bar isn't hidden. */
 export function NowPlaying({ library, setStatus }: { library: LibraryTrack[] | null; setStatus: SetStatus }) {
   const player = getPlayer()
   const state = useSyncExternalStore(player.subscribe, player.getState)
@@ -20,6 +20,7 @@ export function NowPlaying({ library, setStatus }: { library: LibraryTrack[] | n
   const [bands, setBands] = useState<Uint8Array>(new Uint8Array())
   const track = queue && current(queue)
   const path = track?.path
+  const shown = showsBar(state)
 
   // The queue belongs to the library on screen: it ends with these screens, and skips what the library lost.
   useEffect(() => () => player.stop(), [player])
@@ -47,7 +48,7 @@ export function NowPlaying({ library, setStatus }: { library: LibraryTrack[] | n
     const observer = new ResizeObserver(draw)
     observer.observe(canvas)
     return () => observer.disconnect()
-  }, [bands, path])
+  }, [bands, path, shown])
 
   useEffect(() => {
     const media = player.media
@@ -58,9 +59,9 @@ export function NowPlaying({ library, setStatus }: { library: LibraryTrack[] | n
     update()
     media.addEventListener('timeupdate', update)
     return () => media.removeEventListener('timeupdate', update)
-  }, [player, path, upcoming])
+  }, [player, path, upcoming, shown])
 
-  if (!track || !showsBar(state)) return null
+  if (!track || !shown) return null
   const mark = blendMark(upcoming, player.media.duration)
   return (
     <section className={styles.bar} aria-label="Now playing">
@@ -88,6 +89,9 @@ export function NowPlaying({ library, setStatus }: { library: LibraryTrack[] | n
         {mark && <div className={mark.kind === 'beats' ? styles.onBeat : styles.crossfade} style={{ left: mark.left, width: mark.width }} />}
         <div ref={playedRef} className="wave-played" />
       </div>
+      <button type="button" className={`ghost ${styles.hide}`} aria-label="Hide bar" title="Hide bar" onClick={player.hideBar}>
+        ✕
+      </button>
       {/* Kept while there is nothing to say, so the bar's height stays. */}
       {state.autoMix && (
         <p className={styles.upcoming}>

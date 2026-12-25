@@ -85,7 +85,7 @@
   flex-shrink: 0;
 }
 
-/* A phone: two rows, the controls first, with buttons a thumb hits. */
+/* A phone: the track with the hide button, the controls, then the waveform, with buttons a thumb hits. */
 @media (max-width: 700px), (pointer: coarse) {
   .bar {
     padding: 8px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
@@ -101,7 +101,8 @@
     order: 1;
   }
 
-  .buttons button {
+  .buttons button,
+  .hide {
     min-width: 44px;
     min-height: 44px;
   }

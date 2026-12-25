@@ -56,8 +56,8 @@ export function usePlayer(selectedTrack: TrackInfo | undefined, pageRef: RefObje
     ws.on('interaction', () => void ws.play())
     ws.on('play', () => {
       setIsPlaying(true)
-      // Only one thing plays at a time: the queue's bar stays, paused.
-      getPlayer().pause()
+      // Only one thing plays at a time: the queue pauses and its bar hides.
+      getPlayer().giveWay()
     })
     ws.on('pause', () => setIsPlaying(false))
     ws.on('finish', () => setIsPlaying(false))

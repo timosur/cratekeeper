@@ -29,6 +29,18 @@ On Library, playing a track SHALL start a queue: that track, then the tracks aft
 ### Requirement: Now-playing bar
 While a queue exists, a bar SHALL show the current track's cover, title and artist, its waveform with the played part, and buttons "Previous", "Play"/"Pause", "Next" and "Shuffle", on the Mac also "Auto mix". Clicking or tapping the waveform SHALL play from that point. The bar SHALL stay, and playback SHALL go on, when the user switches screens within the same library.
 
+The bar SHALL hide when another player starts, and when the user presses its "Hide bar" button, which leaves playback as it is. A hidden bar SHALL show again when the queue is started or played again, or when Library is opened.
+
+#### Scenario: Hide the bar
+- **GIVEN** a track is playing from Library
+- **WHEN** the user presses "Hide bar"
+- **THEN** the bar is gone, also for the tracks that follow, and the queue keeps playing
+
+#### Scenario: Back to Library
+- **GIVEN** the bar is hidden and the queue still exists
+- **WHEN** the user opens Library from another screen
+- **THEN** the bar is shown
+
 #### Scenario: Switch screen
 - **GIVEN** a track is playing from Library
 - **WHEN** the user opens Unrated
@@ -40,7 +52,7 @@ While a queue exists, a bar SHALL show the current track's cover, title and arti
 
 #### Scenario: Another player starts
 - **WHEN** the user plays a track on Sort, Unrated or Duplicates while the queue plays
-- **THEN** the queue pauses and its bar stays
+- **THEN** the queue pauses and its bar hides
 
 #### Scenario: Switch library
 - **WHEN** the user switches to the other library

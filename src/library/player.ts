@@ -18,7 +18,7 @@ const MEDIA_ERR_NETWORK = 2
 /** How auto mix will pass into the next track; no track when the last one is already blending in. */
 export type Upcoming = { track: QueueItem | null; blend: Preview }
 
-export type PlayerState = { queue: Queue | null; playing: boolean; shuffle: boolean; cover: string | null; autoMix: boolean | undefined; upcoming: Upcoming | null }
+export type PlayerState = { queue: Queue | null; playing: boolean; shuffle: boolean; cover: string | null; autoMix: boolean | undefined; upcoming: Upcoming | null; barHidden: boolean }
 
 export type PlayerDeps = {
   element: HTMLAudioElement
@@ -129,10 +129,23 @@ function recoverElement(
   }
 }
 
+/** Hiding and showing the now-playing bar; the queue stays either way. */
+function barControls(set: (patch: Partial<PlayerState>) => void, pause: () => void) {
+  return {
+    hideBar: () => set({ barHidden: true }),
+    showBar: () => set({ barHidden: false }),
+    /** Another player starts: pauses the queue and hides its bar. */
+    giveWay: () => {
+      pause()
+      set({ barHidden: true })
+    },
+  }
+}
+
 export function createPlayer(deps: PlayerDeps) {
   const { element: el, session } = deps
   const remembered = (key: string) => deps.storage.getItem(key) === 'yes'
-  let state: PlayerState = { queue: null, playing: false, shuffle: remembered(SHUFFLE_KEY), cover: null, autoMix: deps.mix && remembered(AUTO_MIX_KEY), upcoming: null }
+  let state: PlayerState = { queue: null, playing: false, shuffle: remembered(SHUFFLE_KEY), cover: null, autoMix: deps.mix && remembered(AUTO_MIX_KEY), upcoming: null, barHidden: false }
   const listeners = new Set<() => void>()
   let say: (message: string) => void = () => {}
   /** Library paths, or null while they aren't read. */
@@ -167,8 +180,7 @@ export function createPlayer(deps: PlayerDeps) {
   }
 
   function stopPlaying() {
-    output.end()
-    if (output.loaded()) output.media.pause()
+    pause()
     set({ playing: false })
   }
 
@@ -212,9 +224,16 @@ export function createPlayer(deps: PlayerDeps) {
   const recovery = recoverElement(deps, output, { track: () => state.queue && item(), skip: skipCurrent, say: (message) => say(message) })
 
   const play = () => {
+    // The queue is what plays again, so its bar is back.
+    set({ barHidden: false })
     if (!state.queue || recovery.retried()) return
     if (!output.loaded() || output.media.ended) load()
     else if (output.media.paused) void output.media.play().catch(() => undefined)
+  }
+
+  const pause = () => {
+    output.end()
+    if (output.loaded()) output.media.pause()
   }
 
   /** A queue was started. A blend of the old one must be over before the queue is replaced. */
@@ -242,23 +261,19 @@ export function createPlayer(deps: PlayerDeps) {
       output.end()
       // The remembered choice, not the last "Shuffle all".
       const shuffle = remembered(SHUFFLE_KEY)
-      set({ shuffle })
+      set({ shuffle, barHidden: false })
       begin(start(items, index, shuffle, deps.rng))
     },
     /** Shuffles this queue only; the remembered choice stays. */
     shuffleAll: (items: QueueItem[]) => {
       if (!items.length) return
       output.end()
-      set({ shuffle: true })
+      set({ shuffle: true, barHidden: false })
       begin(startShuffled(items, deps.rng))
     },
-    play,
+    play, pause,
     togglePlay: () => (output.loaded() && !output.media.paused ? api.pause() : play()),
-    /** Pauses the queue, for another player that starts. */
-    pause: () => {
-      output.end()
-      if (output.loaded()) output.media.pause()
-    },
+    ...barControls(set, pause),
     next: () => {
       output.end()
       const after = state.queue && next(state.queue)
@@ -298,7 +313,7 @@ export function createPlayer(deps: PlayerDeps) {
   }
 
   // A row's player elsewhere starts: only one thing plays at a time.
-  deps.doc.addEventListener('play', (event) => event.target !== el && api.pause(), true)
+  deps.doc.addEventListener('play', (event) => event.target !== el && api.giveWay(), true)
 
   if (session) bindSession(session, () => output.media.duration, api)
   return api

@@ -2,8 +2,8 @@
 import type { Player, PlayerState, Upcoming } from '../library/player.ts'
 import { formatDuration } from '../shared/tracks.ts'
 
-/** The bar is there while a queue exists, whichever screen is shown. */
-export const showsBar = (state: PlayerState) => state.queue !== null
+/** The bar is there while a queue exists, unless the user or another player hid it. */
+export const showsBar = (state: PlayerState) => state.queue !== null && !state.barHidden
 
 export function barButtons(player: Pick<Player, 'previous' | 'togglePlay' | 'next' | 'toggleShuffle' | 'toggleAutoMix'>, state: PlayerState) {
   return [

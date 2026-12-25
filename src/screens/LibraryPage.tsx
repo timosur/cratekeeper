@@ -29,6 +29,8 @@ export function LibraryPage({ library, root, hasYears, incomingName, tracks, set
   const playingPath = playing && queue ? current(queue).path : null
   const lists = usePlaylists(root, setStatus)
   useLibraryKeys()
+  // The queue belongs to this screen: a hidden bar is back when it opens.
+  useEffect(() => player.showBar(), [player])
   // Another device may have changed them since they were read.
   useEffect(() => {
     if (view === 'playlists' && root) void lists.reload()
