@@ -1,0 +1,190 @@
+# Spec Delta
+
+## Purpose
+
+Lets the user sort incoming tracks from a phone's browser while the library stays on the Mac, and keeps everyone else on the network out.
+
+## ADDED Requirements
+
+### Requirement: Turn phone access on and off
+Settings SHALL have a "Phone" card that turns phone access on and off for both libraries. It SHALL be off until the user turns it on, and the choice SHALL be remembered. While it is off, the app SHALL NOT accept network connections.
+
+#### Scenario: Turned on
+- **WHEN** the user clicks "Turn on"
+- **THEN** the card shows the address to open on the phone, such as `http://192.168.1.20:4710`, and "Works while Cratekeeper is open and the Mac is awake."
+
+#### Scenario: App restarted
+- **WHEN** phone access was on and the app is started again
+- **THEN** it is on again at the same port, and paired phones still have access
+
+#### Scenario: Turned off
+- **WHEN** the user clicks "Turn off"
+- **THEN** new requests from the phone get no answer, and a file change that is already running is finished
+
+#### Scenario: Port in use
+- **WHEN** another program uses the port
+- **THEN** phone access stays off and the card says "Port 4710 is used by another program. Quit it and turn phone access on again."
+
+### Requirement: Pair a phone
+A phone SHALL get access only by entering a six-digit code that the Mac shows after a click on "Pair a phone". A code SHALL work once, for 5 minutes, and SHALL stop working after 5 wrong entries.
+
+#### Scenario: Right code
+- **WHEN** the user enters the shown code on the phone
+- **THEN** the phone shows the incoming tracks, and the Mac hides the code and says "Phone paired."
+
+#### Scenario: Wrong code
+- **WHEN** a wrong code is entered
+- **THEN** the phone says "Wrong code." and gets no access
+
+#### Scenario: Code no longer valid
+- **WHEN** a code is entered that was used, is older than 5 minutes or had 5 wrong entries, or when no code is shown on the Mac
+- **THEN** the phone says "This code is no longer valid. Click Pair a phone on the Mac for a new one."
+
+### Requirement: Remove paired phones
+The Phone card SHALL show how many phones are paired and SHALL offer "Unpair all", which takes effect at once.
+
+#### Scenario: Unpaired
+- **WHEN** the user clicks "Unpair all" while a phone has the page open
+- **THEN** the phone's next request is refused and it shows the pairing screen
+
+### Requirement: Only paired phones on private networks
+Without pairing, the app SHALL give out only the empty page and the pairing form: no track names, audio or changes. Requests from public internet addresses SHALL be refused, also from a paired phone.
+
+#### Scenario: Not paired
+- **WHEN** a device that is not paired asks for the track list or audio, or sends a move, rating, trash or undo
+- **THEN** it is refused and no file changes
+
+#### Scenario: Public address
+- **WHEN** a request comes from a public internet address, for example because the port was forwarded
+- **THEN** it is refused
+
+### Requirement: Only incoming tracks and existing genres
+From the phone, only audio files in the incoming folder of one of the two libraries SHALL be played, rated, moved or trashed, and only existing genres SHALL be a target. Undo SHALL take no path from the phone.
+
+#### Scenario: Path outside the incoming folder
+- **WHEN** a request names a file outside the incoming folder, through `..`, an absolute path or a link
+- **THEN** it is refused with "This track is not in the incoming folder." and no file is read or changed
+
+#### Scenario: Unknown genre
+- **WHEN** a move names a genre that is not a genre folder of the library, such as `../Other`
+- **THEN** it is refused with "This genre no longer exists." and no folder is created
+
+### Requirement: List incoming tracks
+The phone SHALL show the incoming tracks of the chosen library one at a time with title, artist and file name, how many there are, and buttons for the previous and next one. It SHALL switch between Electronic and Commercial.
+
+#### Scenario: Nothing to sort
+- **WHEN** the incoming folder is empty
+- **THEN** the phone says "Nothing to sort."
+
+#### Scenario: Library not available
+- **WHEN** the library's folder is missing, for example because its disk is not connected
+- **THEN** the phone says "The Commercial folder was not found. Connect its disk or choose the folder on the Mac." with the name of that library, and the other library still works
+
+#### Scenario: Returning to the page
+- **WHEN** the phone is unlocked or the page comes back to the front
+- **THEN** the list is read again, and the shown track stays if it is still there
+
+#### Scenario: Folder chosen on the Mac
+- **WHEN** the user opens another folder for a library on the Mac
+- **THEN** the phone works with that folder from its next request on
+
+### Requirement: Listen on the phone
+The phone SHALL play the shown track and let the user jump to any position without loading the whole file first.
+
+#### Scenario: Jump
+- **WHEN** the user drags the position to the middle of a track
+- **THEN** playback goes on from there
+
+#### Scenario: Format not supported
+- **WHEN** the phone can't play the file's format
+- **THEN** it says "This file can't be played on the phone." and the track can still be sorted
+
+### Requirement: Rate on the phone
+The phone SHALL save 1 to 5 stars into an MP3 and clear them with a tap on the current star count. Other formats SHALL have no rating.
+
+#### Scenario: Rated
+- **WHEN** the user taps the fourth star of an MP3
+- **THEN** the file has 4 stars and its other tags are unchanged
+
+### Requirement: Sort on the phone
+A tap on a genre SHALL move the shown track into it and show the next track. The rules of the Mac SHALL apply: an MP3 needs a rating, and Electronic needs a four-digit year, taken from the tag or typed.
+
+#### Scenario: Electronic
+- **WHEN** a rated track with the year 2021 is moved to Techno
+- **THEN** it is in `Techno/2021` and the phone shows the next track
+
+#### Scenario: Commercial
+- **WHEN** a rated track is moved to Pop
+- **THEN** it is in `Pop`, and no year was asked for
+
+#### Scenario: Year or rating missing
+- **WHEN** a track still needs a year or a rating
+- **THEN** the genres are disabled and the phone says "Enter a four-digit year first." or "Rate the track first."
+
+#### Scenario: Name taken
+- **WHEN** the target folder has a file of that name
+- **THEN** nothing is moved, and the phone offers "Keep both", which adds a number (`x (1).mp3`), and "Cancel"
+
+### Requirement: Trash on the phone
+"Trash" SHALL move the shown track to `_BACKUP_ORGANIZE/_TRASH`. It SHALL NOT delete the file or replace one that is already there.
+
+#### Scenario: Trashed
+- **WHEN** the user taps "Trash"
+- **THEN** the file is in the trash folder and the phone shows the next track
+
+#### Scenario: Name taken in the trash
+- **WHEN** the trash already has a file of that name
+- **THEN** both files are there afterwards
+
+### Requirement: Undo on the phone
+"Undo" SHALL take back the last move, trash or rating made from a phone in the shown library, step by step, while the app is running. Undo on the phone and on the Mac SHALL each revert only their own actions.
+
+#### Scenario: Undo a move
+- **WHEN** the user moved a track on the phone and taps "Undo"
+- **THEN** the track is back in the incoming folder under its old name and is shown
+
+#### Scenario: Undo a rating
+- **WHEN** the user changed a track from 2 to 5 stars on the phone and taps "Undo"
+- **THEN** the track has 2 stars
+
+#### Scenario: File has moved on
+- **WHEN** the track is no longer where the phone put it
+- **THEN** nothing is moved, the phone says "The track is no longer where it was moved to.", and the next "Undo" takes back the step before it
+
+#### Scenario: Original place taken
+- **WHEN** a file with the old name is in the incoming folder again
+- **THEN** neither file is changed, the phone says "Original path already exists. Undo aborted." and the step can be tried again
+
+#### Scenario: Nothing to undo
+- **WHEN** nothing was done from a phone in this library since the app was started
+- **THEN** "Undo" is disabled
+
+### Requirement: Failures on the phone lose nothing
+A failed action SHALL leave the file where it was and say why. When the connection drops, the phone SHALL NOT repeat an action by itself, because it may have arrived.
+
+#### Scenario: Mac not reachable
+- **WHEN** the Mac sleeps, the app is closed or the VPN is off
+- **THEN** the phone says "Can't reach Cratekeeper. Check that the Mac is awake, the app is open and the VPN is on." and offers "Try again", which only reads the list again
+
+#### Scenario: Connection drops during a move
+- **WHEN** the connection drops after a move was sent
+- **THEN** the file is either in the incoming folder or complete in the genre, and the list shows which once the Mac can be reached
+
+#### Scenario: Track sorted on the Mac meanwhile
+- **WHEN** the phone sorts a track that the Mac has already moved
+- **THEN** nothing is moved, the phone says "Source file no longer exists." and reads the list again
+
+### Requirement: The Mac follows the phone
+A change made on the phone SHALL show on the Mac without a rescan by the user. Selection and playback on Sort SHALL stay unless the selected track itself has left.
+
+#### Scenario: Another track sorted
+- **WHEN** a track plays on the Mac's Sort screen and the phone moves a different one
+- **THEN** the moved track leaves the list, and selection and playback go on
+
+#### Scenario: Selected track sorted
+- **WHEN** the phone moves the track that is selected on the Mac
+- **THEN** the next track is selected
+
+#### Scenario: Other library open
+- **WHEN** the phone changes the library that is not open on the Mac
+- **THEN** the open one stays as it is, and the change shows after switching
