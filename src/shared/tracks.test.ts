@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { filterTracks, formatDuration, indexWith, isIncoming, moveRequirements, restoreUnrated, statusSummary, trashPathFor, duplicatesIntro, openOtherFolder, statusAfterRescan, takeLatest, withoutCheckFailure, type DuplicateCopy, type TrackInfo } from './tracks.ts'
+import { filterTracks, missingToolsNote, pickedIndex, sortHeading, formatDuration, indexWith, isIncoming, moveRequirements, restoreUnrated, statusSummary, duplicatesIntro, moveHints, openOtherFolder, PHONE_SCREENS, stillShown, statusAfterRescan, takeLatest, withoutCheckFailure, type DuplicateCopy, type TrackInfo } from './tracks.ts'
 
 const track = (file_name: string, fields: Partial<TrackInfo> = {}): TrackInfo => ({
   path: `/m/00 New/${file_name}`,
@@ -15,12 +15,6 @@ const track = (file_name: string, fields: Partial<TrackInfo> = {}): TrackInfo =>
 })
 const copy = (file_name: string): DuplicateCopy => ({ genre: 'House', year: '2020', track: track(file_name) })
 const names = (list: TrackInfo[]) => list.map((entry) => entry.file_name)
-
-void test('trashed files get a unique name in the trash and keep their extension', () => {
-  assert.equal(trashPathFor('/m', '/m/House/2020/a.b.mp3', 5), '/m/_BACKUP_ORGANIZE/_TRASH/a.b (5).mp3')
-  assert.equal(trashPathFor('/m', '/m/House/noext', 5), '/m/_BACKUP_ORGANIZE/_TRASH/noext (5)')
-  assert.equal(trashPathFor('/m', '/m/House/.hidden', 5), '/m/_BACKUP_ORGANIZE/_TRASH/.hidden (5)')
-})
 
 void test('incoming tracks are searched by file name and tags, ignoring case', () => {
   const tracks = [track('b.mp3', { artist: 'Zed' }), track('a.mp3', { title: 'Zedd' }), track('c.mp3')]
@@ -194,4 +188,46 @@ void test('a rescan without a failed duplicate check clears its progress or show
 void test('only the message of a failed duplicate check is cleared once it is outdated', () => {
   assert.equal(withoutCheckFailure('Duplicate check failed: Permission denied'), '')
   for (const other of ['', 'Rescanning…', 'Resolved: X kept in House/2019, 1 copy moved to trash']) assert.equal(withoutCheckFailure(other), other)
+})
+
+void test('a missing year or rating blocks the genres on the phone and says which', () => {
+  const bare = track('a.mp3', { year: undefined, rating: 0 })
+  assert.deepEqual(moveHints(bare, undefined, true), ['Enter a four-digit year first.', 'Rate the track first.'])
+  assert.deepEqual(moveHints(bare, '2021', true), ['Rate the track first.'])
+  assert.deepEqual(moveHints(bare, undefined, false), ['Rate the track first.'])
+  assert.deepEqual(moveHints(track('a.mp3', { year: '20', rating: 3 }), undefined, true), ['Enter a four-digit year first.'])
+  assert.deepEqual(moveHints(track('a.flac', { extension: 'flac' }), '2021', true), [])
+})
+
+void test('the shown track stays at a new read, and else the next one of the old list is shown', () => {
+  const [a, b, c] = [track('a.mp3'), track('b.mp3'), track('c.mp3')]
+  assert.equal(stillShown([a, b, c], b.path, [track('0.mp3'), a, b]), b.path)
+  assert.equal(stillShown([a, b, c], b.path, [a, c]), c.path)
+  assert.equal(stillShown([a, b, c], c.path, [a, b]), b.path)
+  assert.equal(stillShown([], null, [a]), a.path)
+  assert.equal(stillShown([a], a.path, []), null)
+})
+
+void test('the phone offers Sort, Library, Unrated, Duplicates, Add vinyl and Get music, and nothing that only the Mac has', () => {
+  assert.deepEqual(PHONE_SCREENS, { bar: ['sort', 'library', 'unrated'], more: ['duplicates', 'vinyl', 'music'] })
+})
+
+void test('the duplicates text names Undo on the phone, which has no ⌘Z and no Rescan', () => {
+  assert.match(duplicatesIntro('done', 1, 'Electronic', false), /\(Undo restores\)/)
+  assert.match(duplicatesIntro('done', 1, 'Electronic'), /\(⌘Z restores\)/)
+  assert.equal(duplicatesIntro('failed', 0, 'Electronic', false), 'The duplicate check failed. Reload the page to try again.')
+})
+
+void test('an empty incoming folder says "Nothing to sort." on the phone, once it has been read', () => {
+  assert.equal(sortHeading(undefined, false, true), 'Nothing to sort.')
+  assert.equal(sortHeading(undefined, false, false), 'Reading the library…')
+  assert.equal(sortHeading(undefined, true, true), 'No track loaded')
+  assert.equal(sortHeading(track('a.mp3'), false, true), 'a.mp3')
+})
+
+void test('a track picked from a searched list is the one shown in the whole list', () => {
+  const all = [track('c.mp3'), track('a.mp3'), track('b zed.mp3')]
+  const [found] = filterTracks(all, 'zed', 'name')
+  assert.equal(filterTracks(all, '', 'name')[pickedIndex(all, 'name', found!.path)], found)
+  assert.equal(pickedIndex(all, 'name', undefined), 0)
 })

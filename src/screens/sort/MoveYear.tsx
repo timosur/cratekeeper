@@ -7,10 +7,12 @@ type Props = {
   setManualYear: (year: string | undefined) => void
   isLookingUp: boolean
   onLookUp: () => void
+  /** The phone's search to tap, when MusicBrainz had nothing. */
+  searchUrl: string
 }
 
 /** Sort screen: the year folder the track moves into. */
-export function MoveYear({ tagYear, manualYear, setManualYear, isLookingUp, onLookUp }: Props) {
+export function MoveYear({ tagYear, manualYear, setManualYear, isLookingUp, onLookUp, searchUrl }: Props) {
   return (
     <div className={sort.tagField}>
       <span className={sort.sectionLabel}>Move year</span>
@@ -41,6 +43,11 @@ export function MoveYear({ tagYear, manualYear, setManualYear, isLookingUp, onLo
           <button type="button" className="ghost" onClick={() => setManualYear(undefined)}>
             Reset
           </button>
+        )}
+        {searchUrl && (
+          <a className={styles.search} href={searchUrl} target="_blank" rel="noopener noreferrer">
+            Search Google
+          </a>
         )}
       </div>
     </div>

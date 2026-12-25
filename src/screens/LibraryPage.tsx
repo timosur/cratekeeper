@@ -1,3 +1,4 @@
+import { onMac } from '../shared/backend'
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { keepKeyOnButton } from '../shared/keys'
 import { RatingStars } from '../shared/RatingStars'
@@ -28,6 +29,11 @@ const withFolders = (entry: LibraryTrack, hasYears: boolean): Entry => {
 }
 
 type RowActions = Pick<Props, 'setStatus' | 'onDelete' | 'onRate' | 'onBackToSorting'>
+
+/** On the phone the tapped row is about to leave the list, so its card's title takes the focus. */
+const focusCard = (button: Element) => {
+  if (!onMac) button.closest('article')?.querySelector('h3')?.focus({ preventScroll: true })
+}
 
 const LibraryRow = memo(function LibraryRow({ entry: { track, year }, setStatus, onDelete, onRate, onBackToSorting }: RowActions & { entry: Entry }) {
   const name = track.title || track.file_name
@@ -60,11 +66,22 @@ const LibraryRow = memo(function LibraryRow({ entry: { track, year }, setStatus,
             className="ghost"
             aria-label={`Back to sorting ${name}`}
             title="Moves the file to the incoming folder. Sort it again before the next rekordbox export, or rekordbox loses its cues."
-            onClick={() => onBackToSorting(track.path)}
+            onClick={(event) => {
+              focusCard(event.currentTarget)
+              onBackToSorting(track.path)
+            }}
           >
             Back to sorting
           </button>
-          <button type="button" className="ghost" aria-label={`Delete ${name}`} onClick={() => onDelete(track.path)}>
+          <button
+            type="button"
+            className="ghost"
+            aria-label={`Delete ${name}`}
+            onClick={(event) => {
+              focusCard(event.currentTarget)
+              onDelete(track.path)
+            }}
+          >
             Delete
           </button>
         </div>
@@ -89,7 +106,7 @@ const GenreCard = memo(function GenreCard({ genre, entries, topFilter, setStatus
     <article className={`card ${styles.genreCard}`}>
       <header>
         <div>
-          <h3>{genre}</h3>
+          <h3 tabIndex={onMac ? undefined : -1}>{genre}</h3>
           <p>
             {shown.length === entries.length ? '' : `${shown.length} of `}
             {entries.length} track{entries.length === 1 ? '' : 's'}
@@ -161,7 +178,7 @@ export function LibraryPage({ hasYears, incomingName, tracks, setStatus, onDelet
         <p>
           {tracks === null
             ? 'Reading the library…'
-            : `${entries.length} sorted MP3${entries.length === 1 ? '' : 's'}, grouped by genre. Preview plays a track and draws its waveform; click the waveform to jump. Delete moves a track to _BACKUP_ORGANIZE/_TRASH (⌘Z restores). Click the stars to rate a track (⌘Z takes it back). Tracks already in rekordbox keep the rating they have there.`}
+            : `${entries.length} sorted MP3${entries.length === 1 ? '' : 's'}, grouped by genre. Preview plays a track and draws its waveform; ${onMac ? 'click' : 'tap'} the waveform to jump. Delete moves a track to _BACKUP_ORGANIZE/_TRASH (${onMac ? '⌘Z' : 'Undo'} restores). ${onMac ? 'Click' : 'Tap'} the stars to rate a track (${onMac ? '⌘Z' : 'Undo'} takes it back). Tracks already in rekordbox keep the rating they have there.`}
         </p>
       </div>
       <div className={styles.filters}>

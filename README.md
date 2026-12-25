@@ -42,7 +42,7 @@ Electronic/                Commercial/
 
 To use another folder, switch to the library and choose it under **Settings** (`⌘,`); the app remembers one per library. The two folders must not be the same or lie inside each other. If a library has no incoming folder, the app offers to create `00 New` and writes nothing until you confirm.
 
-Folders starting with `_` or `.` are never treated as genres.
+Folders starting with `_` or `.` are never treated as genres, so a new genre can't be named like that. It can't contain `/` or be the name of the incoming folder either.
 
 ## Features
 
@@ -54,10 +54,10 @@ Folders starting with `_` or `.` are never treated as genres.
 - Move into `Genre/Year`, or `Genre` in Commercial, which needs no year. In Electronic the year comes from the track's year tag; you can override it by typing a year, clicking **Current year**, or clicking **Find** and picking a MusicBrainz result (it searches by the title and artist tags, retrying if MusicBrainz is busy, and opens a Google search when tags are missing or nothing is found). **Reset** goes back to the tag year.
 - Star rating (1–5) saved into the file's tags (MP3 only). An MP3 needs a rating before it can be moved; other formats can't store one and move without. Click the current star count again to clear it.
 - **Unrated** (`⌘4`) lists sorted MP3s that have no star rating, one at a time: listen, click the stars or press `1`–`5`, and the next one follows. Tracks already in rekordbox keep the rating they have there. If the genre doesn't fit, **Back to sorting** moves the track to the incoming folder, where you rate and sort it again on Sort; `⌘Z` puts it back in its genre folder. A file of the same name there is kept and the moved one gets a number (`x (1).mp3`). If the track is already in rekordbox, sort it again before the next export: an export while it waits in the incoming folder removes it from rekordbox, cues included, and a numbered file is added as a new track.
-- Conflict handling per track: skip, rename or overwrite. A file is only replaced if you chose to overwrite it: if one of that name appears in the target folder after the app checked, nothing is moved and the app says "A file with this name has just appeared in the target folder. Try again."
+- If the genre folder already has a file of the same name, a dialog asks: **Keep both** adds a number (`x (1).mp3`), **Overwrite** replaces that file, **Cancel** (or `Esc`) moves nothing. A file is only replaced if you chose to overwrite it: if one of that name appears in the target folder after the app checked, nothing is moved and the app says "A file with this name has just appeared in the target folder. Try again."
 - Moves, trash, ratings, undo and rekordbox exports run one after the other. The window stays usable while one waits, for example for a copy to another disk; the two export buttons are disabled while an export runs
 - **To Commercial** in Electronic, **To Electronic** in Commercial (under Actions on Sort) moves the selected incoming track into the other library's incoming folder, also on another disk. It needs no rating or year, and the file's tags and stars stay as they are. A file of the same name there is kept and the moved one gets a number (`x (1).mp3`). Moving one track of a vinyl record splits the record over both libraries; each library's **Vinyls** screen then shows its part. While a move to another disk runs, that track can't be sorted, rated or deleted on Sort or Library, and no second move to the other library starts.
-- **Duplicates** (`⌘3`) lists sorted tracks that are in the library more than once: files with the same name (case ignored) in more than one `Genre/Year` folder, in Commercial in more than one genre, and files with the same artist and title tags (case and surrounding spaces ignored) that are each at most 2 seconds longer than the shortest of them, in any format and also within one folder. Files without an artist, title or readable length are matched by name only. The two libraries are not compared with each other. Before it trashes a copy, the app checks again; if the copies have changed since they were listed, nothing is trashed and the list is updated. It resolves one duplicate at a time: until it is done, further **Keep** clicks are ignored, and deleting on Library and `⌘Z` are refused. Each copy shows its file name. Cues in rekordbox belong to one copy: if you keep a copy with another file name, they are lost at the next export.
+- **Duplicates** (`⌘3`) lists sorted tracks that are in the library more than once: files with the same name (case ignored) in more than one `Genre/Year` folder, in Commercial in more than one genre, and files with the same artist and title tags (case and surrounding spaces ignored) that are each at most 2 seconds longer than the shortest of them, in any format and also within one folder. Files without an artist, title or readable length are matched by name only. The two libraries are not compared with each other. Before it trashes a copy, the app checks again; if the copies have changed since they were listed, nothing is trashed and the list is updated. If a copy can't be moved, it stops there and `⌘Z` brings back the ones already trashed; the copy you keep is never trashed. It resolves one duplicate at a time: until it is done, further **Keep** clicks are ignored, and deleting on Library and `⌘Z` are refused. Each copy shows its file name. Cues in rekordbox belong to one copy: if you keep a copy with another file name, they are lost at the next export.
 - Undo the last move, or a rating made on Library or Unrated; each library has its own undo history while the app is running. If the moved file is no longer there, the app says so and drops that step, so you can still undo the ones before it. A move to the other library is undone from the library the track came from
 - Light and dark mode: **Auto** follows macOS, or switch to **Light** / **Dark** in the header
 - **Vinyls** (`⌘5`) lists every vinyl record in the library; **Add vinyl** (`⌘6`): see [Add vinyl](#add-vinyl). **Print stickers** on the Vinyls screen: see [Print stickers](#print-stickers).
@@ -98,7 +98,7 @@ A file of the same name in the incoming folder is kept and the copy gets a numbe
 
 ## Phone access
 
-Sort the incoming tracks from your phone's browser while the library stays on the Mac: listen, rate, move into a genre, trash and undo. It works in your home network, or over your VPN from outside.
+Work with your library from your phone's browser while the files stay on the Mac: sort incoming tracks, look tracks up, rate them, move them back to sorting, resolve duplicates, get new music and add vinyls. It works in your home network, or over your VPN from outside.
 
 Phone access is on until you turn it off under **Settings → Phone** (`⌘,`) with **Turn off**, and the app remembers that. Cratekeeper then listens on port 4710. It only works while the app is open and the Mac is awake; it doesn't keep the Mac awake. macOS may ask at the first start whether Cratekeeper may accept incoming connections.
 
@@ -117,26 +117,40 @@ nc -U ~/Library/Application\ Support/timosur.genre-sorter/phone.sock
 
 It prints a new code, which also shows in Settings and replaces the one before. Only your own macOS user can ask for it.
 
-### Sort on the phone
+### On the phone
 
-Switch between **Electronic** and **Commercial** at the top. The page shows one incoming track at a time, with **Previous** and **Next**, and plays it.
+The phone shows the app's own screens and opens with **Sort**. Switch between **Electronic** and **Commercial** at the top; what is open on the Mac stays as it is. At the bottom are **Sort**, **Library**, **Unrated** and **More** with **Duplicates**, **Add vinyl** and **Get music**, and how many tracks or drafts are left on each. Light and dark follow the phone.
 
-- **Stars** rate an MP3; tap the current star count again to clear it. Other formats have no rating.
-- **A genre** moves the track into it and shows the next one. As on the Mac, an MP3 needs a rating first, and Electronic needs a four-digit **Year**, taken from the tag or typed. If the folder already has a file of that name, nothing is moved until you choose **Keep both**, which adds a number (`x (1).mp3`).
-- **Trash** moves the file to `_BACKUP_ORGANIZE/_TRASH`; nothing is deleted.
-- **Undo** takes back the moves, trashing and ratings made from a phone in the shown library, one by one, while the app is running. It never takes back what you did on the Mac, and `⌘Z` on the Mac never takes back what a phone did. After you choose another library folder on the Mac, the steps made in the old one are dropped once you change something from a phone.
+The screens work as described above. There are no hotkeys: you tap.
 
-If the audio stops loading, the page loads it once more by itself and then offers **Reload audio**. If a format can't be played on the phone, the page says so and you can still sort the track. When the connection drops, the page doesn't send the action again: tap **Try again** and the list shows what happened.
+**Sort** shows one track at a time and how many there are, with the waveform, stars, year and all genres below. **Previous**, **Trash** and **Next** stay at the bottom, in reach of your thumb. **List** opens all incoming tracks with search and sort order; a tap on one shows it. **Info** shows its tags, BPM and key. **Create genre** and **To Commercial** (or **To Electronic**) are below the genres. If **Find** has nothing to offer, tap **Search Google**. If the target folder already has a file of that name, choose **Keep both** or **Cancel**; a phone can't overwrite.
+
+**Library**, **Unrated** and **Duplicates** have the same filters and actions as on the Mac. If a track was moved on the Mac meanwhile, or a duplicate resolved there, nothing is changed, the phone says so and reads the list again.
+
+**Get music** works as [above](#get-music). The shop buttons open in the phone's browser.
+
+**Add files…** sends audio files from the phone (from the Files app, for example) into the incoming folder of the shown library, one after the other, with the progress. A file of the same name there is kept and the new one gets a number (`x (1).mp3`). A file can be at most 1 GB; other kinds of files, hidden ones and names over 200 bytes are refused, and the others are still sent. Keep the page open until it is done: locking the phone or leaving the page can cut the connection. Nothing of a file that didn't arrive complete is listed; the app names it, and you send it again.
+
+**Add vinyl** works [as on the Mac](#add-vinyl), with the drafts, the audio and the finished MP3s on the Mac. The Discogs token is entered there; without one the phone says "Enter the Discogs token on the Mac under Add vinyl." To cut, drag over the waveform with your finger; the phone streams the audio and doesn't load the whole file first.
+
+**Record** uses an audio input of the Mac, not the phone's microphone: connect the turntable there and pick its input on the phone, which shows level and length. The recording goes on when you lock the phone, lose the connection or close the panel. To find it again, open **Add vinyl**, which names it and has **Open**, and tap **Stop**; the audio is then saved as that track's snippet. It ends by itself after 60 minutes, and **Stop** still saves it. One recording runs at a time, from the Mac or a phone; another is refused with "Already recording." A phone stops only recordings a phone started. While a recording runs for a draft, whoever started it, that draft can't be finished or deleted, on the Mac or a phone: the app says "A recording for this draft is running. Stop it first." A recording that ended by itself (at its limit, or because `ffmpeg` stopped early) and wasn't stopped yet also holds off **Finish**, on the Mac too: the app says "A recording for this draft has ended and is not saved yet. Stop it first." Stopping it on the device that started it (**Stop it** when its track is no longer in the draft) or restarting the app clears it; **Delete draft** takes its audio along into the trash. After you choose another library folder on the Mac, a phone's recording in the old one ends the next time a phone shows **Add vinyl**; its audio stays in the draft's folder. Quitting Cratekeeper ends a recording. The draft keeps its snippets, and the audio stays in the draft's folder without becoming a snippet. If macOS hasn't allowed Cratekeeper the microphone yet, it asks on the Mac.
+
+**Undo** at the top takes back the last move, trashing or rating made from a phone in the shown library, on whichever screen, step by step, while the app is running, also after you closed the page. It never takes back what you did on the Mac, and `⌘Z` on the Mac never takes back what a phone did. A file sent from the phone isn't a step, and neither is creating a genre or anything done on **Add vinyl**; trash an unwanted track on **Sort**, and find a deleted draft in the trash folder. After you choose another library folder on the Mac, the steps made in the old one are dropped once you change something from a phone.
+
+Only on the Mac are **Vinyls**, stickers, exports, backup, **Settings**, the Discogs token, choosing folders, creating a missing incoming folder and overwriting a file.
+
+If the audio stops loading, **Sort** loads it once more by itself and then offers **Reload audio**. If a format can't be played on the phone, the page says so and you can still sort the track.
+
+When the Mac can't be reached, the page says so and offers **Try again**. It never sends an action a second time by itself: once the Mac is back it shows what became of it, or says that the connection was lost and to check the list first.
 
 The Mac's lists follow what you do on the phone. What plays on **Sort** keeps playing unless you sort that very track.
-
-Creating genres, moving to the other library, looking up a year and replacing a file are only possible on the Mac.
 
 ### Who gets in
 
 - A phone gets in only with the code that **Pair a phone** shows. A code works once, for 5 minutes, and stops working after 5 wrong entries. Without pairing, the app only hands out the empty page. **Unpair all** removes every paired phone at once.
 - Requests from public internet addresses are refused, also from a paired phone.
-- The connection is plain HTTP. The VPN encrypts the way from outside, but inside your home network someone who reads the traffic could take over the phone's access, and sort or trash incoming tracks; **Unpair all** ends that.
+- A paired phone can, in both libraries: play the incoming and sorted tracks, rate them, move them into a genre, back to sorting or to the other library, move them to the trash, resolve duplicates and create genres. It can send audio files into the incoming folder, and look up Spotify playlists and Bandcamp. On **Add vinyl** it can search Discogs, create, edit, delete and finish drafts, cut their audio, and record from any audio input of the Mac, its microphone included, and listen to the result. It can't overwrite or delete a track of the library for good: trashed files and deleted drafts stay in `_BACKUP_ORGANIZE/_TRASH`. Within a draft, as on the Mac, a new snippet replaces the old one, and **Finish** removes the draft with its recordings.
+- The connection is plain HTTP. The VPN encrypts the way from outside, but inside your home network someone who reads the traffic could take over the phone's access, and with it everything a paired phone can do. **Unpair all** ends that.
 - If another program uses port 4710, phone access stays off and the card says so.
 
 ## Write to Rekordbox DB
@@ -192,9 +206,11 @@ How it works:
 1. Search Discogs by artist, title, catalog number or barcode, or paste a Discogs release URL, and pick the release. If its label and catalog number are already in either library, the screen asks before adding another copy.
 2. The release becomes a **draft** with the next free record ID (`000001`, `000002`, …) and the Discogs tracklist, which you can edit. Tracks that already carry a rating show it as stars, with or without a snippet; **✕** removes a track you don't want.
 3. For each track, **Record** it from an audio input. A live waveform shows the input while recording, and the whole recording is saved when you stop. A saved snippet's waveform appears under the track, where you can play it. To cut it down later, click **Cut**, drag over the part on the waveform and click **Save snippet**; the rest is dropped.
-4. When every track has a snippet, **Finish** writes `[VINYL 000123-A1] Artist - Title.mp3` per track into the incoming folder and removes the draft. The title tag is `[VINYL 000123-A1] Title`, so the record ID shows on the CDJ. Genre and rating are left for you to set while sorting.
+4. When every track has a snippet, **Finish** writes `[VINYL 000123-A1] Artist - Title.mp3` per track into the incoming folder and removes the draft; audio in it that never became a snippet goes to the trash. The title tag is `[VINYL 000123-A1] Title`, so the record ID shows on the CDJ. Genre and rating are left for you to set while sorting.
 
 Finished vinyls are just these MP3 files; there is no separate database. The **Vinyls** screen (`⌘5`) reads them from the library, groups them by record ID and shows where each track is sorted. **Delete record** moves all of a record's tracks to `_BACKUP_ORGANIZE/_TRASH`, like Delete in Sort. Trashed tracks no longer count as "already added", but their record ID is never handed out again, since it may already be on a sticker.
+
+**Delete draft** moves the draft with its audio to `_BACKUP_ORGANIZE/_TRASH/draft-000123` (with a number if that name is taken). A change is never saved over a newer one: if the draft was changed since you opened it, nothing is saved and the app says "This draft was changed on another device. Open it again." A draft that was finished or deleted meanwhile is not created again; the app says "This draft no longer exists." If that happens on another device while the draft is open, it stays open with what you typed until you close it. After a save that failed, **Finish** saves again first and finishes only if that save works; otherwise it says why. A snippet is saved only for the track it was cut for: if another device removed or moved that track meanwhile, so that another position is in its place, nothing is saved and the app says the draft was changed; two tracks with the same or an empty position can't be told apart. A title or artist corrected elsewhere doesn't stop it. When a whole recording or download can't be saved as a snippet, for whatever reason, the message says where its audio still is, unless the draft no longer exists. **Finish** moves such audio, every `source-…` file left in the draft's folder, to `_BACKUP_ORGANIZE/_TRASH/draft-000123` (with a number if that name is taken) before it removes the draft; if that fails, nothing is finished.
 
 Drafts survive restarts. Each draft is a folder `<library root>/_VINYL/drafts/<id>/` with a `draft.json` and the cut snippets:
 
@@ -202,13 +218,14 @@ Drafts survive restarts. Each draft is a folder `<library root>/_VINYL/drafts/<i
 {
   "id": "000123",
   "discogs_id": 123, "discogs_url": "https://www.discogs.com/release/123",
+  "revision": 4, "created": 1766650000000,
   "artist": "Definition", "title": "Lux EP", "label": "Definition:Music", "catno": "DEF016", "year": "2019",
   "format": "Vinyl, 12\", EP", "styles": "Deep House", "notes": "", "cover_url": "https://…",
   "tracks": [{ "position": "A1", "artist": "Definition", "title": "Raven", "snippet": "snippet-1735000000000.mp3" }]
 }
 ```
 
-Every field is optional. A track's `snippet` is a file in the same folder whose name starts with `snippet-`, or `null` when it still needs one. `notes`, `discogs_url`, `format` and `styles` end up in the MP3's comment.
+Every field is optional; `revision` counts the changes, and `created` is when the draft was made, in milliseconds, so a change meant for a deleted draft never reaches a new one that got its ID. A track's `snippet` is a file in the same folder whose name starts with `snippet-`, or `null` when it still needs one. `notes`, `discogs_url`, `format` and `styles` end up in the MP3's comment.
 
 ## Print stickers
 

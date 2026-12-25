@@ -19,6 +19,14 @@ const SKIP_TOP_LEVEL: [&str; 9] = [
     "cratekeeper",
 ];
 
+/// A top-level name the scans may list as a genre: none they skip or take for something else.
+pub(crate) fn could_be_genre(name: &str) -> bool {
+    !name.starts_with(['.', '_'])
+        && !SKIP_TOP_LEVEL
+            .iter()
+            .any(|skip| skip.eq_ignore_ascii_case(name))
+}
+
 const MEDIA_EXTENSIONS: [&str; 6] = ["mp3", "m4a", "wav", "aiff", "flac", "ogg"];
 
 /// The two libraries; each has a fixed folder layout.
@@ -65,8 +73,8 @@ pub(crate) struct LibraryRoot {
 
 #[derive(Deserialize)]
 pub(crate) struct GenreRequest {
-    root: String,
-    genre: String,
+    pub(crate) root: String,
+    pub(crate) genre: String,
 }
 
 /// (genre, year, files) on disk, or (rekordbox folder, playlist, files) for an export.
@@ -181,6 +189,15 @@ pub(crate) fn create_genre(request: GenreRequest) -> Result<String, String> {
     if genre_name.is_empty() {
         return Err("Genre name cannot be empty.".to_string());
     }
+    // One folder right in the library, and none the scans would skip or take for something else.
+    if genre_name.contains('/') {
+        return Err("A genre name can't contain \"/\".".to_string());
+    }
+    if !could_be_genre(genre_name) {
+        return Err(format!(
+            "\"{genre_name}\" is a reserved name. Choose another one."
+        ));
+    }
     let path = PathBuf::from(request.root).join(genre_name);
     fs::create_dir_all(&path).map_err(|e| e.to_string())?;
     Ok(path.to_string_lossy().to_string())
@@ -263,17 +280,7 @@ pub(crate) fn discover_genres(root: &Path) -> Result<Vec<String>, String> {
             continue;
         }
         let name = entry.file_name().to_string_lossy().to_string();
-        if name.starts_with('.')
-            || SKIP_TOP_LEVEL
-                .iter()
-                .any(|skip| skip.eq_ignore_ascii_case(&name))
-        {
-            continue;
-        }
-        if name.starts_with('_') {
-            continue;
-        }
-        if is_app_workspace_dir(&path) {
+        if !could_be_genre(&name) || is_app_workspace_dir(&path) {
             continue;
         }
         genres.push(name);
@@ -305,6 +312,42 @@ mod tests {
     use crate::test_support::{temp_library, text, write_mp3};
     use std::fs;
     use std::path::Path;
+
+    #[test]
+    fn a_genre_name_that_leaves_the_library_or_is_reserved_is_refused() {
+        let base = crate::test_support::temp_library("genre-names", &[]);
+        let root = base.join("library");
+        fs::create_dir_all(root.join("00_NEW_IN")).unwrap();
+        let create = |genre: &str| {
+            create_genre(GenreRequest {
+                root: root.to_string_lossy().into_owned(),
+                genre: genre.into(),
+            })
+        };
+        for genre in [
+            "",
+            "  ",
+            "../x",
+            "a/b",
+            "/tmp/x",
+            ".x",
+            "..",
+            "_TRASH",
+            " _x ",
+            "00 New",
+            "00_new_in",
+            "_BACKUP_ORGANIZE",
+            "01 App",
+        ] {
+            assert!(create(genre).is_err(), "{genre:?} was created");
+        }
+        assert!(!base.join("x").exists() && !root.join("a").exists());
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+
+        assert!(create(" Dub Techno ").is_ok());
+        assert!(root.join("Dub Techno").is_dir());
+        fs::remove_dir_all(base).unwrap();
+    }
 
     #[test]
     fn app_bundles_are_not_genres() {

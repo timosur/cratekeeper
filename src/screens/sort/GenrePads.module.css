@@ -69,3 +69,13 @@
   gap: 6px;
   max-width: 420px;
 }
+
+@media (max-width: 700px), (pointer: coarse) {
+  .grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .newGenre button {
+    flex-shrink: 0;
+  }
+}

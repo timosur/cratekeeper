@@ -35,9 +35,10 @@ pub fn run() {
             library::create_incoming_dir,
             scan::scan_library,
             library::create_genre,
-            moves::plan_move,
+            moves::sort_track,
             release_year::lookup_release_year,
-            moves::execute_move,
+            moves::trash_track,
+            moves::resolve_duplicate,
             moves::undo_move,
             moves::move_to_other_library,
             moves::move_to_incoming,
@@ -76,6 +77,11 @@ pub fn run() {
             phone::phone_pair_code,
             phone::phone_unpair_all
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|_, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                vinyl::recording::stop_all();
+            }
+        });
 }

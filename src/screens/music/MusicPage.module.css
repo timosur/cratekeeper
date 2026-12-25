@@ -10,6 +10,14 @@
   gap: 16px;
 }
 
+.sending {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+}
+
 .notice {
   margin: 0;
   padding: 10px 14px;
@@ -120,4 +128,60 @@
 .panel li > div {
   display: flex;
   flex-direction: column;
+}
+
+/* A phone: what a track is above, what to do with it below. */
+@media (max-width: 700px), (pointer: coarse) {
+  /* `overflow-wrap: anywhere` of the page would let the heading's button squeeze it. */
+  .head button {
+    flex-shrink: 0;
+  }
+
+  .sending {
+    flex-wrap: wrap;
+  }
+
+  .sending progress {
+    width: 100%;
+  }
+
+  .link input {
+    min-width: 0;
+  }
+
+  .tracks li {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px 12px;
+  }
+
+  .tracks .folder {
+    grid-column: 1 / -1;
+  }
+
+  .tracks .folder:empty {
+    display: none;
+  }
+
+  .shops {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .shops button:first-child {
+    width: auto;
+  }
+
+  .panel li {
+    flex-wrap: wrap;
+    padding: 8px 10px;
+  }
+
+  .panel li > div {
+    flex-basis: 100%;
+  }
+
+  .panel li button {
+    flex: 1;
+  }
 }

@@ -1,4 +1,5 @@
-import { useState, type CSSProperties } from 'react'
+import { useRef, useState, type CSSProperties } from 'react'
+import { onMac } from '../../shared/backend'
 import { SLOT_COUNT } from '../../shared/tracks'
 import sort from './sort.module.css'
 import styles from './GenrePads.module.css'
@@ -12,51 +13,67 @@ type Props = {
   ready: boolean
   hasYears: boolean
   moveYear: string | undefined
+  /** An action is running. */
+  locked: boolean
   onMove: (genre: string) => void
   /** Resolves to true once the genre exists. */
   onCreate: (name: string) => Promise<boolean>
 }
 
-/** Sort screen: the genres on pads 1–9, and the field that adds one. */
-export function GenrePads({ genres: slots, ready, hasYears, moveYear, onMove, onCreate }: Props) {
+/** Sort screen: the genres on pads 1–9, or all of them on the phone, and the field that adds one. */
+export function GenrePads({ genres: slots, ready, hasYears, moveYear, locked, onMove, onCreate }: Props) {
   const [newGenreName, setNewGenreName] = useState('')
+  // The phone shows the field once asked for.
+  const [adding, setAdding] = useState(false)
+  const toggleRef = useRef<HTMLButtonElement>(null)
   const create = async () => {
-    if (await onCreate(newGenreName)) setNewGenreName('')
+    if (!(await onCreate(newGenreName))) return
+    setNewGenreName('')
+    setAdding(false)
+    toggleRef.current?.focus()
   }
   return (
     <div className={sort.section}>
       <h3 className={sort.sectionLabel}>Genre</h3>
       <div className={styles.grid}>
-        {Array.from({ length: SLOT_COUNT }, (_, idx) => slots[idx] ?? '').map((slot, idx) => (
+        {/* The window always shows nine pads, a phone one for each genre. */}
+        {Array.from({ length: onMac ? SLOT_COUNT : slots.length }, (_, idx) => slots[idx] ?? '').map((slot, idx) => (
           <button
             key={`slot-${idx}`}
             type="button"
             className={styles.pad}
-            style={{ '--cue': CUE_COLORS[idx] } as CSSProperties}
+            style={{ '--cue': CUE_COLORS[idx % CUE_COLORS.length] } as CSSProperties}
             onClick={() => onMove(slot)}
             disabled={!slot || !ready}
           >
-            <span className={styles.key}>{idx + 1}</span>
+            {onMac && <span className={styles.key}>{idx + 1}</span>}
             <span className={styles.name}>{slot || 'Empty'}</span>
           </button>
         ))}
       </div>
-      {ready && (
+      {ready && onMac && (
         <p className={styles.hint}>
           Moves to <strong>{hasYears ? `Genre/${moveYear}` : 'the genre folder'}</strong>. <kbd>Enter</kbd> uses pad 1.
         </p>
       )}
-      <div className={styles.newGenre}>
-        <input
-          aria-label="New genre"
-          value={newGenreName}
-          onChange={(event) => setNewGenreName(event.target.value)}
-          placeholder="New genre name"
-        />
-        <button type="button" onClick={() => void create()} disabled={!newGenreName.trim()}>
-          Create
+      {!onMac && (
+        <button ref={toggleRef} type="button" aria-expanded={adding} onClick={() => setAdding(!adding)}>
+          Create genre
         </button>
-      </div>
+      )}
+      {(onMac || adding) && (
+        <div className={styles.newGenre}>
+          <input
+            aria-label="New genre"
+            value={newGenreName}
+            onChange={(event) => setNewGenreName(event.target.value)}
+            placeholder="New genre name"
+          />
+          <button type="button" onClick={() => void create()} disabled={!newGenreName.trim() || locked}>
+            Create
+          </button>
+        </div>
+      )}
     </div>
   )
 }

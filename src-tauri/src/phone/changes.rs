@@ -1,222 +1,121 @@
-//! What a phone changes: rating, moving and trashing.
+//! What a phone changes, under the file lock, and what the window is told of it.
 
-use super::api::{
-    blocking, failed, open_library, refused, relative_to, track_file, Failure, Open, GONE,
-};
-use super::undo::Change;
+use super::api::{open_library, Failure, Open};
 use super::Shared;
-use crate::library::{discover_genres, Library};
-use crate::moves::{
-    lock_files, move_as_planned, plan_move, unique_candidate, ConflictDecision, ExecuteMoveRequest,
-    MovePlanRequest,
-};
-use crate::tags::{file_stars, save_rating, track_info_from_path, RatingRequest, TrackInfo};
-use axum::extract::{Path as Segment, State};
-use axum::http::StatusCode;
-use axum::Json;
-use serde::{Deserialize, Serialize};
+use crate::library::Library;
+use crate::moves::lock_files;
+use crate::tags::{track_info_from_path, TrackInfo};
+use serde::Serialize;
 use std::path::Path;
-use std::sync::Arc;
 
 /// What the window hears after a change, with paths spelled as `scan_library` lists them.
 #[derive(Clone, Serialize)]
 pub(crate) struct PhoneChange {
-    library: Library,
+    pub(super) library: Library,
     /// A track that left the incoming folder.
     gone: Option<String>,
-    /// A track that came back to it, or was rated.
+    /// A track that came to it, or was rated there.
     arrived: Option<TrackInfo>,
-}
-
-impl Shared {
-    fn left(&self, library: Library, file: &Path) {
-        (self.changed)(PhoneChange {
-            library,
-            gone: Some(text(file)),
-            arrived: None,
-        });
-    }
-
-    pub(super) fn arrived(&self, library: Library, file: &Path) {
-        (self.changed)(PhoneChange {
-            library,
-            gone: None,
-            arrived: Some(track_info_from_path(file)),
-        });
-    }
+    /// Something in the genre folders changed.
+    sorted: bool,
+    /// A vinyl draft was made, changed or removed.
+    pub(super) drafts: bool,
 }
 
 /// Runs a change under the file lock, from the first check to the undo step.
-pub(super) async fn change<T: Send + 'static>(
-    shared: Arc<Shared>,
+pub(super) fn change<T>(
+    shared: &Shared,
     library: Library,
-    work: impl FnOnce(&Shared, &Open) -> Result<T, Failure> + Send + 'static,
+    work: impl FnOnce(&Open) -> Result<T, Failure>,
 ) -> Result<T, Failure> {
-    blocking(move || {
-        let _lock = lock_files();
-        let open = open_library(&shared, library)?;
-        work(&shared, &open)
-    })
-    .await
+    let _lock = lock_files();
+    work(&open_library(shared, library)?)
 }
 
-fn is_mp3(file: &Path) -> bool {
-    file.extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("mp3"))
-}
-
-pub(super) fn text(path: &Path) -> String {
-    path.to_string_lossy().into_owned()
-}
-
-/// Moves a file to a target that is free.
-fn move_to(source: &Path, target: &str) -> Result<(), Failure> {
-    move_as_planned(ExecuteMoveRequest {
-        source_path: text(source),
-        target_path: target.to_string(),
-        rename_candidate: target.to_string(),
-        conflict: false,
-        decision: None,
-    })
-    .map_err(failed)?;
-    Ok(())
-}
-
-#[derive(Deserialize)]
-pub(super) struct RateRequest {
-    path: String,
-    stars: u8,
-}
-
-pub(super) async fn rate(
-    State(shared): State<Arc<Shared>>,
-    Segment(library): Segment<Library>,
-    Json(request): Json<RateRequest>,
-) -> Result<StatusCode, Failure> {
-    change(shared, library, move |shared, open| {
-        let file = track_file(&open.incoming, &request.path)?;
-        let track = relative_to(&open.incoming, &file)?;
-        let before = file_stars(&file);
-        let possible = is_mp3(&file) && request.stars <= 5;
-        save_rating(RatingRequest {
-            path: text(&file),
-            stars: request.stars,
-        })
-        .map_err(if possible { failed } else { refused })?;
-        shared.remember(library, open, track, Change::Rated(before));
-        shared.arrived(library, &file);
-        Ok(StatusCode::NO_CONTENT)
-    })
-    .await
-}
-
-#[derive(Deserialize)]
-pub(super) struct MoveRequest {
-    path: String,
-    genre: String,
-    /// Ignored for Commercial.
-    #[serde(default)]
-    year: String,
-    /// The answer to "name taken": move next to the other file, with a number.
-    #[serde(default)]
-    keep_both: bool,
-}
-
-pub(super) async fn move_track(
-    State(shared): State<Arc<Shared>>,
-    Segment(library): Segment<Library>,
-    Json(request): Json<MoveRequest>,
-) -> Result<StatusCode, Failure> {
-    change(shared, library, move |shared, open| {
-        let file = track_file(&open.incoming, &request.path)?;
-        let track = relative_to(&open.incoming, &file)?;
-        let genres = discover_genres(&open.root).map_err(failed)?;
-        // `plan_move` trims the name, which must not turn it into another folder.
-        if !genres.contains(&request.genre) || request.genre != request.genre.trim() {
-            return Err(refused("This genre no longer exists."));
+impl Shared {
+    /// Tells the window of a track of `open` that went `from` one place `to` another; a rating has
+    /// no `from`.
+    pub(super) fn tell(&self, open: &Open, from: Option<&Path>, to: Option<&Path>) {
+        let incoming = |path: &&Path| path.starts_with(&open.incoming);
+        let sorted = |path: &Path| {
+            path.starts_with(&open.root)
+                && !path.starts_with(&open.incoming)
+                && !path.starts_with(open.root.join("_BACKUP_ORGANIZE"))
+        };
+        let change = PhoneChange {
+            library: open.library,
+            gone: from
+                .filter(incoming)
+                .map(|path| path.to_string_lossy().into_owned()),
+            arrived: to.filter(incoming).map(track_info_from_path),
+            sorted: from.into_iter().chain(to).any(sorted),
+            drafts: false,
+        };
+        if change.gone.is_some() || change.arrived.is_some() || change.sorted {
+            (self.changed)(change);
         }
-        if is_mp3(&file) && file_stars(&file) == 0 {
-            return Err(refused("Rate the track first."));
-        }
-        let plan = plan_move(MovePlanRequest {
+    }
+
+    /// The genre folders changed, without one track that could be named.
+    pub(super) fn tell_sorted(&self, library: Library) {
+        (self.changed)(PhoneChange {
             library,
-            root: text(&open.root),
-            source_path: text(&file),
-            target_genre: request.genre,
-            year: request.year,
-        })
-        .map_err(refused)?;
-        if plan.conflict && !request.keep_both {
-            return Err((
-                StatusCode::CONFLICT,
-                "A file with this name is already in the target folder.".to_string(),
-            ));
-        }
-        let moved = move_as_planned(ExecuteMoveRequest {
-            source_path: text(&file),
-            target_path: plan.target_path,
-            rename_candidate: plan.rename_candidate,
-            conflict: plan.conflict,
-            decision: request.keep_both.then_some(ConflictDecision::Rename),
-        })
-        .map_err(failed)?;
-        if let Some(to) = moved.moved_to {
-            shared.remember(library, open, track, Change::Moved(to.into()));
-            shared.left(library, &file);
-        }
-        Ok(StatusCode::NO_CONTENT)
-    })
-    .await
-}
+            gone: None,
+            arrived: None,
+            sorted: true,
+            drafts: false,
+        });
+    }
 
-#[derive(Deserialize)]
-pub(super) struct TrashRequest {
-    path: String,
-}
-
-pub(super) async fn trash(
-    State(shared): State<Arc<Shared>>,
-    Segment(library): Segment<Library>,
-    Json(request): Json<TrashRequest>,
-) -> Result<StatusCode, Failure> {
-    change(shared, library, move |shared, open| {
-        let file = track_file(&open.incoming, &request.path)?;
-        let track = relative_to(&open.incoming, &file)?;
-        let name = file.file_name().ok_or_else(|| failed(GONE))?;
-        let trash = open.root.join("_BACKUP_ORGANIZE").join("_TRASH");
-        let target = unique_candidate(&trash.join(name));
-        move_to(&file, &text(&target))?;
-        shared.remember(library, open, track, Change::Moved(target));
-        shared.left(library, &file);
-        Ok(StatusCode::NO_CONTENT)
-    })
-    .await
+    pub(super) fn tell_drafts(&self, library: Library) {
+        (self.changed)(PhoneChange {
+            library,
+            gone: None,
+            arrived: None,
+            sorted: false,
+            drafts: true,
+        });
+    }
 }
 
 #[cfg(test)]
 pub(super) mod tests {
     use super::super::api::tests::Running;
-    use crate::moves::lock_files;
     use crate::scan::{scan_library, ScanRequest};
-    use crate::tags::file_stars;
-    use crate::test_support::{text, write_mp3, write_tags};
-    use lofty::prelude::{Accessor, TaggedFileExt};
-    use lofty::tag::TagType;
+    use crate::test_support::{temp_library, text, write_mp3, write_tagged_mp3};
     use serde_json::{json, Value};
     use std::fs;
     use std::path::Path;
-    use std::time::Duration;
 
-    pub(in super::super) fn rate(
+    type Answer = Result<Value, String>;
+
+    /// The made-up path of a track in the incoming folder.
+    pub(in super::super) fn new(library: &str, path: &str) -> String {
+        format!("/{library}/00 New/{path}")
+    }
+
+    pub(in super::super) fn rate_at(phone: &Running, path: &str, stars: u8) -> Answer {
+        let args = json!({ "request": { "path": path, "stars": stars } });
+        phone.call("set_track_rating", args)
+    }
+
+    pub(in super::super) fn rate(phone: &Running, library: &str, path: &str, stars: u8) -> Answer {
+        rate_at(phone, &new(library, path), stars)
+    }
+
+    pub(in super::super) fn sort_with(
         phone: &Running,
         library: &str,
         path: &str,
-        stars: u8,
-    ) -> (u16, String) {
-        phone.post(
-            &format!("/{library}/rate"),
-            json!({ "path": path, "stars": stars }),
-        )
+        genre: &str,
+        year: &str,
+        on_conflict: Option<&str>,
+    ) -> Answer {
+        let args = json!({ "request": {
+            "library": library, "root": format!("/{library}"), "path": new(library, path),
+            "genre": genre, "year": year, "on_conflict": on_conflict,
+        } });
+        phone.call("sort_track", args)
     }
 
     pub(in super::super) fn sort(
@@ -225,32 +124,36 @@ pub(super) mod tests {
         path: &str,
         genre: &str,
         year: &str,
-    ) -> (u16, String) {
-        phone.post(
-            &format!("/{library}/move"),
-            json!({ "path": path, "genre": genre, "year": year }),
-        )
+    ) -> Answer {
+        sort_with(phone, library, path, genre, year, None)
     }
 
-    pub(in super::super) fn trash(phone: &Running, library: &str, path: &str) -> (u16, String) {
-        phone.post(&format!("/{library}/trash"), json!({ "path": path }))
+    /// A call on a track by its folder below the library.
+    pub(in super::super) fn on_track(
+        phone: &Running,
+        command: &str,
+        library: &str,
+        path: &str,
+    ) -> Answer {
+        let args = json!({ "library": library, "root": format!("/{library}"), "path": format!("/{library}/{path}") });
+        phone.call(command, args)
     }
 
-    pub(in super::super) fn undo(phone: &Running, library: &str) -> (u16, String) {
-        phone.post(&format!("/{library}/undo"), json!({}))
+    pub(in super::super) fn trash(phone: &Running, library: &str, path: &str) -> Answer {
+        on_track(phone, "trash_track", library, &format!("00 New/{path}"))
     }
 
-    /// The answer to a successful undo.
-    pub(in super::super) fn back(path: &str) -> (u16, String) {
-        (200, json!({ "path": path }).to_string())
+    pub(in super::super) fn undo(phone: &Running, library: &str) -> Answer {
+        phone.call("undo", json!({ "library": library }))
     }
 
-    pub(in super::super) fn done() -> (u16, String) {
-        (204, String::new())
+    /// The answer to a successful undo of a change to an incoming track.
+    pub(in super::super) fn back(library: &str, path: &str) -> Answer {
+        Ok(json!({ "path": new(library, path) }))
     }
 
-    pub(in super::super) fn refused(status: u16, message: &str) -> (u16, String) {
-        (status, message.to_string())
+    pub(in super::super) fn refused(message: &str) -> Answer {
+        Err(message.to_string())
     }
 
     pub(in super::super) fn can_undo(phone: &Running, library: &str) -> bool {
@@ -261,261 +164,8 @@ pub(super) mod tests {
         write_mp3(&root.join("00 New").join(name), stars);
     }
 
-    #[test]
-    fn electronic_moves_into_the_year_folder_and_needs_a_year() {
-        let phone = Running::new("electronic", &["Techno/2020/x.mp3"], &[]);
-        rated_mp3(&phone.electronic, "a.mp3", 3);
-        for year in ["", "21", "abcd", "../.."] {
-            assert_eq!(
-                sort(&phone, "electronic", "a.mp3", "Techno", year),
-                refused(400, "Move year is required and must be four digits.")
-            );
-        }
-        let without_year = phone.post(
-            "/electronic/move",
-            json!({ "path": "a.mp3", "genre": "Techno" }),
-        );
-        assert_eq!(without_year.0, 400);
-        assert!(phone.electronic.join("00 New/a.mp3").is_file());
-
-        assert_eq!(
-            sort(&phone, "electronic", "a.mp3", "Techno", "2021"),
-            done()
-        );
-        assert!(phone.electronic.join("Techno/2021/a.mp3").is_file());
-        assert!(!phone.electronic.join("00 New/a.mp3").exists());
-    }
-
-    #[test]
-    fn commercial_moves_into_the_genre_and_ignores_the_year() {
-        let phone = Running::new("commercial", &[], &["Pop/y.mp3"]);
-        rated_mp3(&phone.commercial, "a.mp3", 3);
-        assert_eq!(sort(&phone, "commercial", "a.mp3", "Pop", "1999"), done());
-        assert!(phone.commercial.join("Pop/a.mp3").is_file());
-    }
-
-    #[test]
-    fn an_unknown_genre_creates_nothing() {
-        let phone = Running::new("genre", &["Techno/2020/x.mp3"], &[]);
-        rated_mp3(&phone.electronic, "a.mp3", 3);
-        let outside = phone.electronic.parent().unwrap().join("Other");
-        for genre in ["House", "../Other", "techno", "Techno/2020", "00 New", ""] {
-            assert_eq!(
-                sort(&phone, "electronic", "a.mp3", genre, "2021"),
-                refused(400, "This genre no longer exists.")
-            );
-        }
-        assert!(!outside.exists() && !phone.electronic.join("House").exists());
-        assert!(phone.electronic.join("00 New/a.mp3").is_file());
-    }
-
-    #[test]
-    fn an_mp3_without_rating_is_refused_and_other_formats_move_without_one() {
-        let phone = Running::new("unrated", &[], &["Pop/y.mp3"]);
-        rated_mp3(&phone.commercial, "a.mp3", 0);
-        fs::write(phone.commercial.join("00 New/b.wav"), "audio").unwrap();
-        assert_eq!(
-            sort(&phone, "commercial", "a.mp3", "Pop", ""),
-            refused(400, "Rate the track first.")
-        );
-        assert!(phone.commercial.join("00 New/a.mp3").is_file());
-        assert_eq!(sort(&phone, "commercial", "b.wav", "Pop", ""), done());
-        assert!(phone.commercial.join("Pop/b.wav").is_file());
-    }
-
-    #[test]
-    fn a_taken_name_moves_nothing_until_keep_both_adds_a_number() {
-        let phone = Running::new("conflict", &[], &["Pop/a.mp3"]);
-        rated_mp3(&phone.commercial, "a.mp3", 3);
-        let there = fs::read(phone.commercial.join("Pop/a.mp3")).unwrap();
-        assert_eq!(
-            sort(&phone, "commercial", "a.mp3", "Pop", ""),
-            refused(
-                409,
-                "A file with this name is already in the target folder."
-            )
-        );
-        assert!(phone.commercial.join("00 New/a.mp3").is_file());
-        assert!(!can_undo(&phone, "commercial"));
-
-        let kept = phone.post(
-            "/commercial/move",
-            json!({ "path": "a.mp3", "genre": "Pop", "keep_both": true }),
-        );
-        assert_eq!(kept, done());
-        assert_eq!(file_stars(&phone.commercial.join("Pop/a (1).mp3")), 3);
-        assert_eq!(fs::read(phone.commercial.join("Pop/a.mp3")).unwrap(), there);
-
-        assert_eq!(undo(&phone, "commercial"), back("a.mp3"));
-        assert!(phone.commercial.join("00 New/a.mp3").is_file());
-    }
-
-    #[test]
-    fn a_rating_changes_only_the_rating() {
-        let phone = Running::new("rate", &[], &[]);
-        rated_mp3(&phone.electronic, "a.mp3", 0);
-        let file = phone.electronic.join("00 New/a.mp3");
-        write_tags(&file, TagType::Id3v2, "Artist", "Title");
-
-        assert_eq!(rate(&phone, "electronic", "a.mp3", 4), done());
-
-        assert_eq!(file_stars(&file), 4);
-        let tagged = lofty::read_from_path(&file).unwrap();
-        let tag = tagged.primary_tag().unwrap();
-        assert_eq!(tag.artist().as_deref(), Some("Artist"));
-        assert_eq!(tag.title().as_deref(), Some("Title"));
-        assert_eq!(rate(&phone, "electronic", "a.mp3", 0), done());
-        assert_eq!(file_stars(&file), 0);
-    }
-
-    #[test]
-    fn only_mp3s_take_zero_to_five_stars() {
-        let phone = Running::new("stars", &[], &[]);
-        rated_mp3(&phone.electronic, "a.mp3", 2);
-        fs::write(phone.electronic.join("00 New/b.wav"), "audio").unwrap();
-        assert_eq!(
-            rate(&phone, "electronic", "a.mp3", 6),
-            refused(400, "Rating must be 0 to 5 stars.")
-        );
-        assert_eq!(
-            rate(&phone, "electronic", "b.wav", 3),
-            refused(400, "Star ratings can only be saved to MP3 files.")
-        );
-        assert_eq!(file_stars(&phone.electronic.join("00 New/a.mp3")), 2);
-        assert!(!can_undo(&phone, "electronic"));
-    }
-
-    #[test]
-    fn a_trashed_track_replaces_nothing_in_the_trash() {
-        let phone = Running::new("trash", &["_BACKUP_ORGANIZE/_TRASH/a.mp3"], &[]);
-        rated_mp3(&phone.electronic, "a.mp3", 5);
-        let trashed = phone.electronic.join("_BACKUP_ORGANIZE/_TRASH");
-        let there = fs::read(trashed.join("a.mp3")).unwrap();
-
-        assert_eq!(trash(&phone, "electronic", "a.mp3"), done());
-
-        assert_eq!(fs::read(trashed.join("a.mp3")).unwrap(), there);
-        assert_eq!(file_stars(&trashed.join("a (1).mp3")), 5);
-        assert!(!phone.electronic.join("00 New/a.mp3").exists());
-    }
-
-    #[test]
-    fn a_file_that_has_left_is_not_changed() {
-        let phone = Running::new("file-gone", &["Techno/2020/x.mp3"], &[]);
-        for answer in [
-            rate(&phone, "electronic", "a.mp3", 3),
-            sort(&phone, "electronic", "a.mp3", "Techno", "2021"),
-            trash(&phone, "electronic", "a.mp3"),
-        ] {
-            assert_eq!(answer, refused(404, "Source file no longer exists."));
-        }
-        assert!(!phone.electronic.join("Techno/2021").exists());
-    }
-
-    fn wait_for(file: &Path) {
-        for _ in 0..200 {
-            if file.is_file() {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        panic!("{} never appeared", file.display());
-    }
-
-    #[test]
-    fn a_file_change_that_is_already_running_is_finished() {
-        let phone = Running::new("finished", &[], &["Pop/y.mp3"]);
-        rated_mp3(&phone.commercial, "a.mp3", 1);
-        rated_mp3(&phone.commercial, "b.mp3", 1);
-        let body = |name: &str| json!({ "path": name, "genre": "Pop" });
-
-        // The phone gives up and disconnects while its move waits for another change.
-        let held = lock_files();
-        let gone = phone
-            .client
-            .post(format!("{}/commercial/move", phone.base))
-            .header("cookie", &phone.cookie)
-            .timeout(Duration::from_millis(200))
-            .json(&body("a.mp3"))
-            .send();
-        assert!(gone.is_err());
-        drop(held);
-        wait_for(&phone.commercial.join("Pop/a.mp3"));
-        // The window hears of it although the phone is gone; the lock is free once it has.
-        drop(lock_files());
-        assert_eq!(phone.told().len(), 1);
-
-        // Phone access is turned off while a move waits.
-        let held = lock_files();
-        std::thread::scope(|scope| {
-            scope.spawn(|| {
-                let _ = phone
-                    .client
-                    .post(format!("{}/commercial/move", phone.base))
-                    .header("cookie", &phone.cookie)
-                    .json(&body("b.mp3"))
-                    .send();
-            });
-            std::thread::sleep(Duration::from_millis(200));
-            phone.turn_off();
-            assert!(phone.commercial.join("00 New/b.mp3").is_file());
-            drop(held);
-        });
-        wait_for(&phone.commercial.join("Pop/b.mp3"));
-    }
-
-    #[test]
-    fn without_a_cookie_every_route_is_refused_and_no_file_changes() {
-        let phone = Running::new("cookie", &["Techno/2020/x.mp3"], &["Pop/y.mp3"]);
-        rated_mp3(&phone.electronic, "a.mp3", 1);
-        rated_mp3(&phone.commercial, "a.mp3", 1);
-        // A step there to undo.
-        rate(&phone, "electronic", "a.mp3", 2);
-        rate(&phone, "commercial", "a.mp3", 2);
-        let files = [&phone.electronic, &phone.commercial].map(|root| {
-            (
-                root.join("00 New/a.mp3"),
-                fs::read(root.join("00 New/a.mp3")).unwrap(),
-            )
-        });
-
-        for library in ["electronic", "commercial"] {
-            for path in ["", "/audio?path=a.mp3"] {
-                let response = phone
-                    .client
-                    .get(format!("{}/{library}{path}", phone.base))
-                    .send()
-                    .unwrap();
-                assert_eq!(response.status().as_u16(), 401, "GET {library}{path}");
-                assert!(response.bytes().unwrap().is_empty());
-            }
-            for (route, body) in [
-                ("rate", json!({ "path": "a.mp3", "stars": 5 })),
-                (
-                    "move",
-                    json!({ "path": "a.mp3", "genre": "Pop", "year": "2021" }),
-                ),
-                ("trash", json!({ "path": "a.mp3" })),
-                ("undo", json!({})),
-            ] {
-                let response = phone
-                    .client
-                    .post(format!("{}/{library}/{route}", phone.base))
-                    .header("cookie", "cratekeeper=wrong")
-                    .json(&body)
-                    .send()
-                    .unwrap();
-                assert_eq!(response.status().as_u16(), 401, "{route} {library}");
-            }
-        }
-        for (file, before) in files {
-            assert_eq!(fs::read(&file).unwrap(), before);
-        }
-        assert!(!phone.electronic.join("_BACKUP_ORGANIZE").exists());
-    }
-
-    /// Library, gone, arrived path, arrived stars.
-    type Told = (String, Option<String>, Option<String>, Option<u64>);
+    /// Library, gone, arrived path, arrived stars, sorted.
+    type Told = (String, Option<String>, Option<String>, Option<u64>, bool);
 
     fn told(phone: &Running) -> Vec<Told> {
         phone
@@ -528,31 +178,98 @@ pub(super) mod tests {
                     text(&change["gone"]),
                     text(&change["arrived"]["path"]),
                     change["arrived"]["rating"].as_u64(),
+                    change["sorted"].as_bool().unwrap(),
                 )
             })
             .collect()
     }
 
-    #[test]
-    fn the_window_is_told_what_each_change_did() {
-        let phone = Running::new("told", &["Techno/2020/x.mp3"], &[]);
-        rated_mp3(&phone.electronic, "sub/a.mp3", 2);
-        let a = text(&phone.electronic.join("00 New/sub/a.mp3"));
-        let gone = || vec![("electronic".into(), Some(a.clone()), None, None)];
-        let arrived = |stars| vec![("electronic".into(), None, Some(a.clone()), Some(stars))];
+    fn gone(library: &str, path: &str, sorted: bool) -> Told {
+        (library.into(), Some(path.into()), None, None, sorted)
+    }
 
-        rate(&phone, "electronic", "sub/a.mp3", 5);
-        assert_eq!(told(&phone), arrived(5));
-        sort(&phone, "electronic", "sub/a.mp3", "Techno", "2021");
-        assert_eq!(told(&phone), gone());
-        undo(&phone, "electronic");
-        assert_eq!(told(&phone), arrived(5));
-        trash(&phone, "electronic", "sub/a.mp3");
-        assert_eq!(told(&phone), gone());
-        undo(&phone, "electronic");
-        assert_eq!(told(&phone), arrived(5));
-        undo(&phone, "electronic");
-        assert_eq!(told(&phone), arrived(2));
+    fn arrived(library: &str, path: &str, stars: u64, sorted: bool) -> Told {
+        (library.into(), None, Some(path.into()), Some(stars), sorted)
+    }
+
+    fn sorted(library: &str) -> Told {
+        (library.into(), None, None, None, true)
+    }
+
+    #[test]
+    fn the_window_is_told_what_each_call_did() {
+        for (library, other, folder) in [
+            ("electronic", "commercial", "Techno/2021"),
+            ("commercial", "electronic", "Pop"),
+        ] {
+            let phone = Running::new(
+                &format!("told-{library}"),
+                &["Techno/2020/x.mp3"],
+                &["Pop/y.mp3"],
+            );
+            let root = |name: &str| {
+                if name == "electronic" {
+                    phone.electronic.clone()
+                } else {
+                    phone.commercial.clone()
+                }
+            };
+            rated_mp3(&root(library), "a.mp3", 2);
+            let a = text(&root(library).join("00 New/a.mp3"));
+            let across = text(&root(other).join("00 New/a.mp3"));
+            let genre = folder.split('/').next().unwrap();
+            let in_genre = format!("{folder}/a.mp3");
+
+            rate(&phone, library, "a.mp3", 5).unwrap();
+            assert_eq!(told(&phone), [arrived(library, &a, 5, false)]);
+            sort(&phone, library, "a.mp3", genre, "2021").unwrap();
+            assert_eq!(told(&phone), [gone(library, &a, true)]);
+            rate_at(&phone, &format!("/{library}/{in_genre}"), 4).unwrap();
+            assert_eq!(told(&phone), [sorted(library)]);
+            on_track(&phone, "move_to_incoming", library, &in_genre).unwrap();
+            assert_eq!(told(&phone), [arrived(library, &a, 4, true)]);
+            undo(&phone, library).unwrap();
+            assert_eq!(told(&phone), [gone(library, &a, true)]);
+            on_track(&phone, "trash_track", library, &in_genre).unwrap();
+            assert_eq!(told(&phone), [sorted(library)]);
+            undo(&phone, library).unwrap();
+            assert_eq!(told(&phone), [sorted(library)]);
+            // The rating of the sorted track, then the move into the genre.
+            undo(&phone, library).unwrap();
+            assert_eq!(told(&phone), [sorted(library)]);
+            undo(&phone, library).unwrap();
+            assert_eq!(told(&phone), [arrived(library, &a, 5, true)]);
+            trash(&phone, library, "a.mp3").unwrap();
+            assert_eq!(told(&phone), [gone(library, &a, false)]);
+            undo(&phone, library).unwrap();
+            assert_eq!(told(&phone), [arrived(library, &a, 5, false)]);
+            on_track(&phone, "move_to_other_library", library, "00 New/a.mp3").unwrap();
+            assert_eq!(
+                told(&phone),
+                [gone(library, &a, false), arrived(other, &across, 5, false)]
+            );
+            undo(&phone, library).unwrap();
+            assert_eq!(
+                told(&phone),
+                [gone(other, &across, false), arrived(library, &a, 5, false)]
+            );
+            let args =
+                json!({ "request": { "root": format!("/{library}"), "genre": "Dub Techno" } });
+            phone.call("create_genre", args).unwrap();
+            assert_eq!(told(&phone), [sorted(library)]);
+
+            let copies = [in_genre.clone(), "Dub Techno/2021/a.mp3".to_string()];
+            for copy in &copies {
+                write_tagged_mp3(&root(library).join(copy), "A", "T", 2);
+            }
+            let listed = copies.map(|copy| format!("/{library}/{copy}"));
+            let args = json!({ "request": {
+                "library": library, "root": format!("/{library}"),
+                "paths": listed, "keep": listed[0],
+            } });
+            phone.call("resolve_duplicate", args).unwrap();
+            assert_eq!(told(&phone), [sorted(library)]);
+        }
     }
 
     #[test]
@@ -560,22 +277,23 @@ pub(super) mod tests {
         let phone = Running::new("told-nothing", &[], &["Pop/a.mp3"]);
         rated_mp3(&phone.commercial, "a.mp3", 1);
         rated_mp3(&phone.commercial, "b.mp3", 1);
-        sort(&phone, "commercial", "a.mp3", "Pop", "");
-        sort(&phone, "commercial", "b.mp3", "Nope", "");
-        rate(&phone, "commercial", "b.mp3", 9);
-        trash(&phone, "commercial", "no.mp3");
-        undo(&phone, "commercial");
+        let conflict = sort(&phone, "commercial", "a.mp3", "Pop", "").unwrap();
+        assert_eq!(conflict["status"], json!("conflict"));
+        sort(&phone, "commercial", "b.mp3", "Nope", "").unwrap_err();
+        rate(&phone, "commercial", "b.mp3", 9).unwrap_err();
+        trash(&phone, "commercial", "no.mp3").unwrap_err();
+        undo(&phone, "commercial").unwrap_err();
         assert!(told(&phone).is_empty());
 
         // A dropped step: the phone changed nothing.
-        sort(&phone, "commercial", "b.mp3", "Pop", "");
+        sort(&phone, "commercial", "b.mp3", "Pop", "").unwrap();
         fs::rename(
             phone.commercial.join("Pop/b.mp3"),
             phone.commercial.join("b.mp3"),
         )
         .unwrap();
         phone.told();
-        assert_eq!(undo(&phone, "commercial").0, 410);
+        undo(&phone, "commercial").unwrap_err();
         assert!(told(&phone).is_empty());
     }
 
@@ -583,33 +301,14 @@ pub(super) mod tests {
     fn a_linked_library_folder_is_named_as_the_window_lists_it() {
         let phone = Running::new("told-linked", &[], &[]);
         rated_mp3(&phone.electronic, "a.mp3", 1);
-        let link = phone.electronic.with_extension("link");
-        let _ = fs::remove_file(&link);
+        let link = temp_library("phone-told-linked-link", &[]);
         std::os::unix::fs::symlink(&phone.electronic, &link).unwrap();
         phone.choose(&link, &phone.commercial);
         let listed = scan_library(ScanRequest { root: text(&link) }).unwrap();
 
-        assert_eq!(trash(&phone, "electronic", "a.mp3"), done());
+        trash(&phone, "electronic", "a.mp3").unwrap();
 
         assert_eq!(told(&phone)[0].1.as_ref(), Some(&listed.tracks[0].path));
         fs::remove_file(link).unwrap();
-    }
-
-    #[test]
-    fn a_change_is_only_taken_as_json() {
-        let phone = Running::new("json", &[], &[]);
-        rated_mp3(&phone.electronic, "a.mp3", 1);
-        rate(&phone, "electronic", "a.mp3", 2);
-        // What another website's form could send along with the cookie.
-        let response = phone
-            .client
-            .post(format!("{}/electronic/undo", phone.base))
-            .header("cookie", &phone.cookie)
-            .header("content-type", "text/plain")
-            .body("{}")
-            .send()
-            .unwrap();
-        assert_eq!(response.status().as_u16(), 415);
-        assert_eq!(file_stars(&phone.electronic.join("00 New/a.mp3")), 2);
     }
 }

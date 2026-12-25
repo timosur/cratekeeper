@@ -1,12 +1,9 @@
-import { invoke } from '@tauri-apps/api/core'
-import { open } from '@tauri-apps/plugin-dialog'
-import type { LibraryContext } from './libraryContext'
-import { artistNames, byName, fileNameFromPath, filterTracks, folderOf, indexWith, indexWithout, LIBRARIES, restoreUnrated, trashPathFor, type DuplicateCopy, type LibraryId, type TrackInfo, type UndoEntry } from '../shared/tracks.ts'
+import { call, onMac, pickAudio, uploadFile } from '../shared/backend.ts'
+import { askAboutConflict, type ConflictChoice } from './conflict.ts'
+import type { LibraryContext, UndoStack } from './libraryContext'
+import { artistNames, byName, fileNameFromPath, filterTracks, folderOf, indexWith, indexWithout, LIBRARIES, restoreUnrated, stillShown, type DuplicateCopy, type LibraryId, type TrackInfo } from '../shared/tracks.ts'
 
-type MovePlan = { target_dir: string; target_path: string; rename_candidate: string; conflict: boolean }
 type MoveResult = { status: string; moved_to?: string }
-
-const pushUndo = (ctx: LibraryContext, entry: UndoEntry) => ctx.setUndoStack((stack) => [entry, ...stack].slice(0, 100))
 
 function report(ctx: LibraryContext, message: string) {
   ctx.showToast(message)
@@ -33,12 +30,7 @@ function dropIncoming(started: LibraryContext, path: string) {
   ctx.shownTracksRef.current = left
 }
 
-function moveToTrash(root: string, path: string) {
-  const trashTarget = trashPathFor(root, path, Date.now())
-  return invoke<MoveResult>('execute_move', {
-    request: { source_path: path, target_path: trashTarget, rename_candidate: trashTarget, conflict: false },
-  })
-}
+const moveToTrash = (root: string, path: string) => call<MoveResult>('trash_track', { root, path })
 
 // The track on its way to the other library. Outside React: the copy goes on when the user switches libraries.
 let movingAcross: { path: string; name: string; label: string } | null = null
@@ -68,7 +60,7 @@ export async function deleteLibraryTrack(ctx: LibraryContext, path: string) {
     const result = await moveToTrash(ctx.root, path)
     const movedTo = result.moved_to
     if (!movedTo) throw new Error(`Trash move returned: ${result.status}`)
-    pushUndo(ctx, { from_path: movedTo, to_path: path })
+    ctx.pushUndo({ from_path: movedTo, to_path: path })
     const now = shownNow(ctx).data
     now.setLibrary((current) => current && current.filter((entry) => entry.track.path !== path))
     dropIncoming(ctx, path)
@@ -89,21 +81,20 @@ export async function deleteIncomingTrack(ctx: LibraryContext, track: TrackInfo)
     ctx.showToast(`Moving to trash: ${track.file_name}`)
     const result = await moveToTrash(ctx.root, track.path)
     if (result.status !== 'moved') throw new Error(`Trash move returned: ${result.status}`)
-    if (result.moved_to) pushUndo(ctx, { from_path: result.moved_to, to_path: track.path })
+    if (result.moved_to) ctx.pushUndo({ from_path: result.moved_to, to_path: track.path })
     ctx.appendAction({ label: 'Moved to Trash', detail: result.moved_to || 'via delete action', trackPath: track.path, trackName: track.file_name })
     dropIncoming(ctx, track.path)
     report(ctx, `Moved to trash: ${track.file_name}`)
   } catch (error) {
-    report(ctx, `Delete failed: ${String(error)}`)
+    report(ctx, `${onMac ? 'Delete' : 'Trash'} failed: ${String(error)}`)
   }
 }
 
-function askAboutConflict(fileName: string) {
-  const answer = window.prompt(`Konflikt fuer ${fileName}\n[s]kip | [r]ename | [o]verwrite`, 'r')
-  const normalized = (answer ?? 's').trim().toLowerCase()
-  if (normalized.startsWith('o')) return 'overwrite'
-  if (normalized.startsWith('r')) return 'rename'
-  return 'skip'
+/** Sort screen's Delete, or the phone's Trash. */
+export async function trashFromSort(ctx: LibraryContext, track: TrackInfo, player: { hold: () => void }) {
+  // Not unload: after a failed trash the track stays selected and has to play.
+  player.hold()
+  await deleteIncomingTrack(ctx, track)
 }
 
 /** Moves an incoming track that has all it needs into a genre; `year` is empty for Commercial. */
@@ -115,19 +106,19 @@ export async function moveIncomingTrack(ctx: LibraryContext, track: TrackInfo, g
       setStatus(`Genre does not exist: ${genre}. Use Create Genre first.`)
       return
     }
-    const plan = await invoke<MovePlan>('plan_move', {
-      request: { library: libraryId, root, source_path: track.path, target_genre: genre, year },
-    })
-    const decision = plan.conflict ? askAboutConflict(track.file_name) : undefined
-    const result = await invoke<MoveResult>('execute_move', {
-      request: { source_path: track.path, target_path: plan.target_path, rename_candidate: plan.rename_candidate, conflict: plan.conflict, decision },
-    })
-    if (result.status === 'skipped') {
-      appendAction({ label: 'Skipped', trackPath: track.path, trackName: track.file_name })
-      report(ctx, `Skipped: ${track.file_name}`)
-      return
+    const send = (onConflict: ConflictChoice) =>
+      call<MoveResult>('sort_track', { request: { library: libraryId, root, path: track.path, genre, year, on_conflict: onConflict } })
+    let result = await send(null)
+    if (result.status === 'conflict') {
+      const choice = await askAboutConflict(track.file_name)
+      if (!choice) {
+        appendAction({ label: 'Skipped', trackPath: track.path, trackName: track.file_name })
+        report(ctx, `Skipped: ${track.file_name}`)
+        return
+      }
+      result = await send(choice)
     }
-    if (result.moved_to) pushUndo(ctx, { from_path: result.moved_to, to_path: track.path })
+    if (result.moved_to) ctx.pushUndo({ from_path: result.moved_to, to_path: track.path })
     appendAction({ label: 'Moved to Genre', detail: genre, trackPath: track.path, trackName: track.file_name })
     showToast(`Moved: ${track.file_name} -> ${genre}`)
     dropIncoming(ctx, track.path)
@@ -135,7 +126,8 @@ export async function moveIncomingTrack(ctx: LibraryContext, track: TrackInfo, g
     // The file may now sit next to a same-named copy in another genre.
     void data.loadDuplicates()
   } catch (error) {
-    setStatus(String(error))
+    // Also as a toast: on the phone the next track's "Loading audio…" takes the status line at once.
+    report(ctx, String(error))
   }
 }
 
@@ -145,11 +137,11 @@ const ratedMessage = (path: string, stars: number) =>
 export async function rateIncomingTrack(ctx: LibraryContext, path: string, stars: number) {
   if (refusedWhileMoving(ctx, path)) return
   try {
-    await invoke('set_track_rating', { request: { path, stars } })
+    await call('set_track_rating', { request: { path, stars } })
     ctx.data.setTracks((current) => current.map((track) => (track.path === path ? { ...track, rating: stars } : track)))
     ctx.setStatus(ratedMessage(path, stars))
   } catch (error) {
-    ctx.setStatus(String(error))
+    report(ctx, String(error))
   }
 }
 
@@ -160,7 +152,7 @@ function showLibraryStars({ data }: LibraryContext, path: string, stars: number)
 /** Saves a sorted track's stars, shows them in its Library row and reads the lists that carry ratings again. */
 async function saveLibraryRating(ctx: LibraryContext, path: string, stars: number) {
   const { data } = ctx
-  await invoke('set_track_rating', { request: { path, stars } })
+  await call('set_track_rating', { request: { path, stars } })
   showLibraryStars(ctx, path, stars)
   void data.loadLibrary()
   void data.loadUnrated()
@@ -175,7 +167,7 @@ export async function rateLibraryTrack(ctx: LibraryContext, path: string, stars:
   ratingBusyRef.current = true
   try {
     await saveLibraryRating(ctx, path, stars)
-    pushUndo(ctx, { path, stars: previous })
+    ctx.pushUndo({ path, stars: previous })
     ctx.setStatus(ratedMessage(path, stars))
   } catch (error) {
     report(ctx, String(error))
@@ -191,13 +183,13 @@ export async function rateUnrated(ctx: LibraryContext, stars: number) {
   const { path, file_name, title } = unratedCopy.track
   ratingBusyRef.current = true
   try {
-    await invoke('set_track_rating', { request: { path, stars } })
+    await call('set_track_rating', { request: { path, stars } })
     showLibraryStars(ctx, path, stars)
     setUnrated((current) => current && current.filter((copy) => copy.track.path !== path))
     recheckUnrated()
     recheckLibrary()
     setUnratedIndex(unratedPos)
-    pushUndo(ctx, { rated: unratedCopy, index: unratedPos })
+    ctx.pushUndo({ rated: unratedCopy, index: unratedPos })
     ctx.setStatus(`Rated ${title || file_name}: ${stars} star${stars > 1 ? 's' : ''}`)
   } catch (error) {
     report(ctx, String(error))
@@ -213,8 +205,8 @@ export async function moveBackToSorting(ctx: LibraryContext, path: string) {
   const name = fileNameFromPath(path)
   ratingBusyRef.current = true
   try {
-    const { moved_to: movedTo } = await invoke<{ moved_to: string }>('move_to_incoming', { root: ctx.root, path })
-    pushUndo(ctx, { from_path: movedTo, to_path: path })
+    const { moved_to: movedTo } = await call<{ moved_to: string }>('move_to_incoming', { root: ctx.root, path })
+    ctx.pushUndo({ from_path: movedTo, to_path: path })
     setLibrary((current) => current && current.filter((entry) => entry.track.path !== path))
     setUnrated((current) => current && current.filter((copy) => copy.track.path !== path))
     // Unrated keeps showing its track; if that one left, the next follows.
@@ -234,30 +226,7 @@ export async function moveBackToSorting(ctx: LibraryContext, path: string) {
   }
 }
 
-/** Moves the kept duplicate to another genre (same year). */
-async function moveKept(ctx: LibraryContext, keep: DuplicateCopy, targetGenre: string) {
-  const { path } = keep.track
-  const plan = await invoke<MovePlan>('plan_move', {
-    request: { library: ctx.libraryId, root: ctx.root, source_path: path, target_genre: targetGenre, year: keep.year },
-  })
-  const result = await invoke<MoveResult>('execute_move', {
-    request: {
-      source_path: path,
-      target_path: plan.target_path,
-      rename_candidate: plan.rename_candidate,
-      conflict: plan.conflict,
-      // Never overwrite: a same-named file there is a different case spelling, keep both.
-      decision: plan.conflict ? 'rename' : undefined,
-    },
-  })
-  if (result.moved_to) pushUndo(ctx, { from_path: result.moved_to, to_path: path })
-}
-
-/** True if a group of exactly these files is in `groups`. */
-function stillListed(groups: DuplicateCopy[][], group: DuplicateCopy[]) {
-  const paths = new Set(group.map((copy) => copy.track.path))
-  return groups.some((found) => found.length === group.length && found.every((copy) => paths.has(copy.track.path)))
-}
+type Resolved = { moves: { from_path: string; to_path: string }[]; error: string | null }
 
 /** Keeps one copy and trashes the rest; with targetGenre the kept copy then moves to that genre. */
 export async function keepDuplicate(ctx: LibraryContext, group: DuplicateCopy[], keep: DuplicateCopy, targetGenre?: string) {
@@ -265,28 +234,28 @@ export async function keepDuplicate(ctx: LibraryContext, group: DuplicateCopy[],
   resolving = true
   try {
     document.querySelectorAll('audio').forEach((audio) => audio.pause())
-    // The list may be outdated. A failed check has already said why.
-    const current = await ctx.data.loadDuplicates()
-    if (!current) return
-    if (!stillListed(current, group)) {
-      report(ctx, 'Duplicates have changed. Check the list and try again.')
+    let resolved: Resolved
+    try {
+      resolved = await call<Resolved>('resolve_duplicate', {
+        request: { library: ctx.libraryId, root: ctx.root, paths: group.map((copy) => copy.track.path), keep: keep.track.path, target_genre: targetGenre ?? null },
+      })
+    } catch (error) {
+      // Refused before anything changed; the message says why.
+      report(ctx, String(error))
+      await ctx.data.loadDuplicates()
       return
     }
-    for (const copy of group) {
-      if (copy === keep) continue
-      const result = await moveToTrash(ctx.root, copy.track.path)
-      if (result.moved_to) pushUndo(ctx, { from_path: result.moved_to, to_path: copy.track.path })
-    }
+    resolved.moves.forEach(ctx.pushUndo)
+    if (resolved.error) throw resolved.error
     const name = keep.track.title || keep.track.file_name
     const trashed = group.length - 1
-    if (targetGenre) await moveKept(ctx, keep, targetGenre)
     const keptIn = folderOf(targetGenre || keep.genre, keep.year)
     ctx.appendAction({ label: 'Duplicate resolved', detail: `kept ${keptIn}`, trackPath: keep.track.path, trackName: name })
     const left = (await ctx.data.loadDuplicates())?.length
-    const resolved = `Resolved: ${name} ${targetGenre ? 'moved to' : 'kept in'} ${keptIn}, ${trashed} cop${trashed > 1 ? 'ies' : 'y'} moved to trash`
+    const message = `Resolved: ${name} ${targetGenre ? 'moved to' : 'kept in'} ${keptIn}, ${trashed} cop${trashed > 1 ? 'ies' : 'y'} moved to trash`
     // The status line keeps saying why the check failed.
-    if (left === undefined) ctx.showToast(resolved)
-    else report(ctx, resolved + (left ? ` · ${left} left` : ' · all duplicates resolved'))
+    if (left === undefined) ctx.showToast(message)
+    else report(ctx, message + (left ? ` · ${left} left` : ' · all duplicates resolved'))
   } catch (error) {
     report(ctx, `Resolving duplicate failed: ${String(error)}`)
     await ctx.data.loadDuplicates()
@@ -321,6 +290,44 @@ function showAdded(started: LibraryContext, added: TrackInfo[]) {
   void ctx.data.loadLibrary()
 }
 
+type ScanResult = { tracks: TrackInfo[]; genres: string[]; can_undo: boolean }
+
+// Only the answer to the read started last counts, so what the others asked for waits here for it.
+let rereads = 0
+let listsWanted = false
+let trackWanted: string | undefined
+
+/**
+ * On the phone: reads the open folder again, and with `lists` the sorted ones too. The shown track stays
+ * while it is listed; `wanted` is shown instead if it is.
+ */
+export async function reread(lists = true, wanted?: string) {
+  listsWanted ||= lists
+  trackWanted = wanted ?? trackWanted
+  const root = onScreen?.listViewRef.current.root
+  if (!root) return
+  const read = ++rereads
+  const found = await call<ScanResult>('scan_library', { request: { root } })
+  const ctx = onScreen
+  if (read !== rereads || !ctx || ctx.listViewRef.current.root !== root) return
+  const { search, sortMode } = ctx.listViewRef.current
+  const shown = ctx.shownTracksRef.current
+  const next = filterTracks(found.tracks, search, sortMode)
+  const selected = shown[Math.min(ctx.data.selectedIndex, shown.length - 1)]?.path ?? null
+  const keep = next.some((track) => track.path === trackWanted) ? trackWanted : stillShown(shown, selected, next)
+  trackWanted = undefined
+  ctx.data.setSelectedIndex(Math.max(0, next.findIndex((track) => track.path === keep)))
+  ctx.data.setTracks(found.tracks)
+  ctx.data.setGenres(found.genres)
+  ctx.data.setCanUndo(found.can_undo)
+  ctx.shownTracksRef.current = next
+  if (!listsWanted) return
+  listsWanted = false
+  void ctx.data.loadLibrary()
+  void ctx.data.loadUnrated()
+  void ctx.data.loadDuplicates()
+}
+
 type TrackChange = Pick<PhoneChange, 'gone' | 'arrived'>
 
 // What left or came during each folder read under way.
@@ -344,26 +351,34 @@ export async function readWithPhoneChanges<T extends { tracks: TrackInfo[] }>(ro
   }
 }
 
-export type PhoneChange = { library: LibraryId; gone: string | null; arrived: TrackInfo | null }
+export type PhoneChange = { library: LibraryId; gone: string | null; arrived: TrackInfo | null; sorted: boolean }
 
 /** Shows what a phone did in the open library; the selection stays unless that track left. */
-export function showPhoneChange({ library, gone, arrived }: PhoneChange) {
+export function showPhoneChange({ library, gone, arrived, sorted }: PhoneChange) {
   reading.forEach((during) => during.push({ gone, arrived }))
   const ctx = onScreen
   if (!ctx || ctx.libraryId !== library) return
   const { root } = ctx.listViewRef.current
-  if (!root || !(gone ?? arrived?.path)?.startsWith(`${root}/`)) return
-  const shown = ctx.shownTracksRef.current
-  if (gone) {
-    dropIncoming(ctx, gone)
-    void ctx.data.loadLibrary()
-  }
+  if (!root) return
+  const incoming = !!(gone ?? arrived?.path)?.startsWith(`${root}/`)
+  if (!incoming && !sorted) return
   // A track that is already listed was only rated, which the sorted lists don't show.
-  const rated = shown.some((track) => track.path === arrived?.path)
-  if (arrived) showAdded(ctx, [arrived])
-  if (rated) return
-  void ctx.data.loadUnrated()
-  void ctx.data.loadDuplicates()
+  const rated = incoming && ctx.shownTracksRef.current.some((track) => track.path === arrived?.path)
+  if (incoming && gone) dropIncoming(ctx, gone)
+  // Also reads the Library screen's list.
+  if (incoming && arrived) showAdded(ctx, [arrived])
+  else void ctx.data.loadLibrary()
+  if (sorted || !rated) {
+    void ctx.data.loadUnrated()
+    void ctx.data.loadDuplicates()
+  }
+  if (sorted) void ctx.data.loadGenres()
+}
+
+/** A phone made, changed or removed a draft; Add vinyl reads its own list. */
+export function showPhoneDrafts(library: string) {
+  const ctx = onScreen
+  if (ctx && ctx.libraryId === library && ctx.listViewRef.current.root) void ctx.data.loadDraftCount()
 }
 
 function addedMessage(added: number, present: string[], failed: string[], incomingName: string) {
@@ -380,13 +395,48 @@ function addedMessage(added: number, present: string[], failed: string[], incomi
 const reportOrToast = (ctx: LibraryContext, message: string) =>
   ctx.mountedRef.current ? report(ctx, message) : ctx.onToast(`${LIBRARIES[ctx.libraryId].label}: ${message}`)
 
+type Added = { added: TrackInfo[]; present: string[]; failed: string[] }
+
+// The file on its way from a phone. Outside React, like `downloading`.
+let sending: { number: number; total: number; name: string; part: number } | null = null
+const sendingListeners = new Set<() => void>()
+const setSending = (file: typeof sending) => {
+  sending = file
+  sendingListeners.forEach((listener) => listener())
+}
+export const currentSending = () => sending
+export const subscribeSending = (listener: () => void) => {
+  sendingListeners.add(listener)
+  return () => void sendingListeners.delete(listener)
+}
+
+/** Sends a phone's files one after the other; one that fails is named and the next one follows. */
+async function sendFiles(root: string, files: File[]): Promise<Added> {
+  const added: TrackInfo[] = []
+  const failed: string[] = []
+  for (const [index, file] of files.entries()) {
+    const now = { number: index + 1, total: files.length, name: file.name, part: 0 }
+    setSending(now)
+    try {
+      added.push(await uploadFile<TrackInfo>(root, file, (part) => setSending({ ...now, part })))
+    } catch (error) {
+      failed.push(`${file.name}: ${String(error)}`)
+    }
+  }
+  setSending(null)
+  return { added, present: [], failed }
+}
+
 /** Get music: copies picked audio files into the incoming folder. */
 export async function addFiles(ctx: LibraryContext, incomingName: string) {
   const say = (message: string) => reportOrToast(ctx, message)
+  // A second batch from a phone would mix up what is said of the first.
+  if (sending) return
   try {
-    const paths = await open({ multiple: true, title: 'Add audio files', filters: [{ name: 'Audio', extensions: ['mp3', 'm4a', 'wav', 'aiff', 'flac', 'ogg'] }] })
-    if (!paths) return
-    const { added, present, failed } = await invoke<{ added: TrackInfo[]; present: string[]; failed: string[] }>('add_files', { root: ctx.root, paths })
+    const picked = await pickAudio()
+    if (!picked) return
+    const paths = picked.filter((entry) => typeof entry === 'string')
+    const { added, present, failed } = paths.length === picked.length ? await call<Added>('add_files', { root: ctx.root, paths }) : await sendFiles(ctx.root, picked as File[])
     if (added.length) showAdded(ctx, added)
     say(addedMessage(added.length, present, failed, incomingName))
   } catch (error) {
@@ -406,13 +456,13 @@ export async function moveToOtherLibrary(ctx: LibraryContext, track: TrackInfo) 
   movingAcross = { path: track.path, name: track.file_name, label }
   ctx.setStatus(`Moving to ${label}: ${track.file_name}`)
   try {
-    const { moved_to: movedTo } = await invoke<{ moved_to: string }>('move_to_other_library', {
+    const { moved_to: movedTo } = await call<{ moved_to: string }>('move_to_other_library', {
       library: ctx.libraryId,
       root: ctx.root,
       otherRoot: localStorage.getItem(rootKey),
       path: track.path,
     })
-    pushUndo(ctx, { from_path: movedTo, to_path: track.path })
+    ctx.pushUndo({ from_path: movedTo, to_path: track.path })
     ctx.appendAction({ label: `Moved to ${label}`, detail: movedTo, trackPath: track.path, trackName: track.file_name })
     dropIncoming(ctx, track.path)
     report(ctx, `Moved to ${label}: ${fileNameFromPath(movedTo)}`)
@@ -428,7 +478,7 @@ export async function moveToOtherLibrary(ctx: LibraryContext, track: TrackInfo) 
 // A move from another disk takes a while; pressing undo again must not run the same step twice.
 let undoing = false
 
-export async function undoLast(ctx: LibraryContext) {
+export async function undoLast(ctx: LibraryContext & UndoStack) {
   const { data, setStatus } = ctx
   // A rating or move replaces or renames the file; overlapping them on one file can leave two copies.
   if (undoing || data.ratingBusyRef.current || refusedWhileResolving(ctx)) return
@@ -452,7 +502,7 @@ export async function undoLast(ctx: LibraryContext) {
   try {
     if ('rated' in last) {
       const { rated, index } = last
-      await invoke('set_track_rating', { request: { path: rated.track.path, stars: 0 } })
+      await call('set_track_rating', { request: { path: rated.track.path, stars: 0 } })
       showLibraryStars(ctx, rated.track.path, 0)
       ctx.setUndoStack((stack) => stack.filter((entry) => entry !== last))
       data.setUnrated((current) => current && restoreUnrated(current, rated, index))
@@ -470,7 +520,7 @@ export async function undoLast(ctx: LibraryContext) {
       return
     }
     const restoredName = fileNameFromPath(last.to_path)
-    const moved = await invoke<boolean>('undo_move', { request: last })
+    const moved = await call<boolean>('undo_move', { request: last })
     // The file is back, so it can be rated or moved while the lists reload.
     release()
     ctx.setUndoStack((stack) => stack.filter((entry) => entry !== last))
@@ -490,6 +540,29 @@ export async function undoLast(ctx: LibraryContext) {
   }
 }
 
+/** The phone's Undo: the Mac knows what the step was. */
+export async function undoFromPhone(ctx: LibraryContext) {
+  const { data, libraryId } = ctx
+  if (undoing || data.ratingBusyRef.current || refusedWhileResolving(ctx)) return
+  undoing = true
+  data.ratingBusyRef.current = true
+  try {
+    const { path } = await call<{ path: string }>('undo', { library: libraryId })
+    const restored = `Undo: ${fileNameFromPath(path)} restored`
+    // The step is taken back either way: a second tap would take back the one below it.
+    const failed = await reread(true, path).then(
+      () => '',
+      (error: unknown) => `, but reading the lists failed: ${String(error)}`,
+    )
+    report(ctx, restored + failed)
+  } catch (error) {
+    report(ctx, String(error))
+  } finally {
+    undoing = false
+    data.ratingBusyRef.current = false
+  }
+}
+
 /** True once the genre folder exists, so the caller can clear its input. */
 export async function createGenre(ctx: LibraryContext, name: string) {
   const { data, setStatus } = ctx
@@ -503,13 +576,13 @@ export async function createGenre(ctx: LibraryContext, name: string) {
     return false
   }
   try {
-    await invoke('create_genre', { request: { root: ctx.root, genre } })
-    data.setGenres((current) => [...current, genre].sort(byName))
+    await call('create_genre', { request: { root: ctx.root, genre } })
+    data.setGenres((current) => [...current.filter((entry) => entry !== genre), genre].sort(byName))
     ctx.appendAction({ label: 'Genre created', detail: genre })
     report(ctx, `Created genre: ${genre}`)
     return true
   } catch (error) {
-    setStatus(String(error))
+    report(ctx, String(error))
     return false
   }
 }
@@ -546,7 +619,7 @@ export async function exportXml(ctx: LibraryContext) {
   if (exporting) return
   setExporting(true)
   try {
-    const result = await invoke<{ folder_count: number; playlist_count: number; track_count: number; output_path: string }>('export_rekordbox_xml', {
+    const result = await call<{ folder_count: number; playlist_count: number; track_count: number; output_path: string }>('export_rekordbox_xml', {
       request: { library: libraryId, root, output_path: `${root}/rekordbox.xml` },
     })
     sayExport(
@@ -566,7 +639,7 @@ export async function exportDb(ctx: LibraryContext) {
   if (exporting) return
   setExporting(true)
   try {
-    const result = await invoke<{
+    const result = await call<{
       playlist_count: number
       added_count: number
       existing_count: number

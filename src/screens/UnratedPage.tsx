@@ -1,3 +1,5 @@
+import { useRef } from 'react'
+import { onMac } from '../shared/backend'
 import { moveBackToSorting, rateUnrated } from '../library/libraryActions'
 import type { LibraryContext } from '../library/libraryContext'
 import { keepKeyOnButton } from '../shared/keys'
@@ -10,6 +12,11 @@ export function UnratedPage({ ctx }: { ctx: LibraryContext }) {
   const { setStatus } = ctx
   const { unrated, unratedChecked, unratedCopy, unratedPos, setUnratedIndex } = ctx.data
   const { label } = LIBRARIES[ctx.libraryId]
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  // The phone: the next track follows, so the focus goes to the title.
+  const focusTitle = () => {
+    if (!onMac) headingRef.current?.focus({ preventScroll: true })
+  }
   return (
     <section className="page">
       <div className="page-head">
@@ -18,7 +25,7 @@ export function UnratedPage({ ctx }: { ctx: LibraryContext }) {
           {!unratedChecked
             ? 'Checking ratings…'
             : unrated.length
-            ? `${unrated.length} sorted ${label} MP3${unrated.length > 1 ? 's have' : ' has'} no star rating. Listen and click the stars or press 1–5; the next track follows (⌘Z takes a rating back).`
+            ? `${unrated.length} sorted ${label} MP3${unrated.length > 1 ? 's have' : ' has'} no star rating. Listen and ${onMac ? 'click the stars or press 1–5' : 'tap the stars'}; the next track follows (${onMac ? '⌘Z' : 'Undo'} takes a rating back).`
             : `No missing ratings. Every sorted ${label} MP3 has stars.`}
         </p>
       </div>
@@ -26,7 +33,9 @@ export function UnratedPage({ ctx }: { ctx: LibraryContext }) {
         <article className="card">
           <header>
             <div>
-              <h3>{unratedCopy.track.title || unratedCopy.track.file_name}</h3>
+              <h3 ref={headingRef} tabIndex={onMac ? undefined : -1}>
+                {unratedCopy.track.title || unratedCopy.track.file_name}
+              </h3>
               <p>{unratedCopy.track.artist || 'Unknown artist'}</p>
             </div>
             <nav className="pager" aria-label="Unrated tracks">
@@ -65,7 +74,15 @@ export function UnratedPage({ ctx }: { ctx: LibraryContext }) {
                   </div>
                 </div>
               }
-              action={<RatingStars rating={0} onRate={(stars) => void rateUnrated(ctx, stars)} />}
+              action={
+                <RatingStars
+                  rating={0}
+                  onRate={(stars) => {
+                    focusTitle()
+                    void rateUnrated(ctx, stars)
+                  }}
+                />
+              }
             />
           </ul>
           <footer className="card-footer" onKeyDown={(event) => keepKeyOnButton(event.nativeEvent)}>
@@ -73,7 +90,10 @@ export function UnratedPage({ ctx }: { ctx: LibraryContext }) {
             <button
               type="button"
               title="Moves the file to the incoming folder. Sort it again before the next rekordbox export, or rekordbox loses its cues."
-              onClick={() => void moveBackToSorting(ctx, unratedCopy.track.path)}
+              onClick={() => {
+                focusTitle()
+                void moveBackToSorting(ctx, unratedCopy.track.path)
+              }}
             >
               Back to sorting
             </button>

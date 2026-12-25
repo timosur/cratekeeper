@@ -9,25 +9,36 @@ macOS app (Tauri 2: Rust in `src-tauri/`, React in `src/`) that sorts a DJ's mus
 | App shell, status bar, global hotkeys | `src/App.tsx`, `src/shell/Topbar.tsx`, `src/shell/SideNav.tsx` |
 | Sort screen and its hotkeys / Duplicates / Unrated / Settings | `src/screens/sort/SortPage.tsx` / `src/screens/DuplicatesPage.tsx` / `src/screens/UnratedPage.tsx` / `src/screens/SettingsPage.tsx` |
 | Moving, deleting, rating, undo and export from the UI | `src/library/libraryActions.ts` |
+| The dialog for a taken name | `src/library/conflict.ts`, `ConflictDialog.ts` in the same folder |
 | Opening a library folder / what was read from it / the player | `src/library/useLibraryRoot.ts` / `src/library/useLibraryData.ts` / `src/screens/sort/usePlayer.ts` |
 | Get music screen / which playlist tracks the library has, with tests | `src/screens/music/MusicPage.tsx` / `match.ts` in the same folder |
 | Loading a playlist and its Bandcamp lookups / shop search links, with tests | `src/screens/music/session.ts` / `shops.ts` |
 | Rules without React or Tauri, with tests | `src/shared/tracks.ts` |
 | Library screen / shared track row | `src/screens/LibraryPage.tsx` / `src/shared/TrackRow.tsx` |
 | Vinyls / sticker printing | `src/screens/vinyl/VinylCollection.tsx` / `src/screens/vinyl/PrintStickers.tsx`, `src/screens/vinyl/sticker.ts` |
-| Add vinyl / an open draft and its actions / draft rules, with tests | `src/screens/vinyl/VinylPage.tsx` / `DraftEditor.tsx`, `useDraft.ts` / `drafts.ts` in the same folder |
+| Add vinyl / an open draft and its actions / draft rules, with tests | `src/screens/vinyl/VinylPage.tsx` / `DraftEditor.tsx`, `useDraft.ts`, saving in `draftSaver.ts` / `drafts.ts` in the same folder |
+| Add vinyl with a second device: recordings found running, drafts read again, the cutting audio on a phone, with tests / the Record panel's two versions | `src/screens/vinyl/remote.ts` / `useRecording.ts` |
 | Library folder, genres, incoming / what the screens list | `src-tauri/src/library.rs` / `src-tauri/src/scan.rs` |
-| Moves, trash, undo / tags and ratings | `src-tauri/src/moves.rs` / `src-tauri/src/tags.rs` |
+| Moves, trash, sorting, resolving a duplicate, undo / tags and ratings | `src-tauri/src/moves.rs` / `src-tauri/src/tags.rs` |
 | Release years from MusicBrainz / waveform overview | `src-tauri/src/release_year.rs` / `src-tauri/src/waveform.rs` |
 | rekordbox: what is exported / XML / `master.db` | `src-tauri/src/export/mod.rs` / `xml.rs` / `db.rs` in the same folder |
 | Vinyl: Discogs, drafts and IDs, snippets, recording, finishing, records, stickers | one file each in `src-tauri/src/vinyl/` |
 | Get music: the Spotify playlist / Bandcamp lookup / Add files | `src-tauri/src/intake/spotify.rs` / `bandcamp.rs` / `files.rs` in the same folder |
 | NAS backup | `src-tauri/src/backup.rs` |
 | Phone access: server, limits, commands and who gets in / pairing / a code for the shell / serving the page | `src-tauri/src/phone/mod.rs` / `pairing.rs` / `shell.rs` / `page.rs` in the same folder |
-| Phone access: list and audio / rate, move, trash and the `phone-change` event / undo | `src-tauri/src/phone/api.rs` / `changes.rs` / `undo.rs` in the same folder |
-| The phone's page / its screen / its state, with tests | `phone.html` / `src/phone/PhoneApp.tsx` / `src/phone/session.ts` |
+| Phone access: what a phone may ask for / each call runs once, and its result | `src-tauri/src/phone/calls.rs` / `results.rs` in the same folder |
+| Phone access: the made-up folders, from a phone's path to a file / opening a library, audio | `src-tauri/src/phone/paths.rs` / `api.rs` in the same folder |
+| Phone access: the file lock and the `phone-change` and `phone-drafts` events / undo | `src-tauri/src/phone/changes.rs` / `undo.rs` in the same folder |
+| Phone access: a file sent by a phone, and what a quit left of one | `src-tauri/src/phone/upload.rs` |
+| Phone access: vinyl drafts, their audio and recordings | `src-tauri/src/phone/vinyl.rs` |
+| The phone's page / pairing and the cover while the Mac is away / its calls to the Mac, with tests / its file picker and upload | `phone.html` / `src/phone/PhoneApp.tsx` / `src/phone/backend.ts` / `src/phone/files.ts` |
+| How the screens reach the app: the one module / the window's version, the only Tauri imports | `src/shared/backend.ts` / `src/shared/tauriBackend.ts` |
+| Sort on the phone: list and tags behind buttons, the thumb's bar / one file action at a time | `src/screens/sort/PhoneSort.tsx` / `oneAtATime.ts` in the same folder |
+| The Sort screen's audio on the phone / what it does when the audio fails, with tests | `src/screens/sort/usePhoneAudio.ts` / `audioRecovery.ts` in the same folder |
 | Phone card's state in the window / showing what a phone did | `src/library/phone.ts` / `showPhoneChange` in `src/library/libraryActions.ts` |
-| The lock around moves, ratings, undo, exports and finishing or deleting a vinyl (not Add files or downloads) | `lock_files` in `src-tauri/src/moves.rs` |
+| The lock around moves, ratings, undo, exports and finishing or deleting a vinyl; Add files and a phone's files take it only to pick a free name and rename (`add_copy`) | `lock_files` in `src-tauri/src/moves.rs`; changes to a draft take `lock_drafts` in `src-tauri/src/vinyl/drafts.rs`, after it |
+
+The screens run in the window and in a phone's browser: they reach the app only through `src/shared/backend.ts`, and `onMac` there hides what only the Mac has. A phone's layout is under `@media (max-width: 700px), (pointer: coarse)`, so it holds on a phone held sideways too; the Mac's window is at least 960 px wide and has a fine pointer. What only a phone renders needs no breakpoint.
 
 Frontend folders: `src/shell/` is the frame around the screens, `src/screens/` has one file per screen, or a folder when a screen has parts of its own, `src/library/` is the open library's state and actions, `src/shared/` is what several screens use. Tests sit next to the file they test.
 
@@ -57,7 +68,7 @@ Backend: `src-tauri/src/lib.rs` only registers the commands; each module holds i
 
 Untrusted: requests from the network (phone access), Spotify, Bandcamp, Discogs and MusicBrainz responses, pasted URLs, audio files with their tags and file names, `draft.json` and other files in the library folder. Watch for paths built from them that leave the library root, arguments to `ffmpeg` that start with `-`, and unescaped values in the rekordbox XML. The Discogs token stays in the Keychain and out of logs and error messages. Trusted: folders the user picks in the app.
 
-Network requests are let in from private addresses only and, apart from the page and pairing, only with a paired phone's cookie (`phone/mod.rs`). A path they name becomes a file only through `track_file` (`phone/api.rs`), a genre must be an existing one, and tokens and codes stay out of logs and error messages.
+Network requests are let in from private addresses only and, apart from the page and pairing, only with a paired phone's cookie (`phone/mod.rs`). A phone reaches only the calls listed in `phone/calls.rs`, never the window's commands, and none of them overwrites or deletes a music file for good. It knows the libraries as `/electronic` and `/commercial`: a path it names becomes a file only through `paths::file` (`phone/paths.rs`), which names the folders it accepts, a target is never taken from it, a genre must be an existing one, of a draft only the tracks and texts are taken (`phone/vinyl.rs`: its cover address is downloaded at "Finish"), a phone's recording ends after 60 minutes, and real folders, tokens and codes stay out of answers, logs and error messages. A file a phone sends (`phone/upload.rs`) is taken only with a paired cookie and `Content-Type: application/octet-stream`, under a plain audio file name, up to 1 GB of received bytes, into a new folder in the temp directory that only this user can open; `add_file` copies it to a free name in the incoming folder.
 
 ## Making a change
 

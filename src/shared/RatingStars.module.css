@@ -21,3 +21,10 @@ button.star.lit {
 button.star:hover:not(:disabled) {
   background: none;
 }
+
+@media (max-width: 700px), (pointer: coarse) {
+  .star {
+    width: 44px;
+    height: 44px;
+  }
+}

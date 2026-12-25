@@ -1,7 +1,7 @@
 //! "Add files…": copies of picked audio files into the incoming folder.
 
 use crate::library::{is_supported_media, open_incoming_dir};
-use crate::moves::{copy_into_place, unique_candidate};
+use crate::moves::add_copy;
 use crate::tags::{track_info_from_path, TrackInfo};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -17,7 +17,7 @@ pub(crate) struct AddedFiles {
 }
 
 /// Copies one file; None when it is in the library already.
-fn add_file(
+pub(crate) fn add_file(
     source: &Path,
     root: &Path,
     library: &Path,
@@ -32,9 +32,7 @@ fn add_file(
         .file_name()
         .filter(|_| is_supported_media(source) && resolved.is_file())
         .ok_or_else(|| io::Error::other("not an audio file"))?;
-    let target = unique_candidate(&incoming.join(name));
-    copy_into_place(source, &target)?;
-    Ok(Some(target))
+    add_copy(source, incoming, name).map(Some)
 }
 
 /// Copies; the picked files are only read.
@@ -215,5 +213,31 @@ mod tests {
         );
         assert!(!root.exists() && from.join("a.mp3").is_file());
         fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn a_file_that_appears_while_one_is_added_is_not_replaced() {
+        let root = temp_library("add-meanwhile", &[]);
+        let picked = temp_library("add-meanwhile-source", &[]);
+        fs::create_dir_all(root.join("00 New")).unwrap();
+        fs::create_dir_all(&picked).unwrap();
+        fs::write(picked.join("x.mp3"), b"added").unwrap();
+        let taken = root.join("00 New/x.mp3");
+
+        let added = std::thread::scope(|scope| {
+            // As one of the app's own moves holds it.
+            let held = crate::moves::lock_files();
+            let adding = scope.spawn(|| add_files(text(&root), vec![text(&picked.join("x.mp3"))]));
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            fs::write(&taken, b"theirs").unwrap();
+            drop(held);
+            adding.join().unwrap().unwrap()
+        });
+
+        assert_eq!(added.added.len(), 1);
+        assert_eq!(fs::read(&taken).unwrap(), b"theirs");
+        assert_eq!(fs::read(root.join("00 New/x (1).mp3")).unwrap(), b"added");
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(picked).unwrap();
     }
 }

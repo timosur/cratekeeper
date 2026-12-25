@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { isExporting, subscribeExport } from '../library/libraryActions'
+import { onMac } from '../shared/backend'
 import { keepKeyOnButton } from '../shared/keys'
 import { ThemeButton } from './ThemeButton'
 import { LIBRARIES, type LibraryId } from '../shared/tracks'
@@ -32,24 +33,42 @@ type Props = {
   onExportXml: () => void
   onBackUp: () => void
   onExportDb: () => void
+  /** Only on the phone; the window has Undo on Sort and ⌘Z. */
+  canUndo: boolean
+  onUndo: () => void
 }
 
-export function Topbar({ libraryId, open, live, isLoading, backingUp, backupFolder, onSwitch, onRescan, onExportXml, onBackUp, onExportDb }: Props) {
+function LibrarySwitch({ libraryId, onSwitch }: Pick<Props, 'libraryId' | 'onSwitch'>) {
+  return (
+    <div className={styles.librarySwitch} role="group" aria-label="Library" onKeyDown={(event) => keepKeyOnButton(event.nativeEvent)}>
+      {(Object.keys(LIBRARIES) as LibraryId[]).map((id) => (
+        <button key={id} type="button" aria-pressed={id === libraryId} onClick={() => onSwitch(id)}>
+          {LIBRARIES[id].label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export function Topbar({ libraryId, open, live, isLoading, backingUp, backupFolder, onSwitch, onRescan, onExportXml, onBackUp, onExportDb, canUndo, onUndo }: Props) {
   const { label } = LIBRARIES[libraryId]
   const exporting = useSyncExternalStore(subscribeExport, isExporting)
+  if (!onMac)
+    return (
+      <header className={styles.topbar}>
+        <LibrarySwitch libraryId={libraryId} onSwitch={onSwitch} />
+        <button type="button" className={styles.undo} disabled={!canUndo} onClick={onUndo}>
+          Undo
+        </button>
+      </header>
+    )
   return (
     <header className={styles.topbar}>
       <div className={styles.brand}>
         <Logo live={live} />
         <h1>Cratekeeper</h1>
       </div>
-      <div className={styles.librarySwitch} role="group" aria-label="Library" onKeyDown={(event) => keepKeyOnButton(event.nativeEvent)}>
-        {(Object.keys(LIBRARIES) as LibraryId[]).map((id) => (
-          <button key={id} type="button" aria-pressed={id === libraryId} onClick={() => onSwitch(id)}>
-            {LIBRARIES[id].label}
-          </button>
-        ))}
-      </div>
+      <LibrarySwitch libraryId={libraryId} onSwitch={onSwitch} />
       <div className={styles.actions}>
         <ThemeButton />
         <button type="button" className="ghost" onClick={onRescan} disabled={isLoading}>

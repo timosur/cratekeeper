@@ -204,6 +204,8 @@ pub(crate) fn draft_from_release(id: String, release: &Value) -> Draft {
         .map(|i| text(&i["uri"]))
         .unwrap_or_default();
     Draft {
+        created: 0,
+        revision: 0,
         id,
         discogs_id: release["id"].as_u64(),
         discogs_url: text(&release["uri"]),

@@ -188,6 +188,10 @@ Before it trashes a copy, the app SHALL check that all copies shown are still du
 - **WHEN** the library can't be read when the user clicks Keep
 - **THEN** nothing is trashed and the app says "Duplicate check failed" with the reason
 
+#### Scenario: Two devices at once
+- **WHEN** the Mac keeps one copy and a phone keeps another copy of the same duplicate at the same time
+- **THEN** one of them is done, the other is refused with "Duplicates have changed. Check the list and try again.", and one copy stays in its folder
+
 ### Requirement: Undo per library
 Undo SHALL only revert actions made in the active library. Switching SHALL NOT discard the other library's undo history while the app is running.
 
@@ -472,3 +476,11 @@ A move SHALL replace a file only if the user chose to overwrite it. This SHALL a
 #### Scenario: Numbered name taken after the check
 - **WHEN** the user chose to rename, and the numbered name has been taken meanwhile
 - **THEN** both files stay as they are and the app says "A file with this name has just appeared in the target folder. Try again."
+
+#### Scenario: Asked on the Mac
+- **WHEN** the target folder has a file of that name
+- **THEN** a dialog offers "Keep both", "Overwrite" and "Cancel", and nothing is moved until the user chooses
+
+#### Scenario: Asked on the phone
+- **WHEN** the same happens on the phone
+- **THEN** only "Keep both" and "Cancel" are offered

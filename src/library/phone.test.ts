@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import { beforeEach, mock, test } from 'node:test'
 import { configurePhone, getPhone, refreshPhone, pairingEnded, pairPhone, showCode, turnPhone, unpairPhones, watchPhone } from './phone.ts'
+import { installBackend } from '../shared/backend.ts'
+import { tauriBackend } from '../shared/tauriBackend.ts'
+
+installBackend(tauriBackend)
 
 type Call = { command: string; args: Record<string, unknown> }
 

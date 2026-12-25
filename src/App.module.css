@@ -91,3 +91,41 @@
     overflow-y: auto;
   }
 }
+
+/* A phone: the screen scrolls between the top bar and, from the bottom, the screens and the status. */
+@media (max-width: 700px), (pointer: coarse) {
+  .shell {
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  /* So that the screens' bar can follow the status line. */
+  .workspace {
+    display: contents;
+  }
+
+  .status {
+    order: 1;
+    height: auto;
+    min-height: 28px;
+    flex-shrink: 0;
+    padding: 4px max(12px, env(safe-area-inset-right)) 4px max(12px, env(safe-area-inset-left));
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .statusEvent {
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+  }
+
+  .toast {
+    right: max(12px, env(safe-area-inset-right));
+    left: max(12px, env(safe-area-inset-left));
+    bottom: calc(188px + env(safe-area-inset-bottom));
+    max-width: none;
+    pointer-events: none;
+  }
+}

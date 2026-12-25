@@ -18,6 +18,10 @@ export type Draft = {
   cover_url: string
   videos: Video[]
   tracks: DraftTrack[]
+  /** Goes up with every change on any device; absent in drafts written before it. */
+  revision?: number
+  /** When it was made, tells it from a deleted draft whose ID it got; absent in drafts written before it. */
+  created?: number
 }
 
 const DISCOGS_RELEASE_URL = /discogs\.com\/(?:[a-z]{2}\/)?release\/(\d+)/i

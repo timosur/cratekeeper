@@ -73,3 +73,26 @@
     overflow: visible;
   }
 }
+
+/* A phone: the player, with the buttons for the thumb below it. */
+@media (max-width: 700px), (pointer: coarse) {
+  .grid {
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+  }
+
+  :where(.grid > *) {
+    flex-shrink: 0;
+    overflow: visible;
+    padding: 12px max(12px, env(safe-area-inset-right)) 12px max(12px, env(safe-area-inset-left));
+  }
+
+  .playerPanel {
+    overflow-wrap: anywhere;
+  }
+
+  .releaseMatches button {
+    min-height: 44px;
+  }
+}

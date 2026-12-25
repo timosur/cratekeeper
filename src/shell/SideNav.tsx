@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react'
-import type { Page } from '../shared/tracks'
+import { useRef, type ReactNode } from 'react'
+import { onMac } from '../shared/backend'
+import { PHONE_SCREENS, type Page } from '../shared/tracks'
 import styles from './SideNav.module.css'
 
 const SCREENS: { page: Page; name: string; title: string; hotkey: string; icon: ReactNode }[] = [
@@ -80,31 +81,86 @@ const SCREENS: { page: Page; name: string; title: string; hotkey: string; icon: 
 /** `badges` count what is left to do on a screen, e.g. 3 "to rate". */
 type Props = { page: Page; goTo: (page: Page) => void; badges: Partial<Record<Page, { count: number; label: string }>> }
 
-export function SideNav({ page, goTo, badges }: Props) {
+const screensOf = (pages: Page[]) => pages.flatMap((page) => SCREENS.filter((screen) => screen.page === page))
+
+function ScreenButton({ screen: { page: target, name, title, hotkey, icon }, page, goTo, badges }: Props & { screen: (typeof SCREENS)[number] }) {
   // Print stickers is opened from Vinyls and has no entry of its own.
   const current = page === 'stickers' ? 'vinyls' : page
+  const badge = badges[target]
+  return (
+    <button
+      type="button"
+      className={current === target ? styles.active : undefined}
+      aria-current={current === target ? 'page' : undefined}
+      title={onMac ? `${title} (${hotkey})` : title}
+      onClick={() => goTo(target)}
+    >
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        {icon}
+      </svg>
+      <span>{name}</span>
+      {onMac && <kbd>{hotkey}</kbd>}
+      {badge && badge.count > 0 && <span className={styles.badge} aria-label={`${badge.count} ${badge.label}`}>{badge.count}</span>}
+    </button>
+  )
+}
+
+/** The phone's "More": a sheet with the screens that don't fit the bar. */
+function More(props: Props) {
+  const sheet = useRef<HTMLDialogElement>(null)
+  const button = useRef<HTMLButtonElement>(null)
+  const screens = screensOf(PHONE_SCREENS.more)
+  const current = screens.some((screen) => screen.page === props.page)
+  // What is left to do on the screens in the sheet.
+  const counted = screens.flatMap((screen) => props.badges[screen.page] ?? []).filter((badge) => badge.count > 0)
+  return (
+    <>
+      <button ref={button} type="button" className={current ? styles.active : undefined} aria-current={current ? 'page' : undefined} aria-haspopup="dialog" onClick={() => sheet.current?.showModal()}>
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M3.5 8h.01M8 8h.01M12.5 8h.01" />
+        </svg>
+        <span>More</span>
+        {counted.map((badge) => (
+          <span key={badge.label} className={styles.badge} aria-label={`${badge.count} ${badge.label}`}>
+            {badge.count}
+          </span>
+        ))}
+      </button>
+      {/* Escape closes it by itself; a tap outside lands on the dialog, not on what is in it. */}
+      {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions */}
+      <dialog
+        ref={sheet}
+        className={styles.sheet}
+        aria-label="More screens"
+        onClick={(event) => event.target === event.currentTarget && event.currentTarget.close()}
+        // iOS does not focus a tapped button, so the browser would not give the focus back.
+        onClose={() => button.current?.focus()}
+      >
+        <div>
+          {screens.map((screen) => (
+            <ScreenButton
+              key={screen.page}
+              screen={screen}
+              {...props}
+              goTo={(page) => {
+                sheet.current?.close()
+                props.goTo(page)
+              }}
+            />
+          ))}
+        </div>
+      </dialog>
+    </>
+  )
+}
+
+export function SideNav(props: Props) {
   return (
     <nav className={styles.sideNav} aria-label="Screens">
-      {SCREENS.map(({ page: target, name, title, hotkey, icon }) => {
-        const badge = badges[target]
-        return (
-          <button
-            key={target}
-            type="button"
-            className={current === target ? styles.active : undefined}
-            aria-current={current === target ? 'page' : undefined}
-            title={`${title} (${hotkey})`}
-            onClick={() => goTo(target)}
-          >
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              {icon}
-            </svg>
-            <span>{name}</span>
-            <kbd>{hotkey}</kbd>
-            {badge && badge.count > 0 && <span className={styles.badge} aria-label={`${badge.count} ${badge.label}`}>{badge.count}</span>}
-          </button>
-        )
-      })}
+      {(onMac ? SCREENS : screensOf(PHONE_SCREENS.bar)).map((screen) => (
+        <ScreenButton key={screen.page} screen={screen} {...props} />
+      ))}
+      {!onMac && <More {...props} />}
     </nav>
   )
 }

@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { call } from '../../shared/backend.ts'
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { TrackRow, type SetStatus } from '../../shared/TrackRow'
 import type { StickerRecord, StickerTrack } from './sticker'
@@ -40,7 +40,7 @@ export function VinylCollection({ root, setStatus, onAdd, onPrint, onChanged }: 
 
   const load = useCallback(async () => {
     try {
-      setRecords(await invoke<VinylRecord[]>('vinyl_records', { root }))
+      setRecords(await call<VinylRecord[]>('vinyl_records', { root }))
     } catch (error) {
       setStatus(String(error))
     }
@@ -54,7 +54,7 @@ export function VinylCollection({ root, setStatus, onAdd, onPrint, onChanged }: 
   const remove = async (record: VinylRecord) => {
     setPlaying(null)
     try {
-      const moved = await invoke<number>('vinyl_delete_record', { root, id: record.id })
+      const moved = await call<number>('vinyl_delete_record', { root, id: record.id })
       setStatus(`${record.id} deleted: ${moved} track${moved === 1 ? '' : 's'} moved to _BACKUP_ORGANIZE/_TRASH.`)
       setConfirmId(null)
       await load()

@@ -1,0 +1,82 @@
+/* Only rendered on the phone, also when it is held sideways, so nothing here needs a breakpoint. */
+
+.listBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.count {
+  margin-right: auto;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink-dim);
+}
+
+.listBar button,
+.sheet header button {
+  min-height: 44px;
+}
+
+.sheet {
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  max-height: 100%;
+  margin: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  border: 0;
+  background: var(--booth);
+  color: var(--ink);
+}
+
+.sheet[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.sheet header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.sheet header h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+/* The list and the tags fill what is left and scroll there. */
+.sheet > aside {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+  border: 0;
+  overflow-wrap: anywhere;
+}
+
+.info > aside {
+  padding: 16px;
+}
+
+.thumbBar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  gap: 8px;
+  margin-top: auto;
+  padding: 8px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
+  border-top: 1px solid var(--hairline);
+  background: var(--chassis);
+}
+
+.thumbBar button {
+  flex: 1;
+  min-height: 48px;
+  font-size: 16px;
+}

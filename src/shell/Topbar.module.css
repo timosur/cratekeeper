@@ -132,3 +132,22 @@
     padding: 10px 16px;
   }
 }
+
+/* The phone's: the library switch and Undo. */
+.undo {
+  margin-left: auto;
+}
+
+@media (max-width: 700px), (pointer: coarse) {
+  .topbar {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+    gap: 8px;
+    padding: 8px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
+    padding-top: max(8px, env(safe-area-inset-top));
+  }
+
+  .librarySwitch button {
+    height: auto;
+  }
+}

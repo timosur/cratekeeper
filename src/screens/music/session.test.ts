@@ -2,6 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { libraryFolders } from './match.ts'
 import { createSession } from './session.ts'
+import { installBackend } from '../../shared/backend.ts'
+import { tauriBackend } from '../../shared/tauriBackend.ts'
+
+installBackend(tauriBackend)
 
 type Call = { command: string; args: Record<string, string>; answer: (value: unknown) => void; fail: (error: string) => void }
 

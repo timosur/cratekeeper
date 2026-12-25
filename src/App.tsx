@@ -1,13 +1,13 @@
-import { invoke } from '@tauri-apps/api/core'
-import { listen } from '@tauri-apps/api/event'
-import { open } from '@tauri-apps/plugin-dialog'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { call, onEvent, onMac, pickFolder } from './shared/backend.ts'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { DuplicatesPage } from './screens/DuplicatesPage'
 import { LibraryPage } from './screens/LibraryPage'
 import { MusicPage } from './screens/music/MusicPage'
+import { currentConflict, subscribeConflict } from './library/conflict'
+import { ConflictDialog } from './library/ConflictDialog'
 import { configurePhone, pairingEnded, showCode } from './library/phone'
-import { addFiles, deleteLibraryTrack, downloadTrack, showsLibrary, showPhoneChange, type PhoneChange, exportDb, exportXml, rateUnrated, undoLast, moveBackToSorting, rateLibraryTrack } from './library/libraryActions'
-import type { LibraryContext, SetStatus } from './library/libraryContext'
+import { undoFromPhone, addFiles, deleteLibraryTrack, downloadTrack, showsLibrary, showPhoneChange, showPhoneDrafts, type PhoneChange, exportDb, exportXml, rateUnrated, undoLast, moveBackToSorting, rateLibraryTrack } from './library/libraryActions'
+import type { LibraryContext, SetStatus, UndoStack } from './library/libraryContext'
 import { PrintStickers } from './screens/vinyl/PrintStickers'
 import { RootNotice } from './shell/RootNotice'
 import { SettingsPage } from './screens/SettingsPage'
@@ -27,13 +27,11 @@ import styles from './App.module.css'
 const ACTIVE_LIBRARY_KEY = 'activeLibrary'
 const BACKUP_STORAGE_KEY = 'backupFolder'
 
-type LibraryScreensProps = {
+type LibraryScreensProps = UndoStack & {
   libraryId: LibraryId
   onSwitch: (next: LibraryId) => void
   page: Page
   setPage: (page: Page) => void
-  undoStack: UndoEntry[]
-  setUndoStack: (update: (stack: UndoEntry[]) => UndoEntry[]) => void
   onToast: (message: string) => void
   /** Progress or result of the last backup, of whichever library. */
   backup: { running: boolean; text: string } | null
@@ -52,6 +50,8 @@ function useGlobalHotkeys(ctx: LibraryContext, goTo: (page: Page) => void) {
   // No dependency list: the handler always acts on the latest render.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      // The dialog has the keyboard to itself.
+      if (currentConflict()) return
       const tag = (event.target as HTMLElement)?.tagName
       // The Sort screen's own handler toggles its player; elsewhere Space only stops playback.
       if (event.key === ' ' && ctx.page !== 'sort' && tag !== 'INPUT' && tag !== 'TEXTAREA') {
@@ -66,7 +66,7 @@ function useGlobalHotkeys(ctx: LibraryContext, goTo: (page: Page) => void) {
       }
       if (event.key.toLowerCase() === 'z' && tag !== 'INPUT' && tag !== 'TEXTAREA') {
         event.preventDefault()
-        void undoLast(ctx)
+        ctx.undo()
         return
       }
       const target = ({ '1': 'library', '2': 'sort', '3': 'duplicates', '4': 'unrated', '5': 'vinyls', '6': 'vinyl', '7': 'music', ',': 'settings' } as const)[
@@ -100,7 +100,7 @@ function useStatuses(page: Page) {
 function useBackupFolder() {
   const [backupFolder, setBackupFolder] = useState(() => localStorage.getItem(BACKUP_STORAGE_KEY) ?? '')
   const pickBackupFolder = async () => {
-    const dir = await open({ directory: true, defaultPath: backupFolder || '/Volumes', title: 'Choose a folder on your NAS file share' })
+    const dir = await pickFolder('Choose a folder on your NAS file share', backupFolder || '/Volumes')
     if (typeof dir !== 'string') return ''
     localStorage.setItem(BACKUP_STORAGE_KEY, dir)
     setBackupFolder(dir)
@@ -130,6 +130,26 @@ function useOpenLibrary(ctx: LibraryContext) {
   return ctx
 }
 
+/** What was done on the Sort screen, newest first. */
+function useActionLog() {
+  const [actionLog, setActionLog] = useState<ActionEntry[]>([])
+  const appendAction = (entry: Omit<ActionEntry, 'id' | 'at'>) => {
+    setActionLog((current) => [{ ...entry, id: Date.now() + Math.random(), at: Date.now() }, ...current].slice(0, 80))
+  }
+  return { actionLog, appendAction }
+}
+
+/** The context with its undo: the window's own stack, or on the phone the Mac's. */
+function withUndo(base: Omit<LibraryContext, 'canUndo' | 'undo' | 'pushUndo'>, { undoStack, setUndoStack }: UndoStack) {
+  const ctx: LibraryContext = {
+    ...base,
+    canUndo: onMac ? undoStack.length > 0 : base.data.canUndo,
+    undo: () => void (onMac ? undoLast({ ...ctx, undoStack, setUndoStack }) : undoFromPhone(ctx)),
+    pushUndo: (entry) => setUndoStack((stack) => [entry, ...stack].slice(0, 100)),
+  }
+  return ctx
+}
+
 /** The Sort screen's list. */
 function useTrackList(root: string, incoming: LibraryContext['data']['tracks']) {
   const [search, setSearch] = useState('')
@@ -151,7 +171,7 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
   const backingUp = backup?.running ?? false
   const [root, setRoot] = useState('')
   const [dupeIndex, setDupeIndex] = useState(0)
-  const [actionLog, setActionLog] = useState<ActionEntry[]>([])
+  const { actionLog, appendAction } = useActionLog()
   const data = useLibraryData(libraryId, root, setStatus)
   const { rootProblem, setRootProblem, incomingName, isLoading, createIncoming, pickRoot, rescan } = useLibraryRoot({
     libraryId,
@@ -163,6 +183,7 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
       setAskPrinted([])
       void configurePhone()
     },
+    onUnavailable: () => data.setTracks([]),
   })
   const list = useTrackList(root, data.tracks)
   const selectedTrack = list.tracks[Math.min(data.selectedIndex, Math.max(list.tracks.length - 1, 0))]
@@ -173,16 +194,14 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
     // oxlint-disable-next-line react/exhaustive-deps -- only a finished or deleted vinyl rescans
   }, [vinylChanges])
 
-  const appendAction = (entry: Omit<ActionEntry, 'id' | 'at'>) => {
-    setActionLog((current) => [{ ...entry, id: Date.now() + Math.random(), at: Date.now() }, ...current].slice(0, 80))
-  }
-
   // An action that finishes after a switch must not report into the other library.
   const showToast = (message: string) => {
     if (mountedRef.current) onToast(message)
   }
 
-  const ctx = useOpenLibrary({ libraryId, root, page, data, undoStack, setUndoStack, appendAction, showToast, setStatus, onToast, mountedRef, shownTracksRef: list.shownRef, listViewRef: list.viewRef })
+  const ctx = useOpenLibrary(
+    withUndo({ libraryId, root, page, data, appendAction, showToast, setStatus, onToast, mountedRef, shownTracksRef: list.shownRef, listViewRef: list.viewRef }, { undoStack, setUndoStack }),
+  )
 
   const goTo = (next: Page) => {
     // Only one thing plays at a time, whichever screen is showing.
@@ -239,6 +258,8 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
   return (
     <main className={styles.shell}>
       <Topbar
+        canUndo={ctx.canUndo}
+        onUndo={ctx.undo}
         libraryId={libraryId}
         open={!!root}
         live={player.isPlaying}
@@ -297,7 +318,7 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
       <SortPage ctx={ctx} shown={shownPage === 'sort'} list={list} selectedTrack={selectedTrack} player={player} actionLog={actionLog} />
       </div>
       <footer className={styles.status}>
-        <span className={styles.statusEvent}>{statuses[page] || summary()}</span>
+        <span className={styles.statusEvent} role={onMac ? undefined : 'status'}>{statuses[page] || summary()}</span>
         {backup && (
           <span className={styles.statusBackup} title={backup.text}>
             {backup.text}
@@ -312,9 +333,10 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
 function usePhoneAccess() {
   useEffect(() => {
     const unlisten = [
-      listen<string>('phone-code', (event) => showCode(event.payload)),
-      listen<boolean>('phone-pairing', (event) => void pairingEnded(event.payload)),
-      listen<PhoneChange>('phone-change', (event) => showPhoneChange(event.payload)),
+      onEvent<string>('phone-code', showCode),
+      onEvent<boolean>('phone-pairing', (payload) => void pairingEnded(payload)),
+      onEvent<PhoneChange>('phone-change', showPhoneChange),
+      onEvent<string>('phone-drafts', showPhoneDrafts),
     ]
     void configurePhone()
     return () => unlisten.forEach((listening) => void listening.then((stop) => stop()))
@@ -324,7 +346,7 @@ function usePhoneAccess() {
 /** Holds what outlives a switch between the libraries; everything else belongs to one library. */
 function App() {
   const [libraryId, setLibraryId] = useState<LibraryId>(() => (localStorage.getItem(ACTIVE_LIBRARY_KEY) === 'commercial' ? 'commercial' : 'electronic'))
-  const [page, setPage] = useState<Page>('library')
+  const [page, setPage] = useState<Page>(onMac ? 'library' : 'sort')
   const [undoStacks, setUndoStacks] = useState<Record<LibraryId, UndoEntry[]>>({ electronic: [], commercial: [] })
   const [toast, setToast] = useState<{ id: number; message: string } | null>(null)
   const [backup, setBackup] = useState<LibraryScreensProps['backup']>(null)
@@ -335,6 +357,7 @@ function App() {
 
   const showToast = (message: string) => setToast({ id: Date.now() + Math.random(), message })
   usePhoneAccess()
+  const conflict = useSyncExternalStore(subscribeConflict, currentConflict)
 
   useEffect(() => {
     if (!toast) return
@@ -365,8 +388,8 @@ function App() {
     let unlisten = () => {}
     let message: string
     try {
-      unlisten = await listen<string>('backup-progress', (event) => progress(event.payload))
-      const result = await invoke<{ copied: number; unchanged: number; removed: number; failed: string[] }>('backup_library', {
+      unlisten = await onEvent<string>('backup-progress', progress)
+      const result = await call<{ copied: number; unchanged: number; removed: number; failed: string[] }>('backup_library', {
         library: libraryId,
         root,
         destination,
@@ -407,6 +430,7 @@ function App() {
         onVinylChanged={() => setVinylChanges((count) => count + 1)}
       />
       {toast && <div className={styles.toast}>{toast.message}</div>}
+      {conflict && <ConflictDialog fileName={conflict.fileName} onAnswer={conflict.answer} />}
     </>
   )
 }

@@ -1,6 +1,7 @@
-import { invoke } from '@tauri-apps/api/core'
+import { call } from '../../shared/backend.ts'
 import { useState } from 'react'
 import type { SetStatus } from '../../shared/TrackRow'
+import { draftSaver } from './draftSaver'
 import { clock, type Draft } from './drafts'
 
 export type DraftOptions = {
@@ -19,32 +20,21 @@ export function useDraft({ root, initial, setStatus, fail, onChanged, onFinishFa
   const [busy, setBusy] = useState('')
   // Index of the track whose snippet is being saved.
   const [saving, setSaving] = useState<number | null>(null)
-
-  const persist = async (next: Draft) => {
-    setDraft(next)
-    try {
-      const saved = await invoke<Draft>('vinyl_save_draft', { root, draft: next })
-      onChanged(saved)
-    } catch (error) {
-      fail(error)
-    }
-  }
+  const [saver] = useState(() => draftSaver(root, initial, { show: setDraft, changed: onChanged, fail }))
+  const { persist } = saver
 
   const editTrack = (index: number, field: 'position' | 'artist' | 'title', value: string) =>
-    setDraft((d) => ({ ...d, tracks: d.tracks.map((t, i) => (i === index ? { ...t, [field]: value } : t)) }))
+    saver.change((d) => ({ ...d, tracks: d.tracks.map((t, i) => (i === index ? { ...t, [field]: value } : t)) }))
 
   // Without an end the whole audio is kept. Resolves to true once the snippet is saved.
   const saveSnippet = async (track: number, source: string, start = 0, end: number | null = null) => {
     setSaving(track)
     try {
-      const saved = await invoke<Draft>('vinyl_cut', { root, id: draft.id, track, source, start, end })
-      // Only the snippet: the user may be typing in another field while a long track is saved.
-      setDraft((d) => ({ ...d, tracks: d.tracks.map((t, i) => (i === track ? { ...t, snippet: saved.tracks[track]?.snippet } : t)) }))
-      onChanged(saved)
+      const saved = await saver.cut(track, source, start, end)
       setStatus(`Snippet saved for ${saved.tracks[track]?.position}${end === null ? '' : `: ${clock(end - start)} long`}.`)
       return true
     } catch (error) {
-      fail(end === null ? `${String(error)} The audio is still in ${source}` : error)
+      fail(error)
       return false
     } finally {
       setSaving(null)
@@ -54,7 +44,8 @@ export function useDraft({ root, initial, setStatus, fail, onChanged, onFinishFa
   const finish = async () => {
     setBusy('Writing MP3s…')
     try {
-      const written = await invoke<string[]>('vinyl_finish', { root, id: draft.id })
+      // Behind the saves under way, so the MP3s carry the last edit; a failed one is tried again first.
+      const written = await saver.afterSaves(() => call<string[]>('vinyl_finish', { root, id: draft.id, created: draft.created ?? 0 }))
       setStatus(`${draft.id} finished: ${written.length} vinyl track${written.length === 1 ? '' : 's'} added to the incoming folder.`)
       await onClosed(true)
     } catch (error) {
@@ -67,7 +58,7 @@ export function useDraft({ root, initial, setStatus, fail, onChanged, onFinishFa
 
   const remove = async () => {
     try {
-      await invoke('vinyl_delete_draft', { root, id: draft.id })
+      await saver.after(() => call('vinyl_delete_draft', { root, id: draft.id, created: draft.created ?? 0 }))
       setStatus(`Draft ${draft.id} deleted.`)
       await onClosed(false)
     } catch (error) {

@@ -1,21 +1,33 @@
 //! Drafts under `<root>/_VINYL/drafts/<id>/` and the record IDs they get.
 
 use crate::library::{other_library, Library, RootStatus};
+use crate::moves::{lock_files, unique_candidate, wait_for_lock};
 use crate::vinyl::discogs::{discogs_get, draft_from_release};
+use crate::vinyl::recording::{forget_recordings, refuse_while_recording};
 use crate::vinyl::{library_vinyl_files, vinyl_id_of};
 use lofty::file::TaggedFileExt;
 use lofty::prelude::ItemKey;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 use walkdir::WalkDir;
 
 pub(crate) const DRAFTS_DIR: [&str; 2] = ["_VINYL", "drafts"];
 
 const DRAFT_FILE: &str = "draft.json";
+
+pub(crate) const GONE: &str = "This draft no longer exists.";
+
+/// Held from loading a draft until it is saved, finished or deleted, so no change is made to an
+/// old copy and a draft that is gone stays gone. Taken after `lock_files`, never before.
+pub(crate) fn lock_drafts() -> MutexGuard<'static, ()> {
+    static DRAFTS: Mutex<()> = Mutex::new(());
+    wait_for_lock(&DRAFTS)
+}
 
 /// Held from picking an ID until its draft is saved, so two releases never get the same one.
 static NEW_ID: Mutex<()> = Mutex::new(());
@@ -61,6 +73,10 @@ pub(crate) struct Draft {
     pub(crate) cover_url: String,
     pub(crate) videos: Vec<Video>,
     pub(crate) tracks: Vec<DraftTrack>,
+    /// Goes up with every change; a save from an older one is refused.
+    pub(crate) revision: u64,
+    /// When it was made, in milliseconds; tells it from a deleted draft whose ID it got.
+    pub(crate) created: u64,
 }
 
 pub(crate) fn valid_id(id: &str) -> Result<(), String> {
@@ -81,6 +97,16 @@ fn drafts_dir(root: &Path) -> PathBuf {
 pub(crate) fn draft_dir(root: &Path, id: &str) -> Result<PathBuf, String> {
     valid_id(id)?;
     Ok(drafts_dir(root).join(id))
+}
+
+/// The folder of a draft that exists.
+pub(crate) fn existing_draft_dir(root: &Path, id: &str) -> Result<PathBuf, String> {
+    let dir = draft_dir(root, id)?;
+    if dir.join(DRAFT_FILE).is_file() {
+        Ok(dir)
+    } else {
+        Err(GONE.to_string())
+    }
 }
 
 fn draft_ids(root: &Path) -> Vec<String> {
@@ -111,12 +137,22 @@ pub(crate) fn next_id(roots: &[PathBuf]) -> String {
 }
 
 pub(crate) fn load_draft(root: &Path, id: &str) -> Result<Draft, String> {
-    let path = draft_dir(root, id)?.join(DRAFT_FILE);
+    let path = existing_draft_dir(root, id)?.join(DRAFT_FILE);
     let text = fs::read_to_string(&path).map_err(|e| format!("Could not read draft {id}: {e}"))?;
     let mut draft: Draft =
         serde_json::from_str(&text).map_err(|e| format!("Draft {id} is damaged: {e}"))?;
     draft.id = id.to_string();
     Ok(draft)
+}
+
+/// The draft a change was meant for, not a newer one under its ID.
+pub(crate) fn load_this_draft(root: &Path, id: &str, created: u64) -> Result<Draft, String> {
+    let draft = load_draft(root, id)?;
+    if draft.created == created {
+        Ok(draft)
+    } else {
+        Err(GONE.to_string())
+    }
 }
 
 pub(crate) fn save_draft(root: &Path, draft: &Draft) -> Result<(), String> {
@@ -171,13 +207,25 @@ pub(crate) fn vinyl_list_drafts(root: String) -> Result<Vec<Draft>, String> {
     let root = PathBuf::from(root);
     draft_ids(&root)
         .iter()
+        // A folder without its draft is none, for example one a download created after deleting.
+        .filter(|id| existing_draft_dir(&root, id).is_ok())
         .map(|id| load_draft(&root, id))
         .collect()
 }
 
-#[tauri::command]
-pub(crate) fn vinyl_save_draft(root: String, draft: Draft) -> Result<Draft, String> {
+#[tauri::command(async)]
+pub(crate) fn vinyl_save_draft(root: String, mut draft: Draft) -> Result<Draft, String> {
     let root = PathBuf::from(root);
+    let _drafts = lock_drafts();
+    let stored = load_this_draft(&root, &draft.id, draft.created)?;
+    if stored.revision != draft.revision {
+        return Err("This draft was changed on another device. Open it again.".to_string());
+    }
+    // Leaving a field saves too; without a change it must not lock out another device.
+    if stored == draft {
+        return Ok(stored);
+    }
+    draft.revision += 1;
     // Snippet names come from the backend; refuse anything else so a draft cannot point outside its folder.
     for track in &draft.tracks {
         if let Some(name) = &track.snippet {
@@ -196,10 +244,26 @@ pub(crate) fn vinyl_save_draft(root: String, draft: Draft) -> Result<Draft, Stri
     Ok(draft)
 }
 
-#[tauri::command]
-pub(crate) fn vinyl_delete_draft(root: String, id: String) -> Result<(), String> {
-    let dir = draft_dir(Path::new(&root), &id)?;
-    fs::remove_dir_all(&dir).map_err(|e| format!("Could not delete draft {id}: {e}"))
+// async: waits for the locks.
+#[tauri::command(async)]
+pub(crate) fn vinyl_delete_draft(root: String, id: String, created: u64) -> Result<(), String> {
+    let _lock = lock_files();
+    let _drafts = lock_drafts();
+    let root = Path::new(&root);
+    let dir = existing_draft_dir(root, &id)?;
+    load_this_draft(root, &id, created)?;
+    refuse_while_recording(root, &id, false)?;
+    let target = trashed_draft_dir(root, &id)?;
+    fs::rename(&dir, &target).map_err(|e| format!("Could not delete draft {id}: {e}"))?;
+    forget_recordings(root, &id);
+    Ok(())
+}
+
+/// A free `_BACKUP_ORGANIZE/_TRASH/draft-<id>` for what is kept of a draft; not created yet.
+pub(crate) fn trashed_draft_dir(root: &Path, id: &str) -> Result<PathBuf, String> {
+    let trash = root.join("_BACKUP_ORGANIZE").join("_TRASH");
+    fs::create_dir_all(&trash).map_err(|e| format!("Could not create the trash folder: {e}"))?;
+    Ok(unique_candidate(&trash.join(format!("draft-{id}"))))
 }
 
 pub(crate) fn same(a: &str, b: &str) -> bool {
@@ -274,8 +338,31 @@ pub(crate) fn vinyl_create_draft(
     discogs_id: u64,
     allow_duplicate: bool,
 ) -> Result<CreatedDraft, String> {
+    create_draft(
+        library,
+        root,
+        other_root,
+        discogs_id,
+        allow_duplicate,
+        release,
+    )
+}
+
+pub(crate) fn release(discogs_id: u64) -> Result<Value, String> {
+    discogs_get(&format!("/releases/{discogs_id}"), &[])
+}
+
+/// `fetch` asks Discogs for the release.
+pub(crate) fn create_draft(
+    library: Library,
+    root: String,
+    other_root: Option<String>,
+    discogs_id: u64,
+    allow_duplicate: bool,
+    fetch: impl FnOnce(u64) -> Result<Value, String>,
+) -> Result<CreatedDraft, String> {
     let roots = vinyl_roots(library, root, other_root)?;
-    let release = discogs_get(&format!("/releases/{discogs_id}"), &[])?;
+    let release = fetch(discogs_id)?;
     let mut draft = draft_from_release(String::new(), &release);
     if !allow_duplicate {
         if let Some(existing_id) = roots
@@ -290,6 +377,7 @@ pub(crate) fn vinyl_create_draft(
     }
     let _guard = NEW_ID.lock().map_err(|e| e.to_string())?;
     draft.id = next_id(&roots);
+    draft.created = millis() as u64;
     save_draft(&roots[0], &draft)?;
     Ok(CreatedDraft {
         draft: Some(draft),
@@ -376,8 +464,125 @@ mod tests {
             vec![draft]
         );
         assert!(draft_dir(&root, "../../etc").is_err());
-        vinyl_delete_draft(root.to_string_lossy().to_string(), "000005".into()).unwrap();
+        vinyl_delete_draft(root.to_string_lossy().to_string(), "000005".into(), 0).unwrap();
         assert!(draft_ids(&root).is_empty());
         fs::remove_dir_all(root).unwrap();
+    }
+
+    fn draft_with_snippet(root: &Path) -> Draft {
+        let draft = Draft {
+            id: "000001".into(),
+            tracks: vec![DraftTrack {
+                title: "Raven".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        save_draft(root, &draft).unwrap();
+        draft
+    }
+
+    #[test]
+    fn a_save_from_an_older_revision_is_refused_and_keeps_the_snippet_saved_elsewhere() {
+        for name in ["rev-electronic", "rev-commercial"] {
+            let root = temp_root(name);
+            let text = root.to_string_lossy().to_string();
+            let opened = draft_with_snippet(&root);
+            let mut elsewhere = opened.clone();
+            elsewhere.tracks[0].snippet = Some("snippet-1.mp3".into());
+            let dir = draft_dir(&root, "000001").unwrap();
+            fs::write(dir.join("snippet-1.mp3"), b"audio").unwrap();
+            let saved = vinyl_save_draft(text.clone(), elsewhere).unwrap();
+            assert_eq!(saved.revision, 1);
+
+            let mut edited = opened;
+            edited.tracks[0].title = "Lux".into();
+            assert_eq!(
+                vinyl_save_draft(text.clone(), edited),
+                Err("This draft was changed on another device. Open it again.".to_string())
+            );
+            assert_eq!(load_draft(&root, "000001").unwrap(), saved);
+            assert_eq!(fs::read(dir.join("snippet-1.mp3")).unwrap(), b"audio");
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_draft_without_a_revision_counts_as_zero() {
+        let root = temp_root("rev-none");
+        let dir = draft_dir(&root, "000001").unwrap();
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(DRAFT_FILE), r#"{"title": "Lux EP"}"#).unwrap();
+        let mut loaded = load_draft(&root, "000001").unwrap();
+        assert_eq!(loaded.revision, 0);
+        // Leaving a field without a change must not lock out the other device.
+        let same = vinyl_save_draft(root.to_string_lossy().to_string(), loaded.clone()).unwrap();
+        assert_eq!(same.revision, 0);
+        loaded.title = "Lux".into();
+        let saved = vinyl_save_draft(root.to_string_lossy().to_string(), loaded).unwrap();
+        assert_eq!(saved.revision, 1);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_draft_that_is_gone_is_not_created_again() {
+        let root = temp_root("rev-gone");
+        let text = root.to_string_lossy().to_string();
+        let draft = draft_with_snippet(&root);
+        let dir = draft_dir(&root, "000001").unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        let gone = Err("This draft no longer exists.".to_string());
+        assert_eq!(vinyl_save_draft(text.clone(), draft).map(|_| ()), gone);
+        assert_eq!(existing_draft_dir(&root, "000001").map(|_| ()), gone);
+        assert!(!dir.exists());
+        // A folder left without its draft, for example by a download that ran on.
+        fs::create_dir_all(&dir).unwrap();
+        assert_eq!(vinyl_list_drafts(text), Ok(vec![]));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_deleted_draft_is_in_the_trash_with_its_audio_and_frees_only_the_highest_id() {
+        for name in ["trash-electronic", "trash-commercial"] {
+            let root = temp_root(name);
+            let text = root.to_string_lossy().to_string();
+            let trash = root.join("_BACKUP_ORGANIZE/_TRASH");
+            let roots = std::slice::from_ref(&root);
+            let delete = |audio: &str| {
+                draft_with_snippet(&root);
+                let dir = draft_dir(&root, "000001").unwrap();
+                fs::write(dir.join("source-1.wav"), audio).unwrap();
+                vinyl_delete_draft(text.clone(), "000001".into(), 0).unwrap();
+                assert!(!dir.exists());
+            };
+            delete("first");
+            delete("second");
+            for (folder, audio) in [("draft-000001", "first"), ("draft-000001 (1)", "second")] {
+                let kept = trash.join(folder);
+                assert_eq!(
+                    fs::read_to_string(kept.join("source-1.wav")).unwrap(),
+                    audio
+                );
+                assert!(kept.join(DRAFT_FILE).is_file());
+            }
+            // The highest ID is free again, a lower one stays taken by the higher.
+            assert_eq!(next_id(roots), "000001");
+            save_draft(
+                &root,
+                &Draft {
+                    id: "000002".into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            draft_with_snippet(&root);
+            vinyl_delete_draft(text.clone(), "000001".into(), 0).unwrap();
+            assert_eq!(next_id(roots), "000003");
+            assert_eq!(
+                vinyl_delete_draft(text, "000001".into(), 0),
+                Err("This draft no longer exists.".to_string())
+            );
+            fs::remove_dir_all(root).unwrap();
+        }
     }
 }

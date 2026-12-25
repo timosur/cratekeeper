@@ -25,3 +25,13 @@
 .actions kbd {
   font-size: 10px;
 }
+
+@media (max-width: 700px), (pointer: coarse) {
+  .actions {
+    flex-wrap: wrap;
+  }
+
+  .actions button {
+    height: 44px;
+  }
+}

@@ -33,15 +33,15 @@ pub(crate) struct SortedRequest {
 #[derive(Clone, Serialize)]
 pub(crate) struct DuplicateCopy {
     genre: String,
-    year: String,
-    track: TrackInfo,
+    pub(crate) year: String,
+    pub(crate) track: TrackInfo,
 }
 
 #[derive(Serialize)]
 pub(crate) struct LibraryTrack {
     /// Folder below the root: "Genre/Year", in Commercial "Genre" (or a subfolder), or the incoming folder.
     location: String,
-    track: TrackInfo,
+    pub(crate) track: TrackInfo,
 }
 
 #[tauri::command]

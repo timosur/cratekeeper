@@ -1,5 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
-import { openUrl } from '@tauri-apps/plugin-opener'
+import { call, openLink } from '../../shared/backend.ts'
 import { useState } from 'react'
 import styles from './DiscogsToken.module.css'
 
@@ -11,7 +10,7 @@ export function DiscogsToken({ setStatus, fail, onSaved }: Props) {
 
   const saveToken = async () => {
     try {
-      await invoke('vinyl_set_token', { token: tokenInput })
+      await call('vinyl_set_token', { token: tokenInput })
       setTokenInput('')
       onSaved()
       setStatus('Discogs token saved in the Keychain.')
@@ -30,7 +29,7 @@ export function DiscogsToken({ setStatus, fail, onSaved }: Props) {
     >
       <p>
         Add vinyl needs a Discogs personal access token. Create one under{' '}
-        <a href="https://www.discogs.com/settings/developers" onClick={(event) => (event.preventDefault(), void openUrl('https://www.discogs.com/settings/developers'))}>
+        <a href="https://www.discogs.com/settings/developers" onClick={(event) => (event.preventDefault(), void openLink('https://www.discogs.com/settings/developers'))}>
           Discogs → Settings → Developers
         </a>{' '}
         and paste it here. It is kept in the macOS Keychain.

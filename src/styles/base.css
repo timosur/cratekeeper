@@ -138,6 +138,19 @@ code {
   font-size: 0.92em;
 }
 
+/* A phone, also held sideways: enough to tap, and 16 px in fields so iOS doesn't zoom in on focus. The window is
+   never this narrow and has a fine pointer. */
+@media (max-width: 700px), (pointer: coarse) {
+  button,
+  input,
+  select {
+    min-width: 44px;
+    min-height: 44px;
+    font-size: 16px;
+    touch-action: manipulation;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   button:active:not(:disabled) {
     transform: none;

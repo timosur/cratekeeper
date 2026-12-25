@@ -13,9 +13,11 @@ pub(super) type Asset = (Vec<u8>, String);
 /// The bundled frontend files, by path.
 pub(super) type Assets = Box<dyn Fn(&str) -> Option<Asset> + Send + Sync>;
 
-/// Everything from the app itself, and nobody may put the page in a frame.
-const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; \
-    media-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+/// Scripts only from the app itself, and nobody may put the page in a frame. wavesurfer puts a
+/// `<style>` into its shadow root, and Discogs covers come from their own host.
+const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
+    img-src 'self' data: https://i.discogs.com; media-src 'self'; connect-src 'self'; base-uri 'none'; \
+    form-action 'none'; frame-ancestors 'none'";
 
 /// `/` and the assets that `phone.html` names. A request is only looked up once the page itself
 /// names it, so it can't reach other files, on disk neither.
@@ -73,9 +75,12 @@ mod tests {
         assert_eq!(page.headers()["cache-control"], "no-cache");
         assert_eq!(page.headers()["x-content-type-options"], "nosniff");
         let policy = page.headers()["content-security-policy"].to_str().unwrap();
-        for rule in ["default-src 'none'", "frame-ancestors 'none'"] {
-            assert!(policy.contains(rule), "{policy}");
-        }
+        assert_eq!(
+            policy,
+            "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
+             img-src 'self' data: https://i.discogs.com; media-src 'self'; connect-src 'self'; \
+             base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        );
         assert!(page.text().unwrap().contains("phone page"));
 
         let script = get("/assets/phone-1.js");

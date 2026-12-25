@@ -1,17 +1,19 @@
-import { invoke } from '@tauri-apps/api/core'
+import { call } from '../shared/backend.ts'
 import { useRef, useState } from 'react'
 import type { LibraryTrack } from '../screens/LibraryPage'
 import type { SetStatus } from './libraryContext'
 import { readWithPhoneChanges } from './libraryActions'
 import { checkFailedMessage, openOtherFolder, takeLatest, withoutCheckFailure, type DuplicateCopy, type LibraryId, type TrackInfo } from '../shared/tracks'
 
-type ScanResult = { tracks: TrackInfo[]; genres: string[]; incoming_path: string }
+// `can_undo` is only in a phone's answer.
+type ScanResult = { tracks: TrackInfo[]; genres: string[]; incoming_path: string; can_undo?: boolean }
 
 /** What was read from the open library: incoming tracks, genres, all MP3s, duplicates and unrated tracks. */
 export function useLibraryData(libraryId: LibraryId, root: string, setStatus: SetStatus) {
   const [tracks, setTracks] = useState<TrackInfo[]>([])
   const [draftCount, setDraftCount] = useState(0)
   const [genres, setGenres] = useState<string[]>([])
+  const [canUndo, setCanUndo] = useState(false)
   const [selectedIndex, setSelectedIndex] = useState(0)
   const [library, setLibrary] = useState<LibraryTrack[] | null>(null)
   const libraryLoadRef = useRef({ latest: 0, pending: false })
@@ -29,7 +31,7 @@ export function useLibraryData(libraryId: LibraryId, root: string, setStatus: Se
     const load = ++libraryLoadRef.current.latest
     libraryLoadRef.current.pending = true
     try {
-      const found = await invoke<LibraryTrack[]>('library_mp3s', { request: { root: rootPath } })
+      const found = await call<LibraryTrack[]>('library_mp3s', { request: { root: rootPath } })
       // A newer load or a delete makes this answer outdated.
       if (load !== libraryLoadRef.current.latest) return
       libraryLoadRef.current.pending = false
@@ -49,7 +51,7 @@ export function useLibraryData(libraryId: LibraryId, root: string, setStatus: Se
     const load = ++unratedLoadRef.current.latest
     unratedLoadRef.current.pending = true
     try {
-      const found = await invoke<DuplicateCopy[]>('find_unrated', { request: { library: libraryId, root: rootPath } })
+      const found = await call<DuplicateCopy[]>('find_unrated', { request: { library: libraryId, root: rootPath } })
       if (load !== unratedLoadRef.current.latest) return
       unratedLoadRef.current.pending = false
       setUnrated(found)
@@ -70,7 +72,7 @@ export function useLibraryData(libraryId: LibraryId, root: string, setStatus: Se
     if (rootPath !== duplicatesLoadRef.current.root) return undefined
     setDuplicatesError(null)
     try {
-      const check = invoke<DuplicateCopy[][]>('find_duplicates', { request: { library: libraryId, root: rootPath } })
+      const check = call<DuplicateCopy[][]>('find_duplicates', { request: { library: libraryId, root: rootPath } })
       return await takeLatest(duplicatesLoadRef.current, check, (groups, error) => {
         if (!groups) return setDuplicatesError(String(error))
         setDuplicates(groups)
@@ -82,9 +84,20 @@ export function useLibraryData(libraryId: LibraryId, root: string, setStatus: Se
     }
   }
 
+  /** For a genre made elsewhere; unlike `refresh`, the list and the selected track stay. */
+  const loadGenres = async (rootPath = root) => {
+    try {
+      const result = await call<ScanResult>('scan_library', { request: { root: rootPath } })
+      // Another folder may have been opened meanwhile.
+      if (rootPath === duplicatesLoadRef.current.root) setGenres(result.genres)
+    } catch (error) {
+      setStatus(`Reading the library failed: ${String(error)}`, 'sort')
+    }
+  }
+
   const loadDraftCount = async (rootPath: string) => {
     try {
-      setDraftCount((await invoke<unknown[]>('vinyl_list_drafts', { root: rootPath })).length)
+      setDraftCount((await call<unknown[]>('vinyl_list_drafts', { root: rootPath })).length)
     } catch (error) {
       setStatus(String(error), 'vinyl')
     }
@@ -103,9 +116,10 @@ export function useLibraryData(libraryId: LibraryId, root: string, setStatus: Se
     const duplicatesChecked = loadDuplicates(rootPath)
     // Waited for also when the scan fails, so that the caller reports after the check has.
     try {
-      const result = await readWithPhoneChanges(rootPath, () => invoke<ScanResult>('scan_library', { request: { root: rootPath } }))
+      const result = await readWithPhoneChanges(rootPath, () => call<ScanResult>('scan_library', { request: { root: rootPath } }))
       setTracks(result.tracks)
       setGenres(result.genres)
+      setCanUndo(!!result.can_undo)
       setSelectedIndex(0)
       void loadLibrary(rootPath)
       void loadUnrated(rootPath)
@@ -122,8 +136,11 @@ export function useLibraryData(libraryId: LibraryId, root: string, setStatus: Se
     setTracks,
     draftCount,
     setDraftCount,
+    loadDraftCount: () => loadDraftCount(root),
     genres,
     setGenres,
+    canUndo,
+    setCanUndo,
     selectedIndex,
     setSelectedIndex,
     library,
@@ -136,6 +153,7 @@ export function useLibraryData(libraryId: LibraryId, root: string, setStatus: Se
     /** Of the first check: once one has answered, a later failure keeps its list. */
     duplicatesCheck: duplicatesFound ? ('done' as const) : duplicatesError !== null ? ('failed' as const) : ('running' as const),
     loadDuplicates,
+    loadGenres,
     unrated,
     unratedChecked: unratedFound !== null,
     unratedPos,

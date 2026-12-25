@@ -112,3 +112,24 @@
     border-bottom: 1px solid var(--hairline);
   }
 }
+
+/* The phone's rows are buttons, which the screen reader can pick. */
+.list li:has(> .pick) {
+  display: block;
+  padding: 0;
+}
+
+.pick {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 10px;
+  width: 100%;
+  height: auto;
+  padding: 7px 12px 7px 14px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+  white-space: normal;
+}

@@ -27,9 +27,16 @@ pub(crate) fn lookup_release_year(
     request: ReleaseLookupRequest,
 ) -> Result<Vec<ReleaseMatch>, String> {
     use tauri::Emitter;
-    let progress = |message: String| {
+    release_matches(request, &|message: String| {
         let _ = app.emit("release-lookup-progress", message);
-    };
+    })
+}
+
+/// The lookup itself; `progress` hears what takes a while.
+pub(crate) fn release_matches(
+    request: ReleaseLookupRequest,
+    progress: &dyn Fn(String),
+) -> Result<Vec<ReleaseMatch>, String> {
     let artist = request.artist.trim();
     let title = strip_vinyl_prefix(request.title.trim());
     if artist.is_empty() || title.is_empty() {
@@ -53,7 +60,7 @@ pub(crate) fn lookup_release_year(
     progress(format!(
         "Searching MusicBrainz for \"{title}\" by {artist}…"
     ));
-    let mut response = musicbrainz_search(&client, query, &progress)?;
+    let mut response = musicbrainz_search(&client, query, progress)?;
 
     let base_title = title.split('(').next().unwrap_or(title).trim();
     if base_title != title
@@ -73,11 +80,16 @@ pub(crate) fn lookup_release_year(
                 escape_lucene(base_title),
                 escape_lucene(artist)
             ),
-            &progress,
+            progress,
         )?;
     }
 
-    Ok(response["recordings"]
+    Ok(matches_in(&response))
+}
+
+/// The recordings of a search answer that have a release date.
+fn matches_in(response: &Value) -> Vec<ReleaseMatch> {
+    response["recordings"]
         .as_array()
         .into_iter()
         .flatten()
@@ -95,7 +107,7 @@ pub(crate) fn lookup_release_year(
                 score: recording["score"].as_str().unwrap_or_default().to_string(),
             })
         })
-        .collect())
+        .collect()
 }
 
 fn musicbrainz_search(
@@ -160,6 +172,26 @@ fn escape_lucene(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::matches_in;
+    use serde_json::json;
+
+    #[test]
+    fn matches_carry_the_first_release_year_and_undated_ones_are_left_out() {
+        let found = matches_in(&json!({ "recordings": [
+            { "title": "Raven", "first-release-date": "2019-03-01", "score": 100,
+              "artist-credit": [{ "name": "Definition" }] },
+            { "title": "Undated" },
+            { "title": "Bare", "first-release-date": "1998" },
+        ]}));
+        let shown: Vec<_> = found
+            .iter()
+            .map(|m| (m.title.as_str(), m.artist.as_str(), m.year.as_str()))
+            .collect();
+        assert_eq!(
+            shown,
+            [("Raven", "Definition", "2019"), ("Bare", "", "1998")]
+        );
+    }
 
     #[test]
     fn lookup_falls_back_from_mix_title() {

@@ -1,9 +1,11 @@
 import { useRef, useState } from 'react'
+import { onMac } from '../../shared/backend.ts'
 import { CutPanel } from './CutPanel'
 import { DraftFooter } from './DraftFooter'
 import type { Tools } from './drafts'
 import { DraftTrackRow } from './DraftTrackRow'
 import { RecordPanel } from './RecordPanel'
+import { recordingsFor, type Recording } from './remote'
 import { useDraft, type DraftOptions } from './useDraft'
 import { useSpaceToggle } from './useSpaceToggle'
 import vinyl from './vinyl.module.css'
@@ -11,10 +13,15 @@ import vinyl from './vinyl.module.css'
 type Panel = { track: number; mode: 'find' | 'record' | 'cut'; source?: string }
 
 /** An open draft: its tracks, the panel that gets a track's audio, and finishing it. */
-export function DraftEditor({ tools, ...options }: DraftOptions & { tools: Tools | null }) {
+export function DraftEditor({ tools, recording, ...options }: DraftOptions & { tools: Tools | null; recording?: Recording }) {
   const { root, setStatus, fail } = options
   const { draft, busy, saving, persist, editTrack, saveSnippet, finish, remove } = useDraft(options)
-  const [panel, setPanel] = useState<Panel | null>(null)
+  // A recording found running opens at its track, where "Stop" is.
+  const [panel, setPanel] = useState<Panel | null>(() => {
+    if (!recording) return null
+    const track = draft.tracks.findIndex((_, index) => recordingsFor([recording], root, draft, index).mine)
+    return { track: Math.max(track, 0), mode: 'record' }
+  })
   const tableRef = useRef<HTMLTableElement>(null)
   const lastPlayedRef = useRef<HTMLAudioElement | null>(null)
   const dir = `${root}/_VINYL/drafts/${draft.id}`
@@ -78,9 +85,9 @@ export function DraftEditor({ tools, ...options }: DraftOptions & { tools: Tools
               panelHasAudio={panelHasAudio}
               setStatus={setStatus}
               onEdit={(field, value) => editTrack(index, field, value)}
-              onSave={() => void persist(draft)}
+              onSave={() => void persist()}
               onOpen={(mode, source) => openPanel({ track: index, mode, source })}
-              onRemove={() => void persist({ ...draft, tracks: draft.tracks.filter((_, i) => i !== index) })}
+              onRemove={() => void persist((d) => ({ ...d, tracks: d.tracks.filter((_, i) => i !== index) }))}
             />
           ))}
         </tbody>
@@ -88,7 +95,7 @@ export function DraftEditor({ tools, ...options }: DraftOptions & { tools: Tools
       <button
         type="button"
         className="ghost"
-        onClick={() => void persist({ ...draft, tracks: [...draft.tracks, { position: '', artist: draft.artist, title: '', snippet: null }] })}
+        onClick={() => void persist((d) => ({ ...d, tracks: [...d.tracks, { position: '', artist: d.artist, title: '', snippet: null }] }))}
       >
         + Add track
       </button>
@@ -110,6 +117,8 @@ export function DraftEditor({ tools, ...options }: DraftOptions & { tools: Tools
       )}
       {panel?.mode === 'record' && (
         <RecordPanel
+          // A phone's panel looks after one track; the Mac's stays, with what it records.
+          key={onMac ? 'mac' : panel.track}
           root={root}
           draft={draft}
           track={panel.track}

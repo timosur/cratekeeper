@@ -1,6 +1,6 @@
 // Loading a playlist and looking up what the library lacks on Bandcamp. No React, so it can be tested on its own.
 
-import { invoke } from '@tauri-apps/api/core'
+import { call } from '../../shared/backend.ts'
 import { artistNames } from '../../shared/tracks.ts'
 import { sameTrack, withoutVersion } from './match.ts'
 
@@ -52,7 +52,7 @@ export function createSession() {
       set({ checking: { done: total - todo.length, total } })
       if (!folderOf(track)) {
         try {
-          const hits = await invoke<Hit[]>('bandcamp_search', { query: `${artistNames(track.artists)[0]} ${withoutVersion(track.title)}` })
+          const hits = await call<Hit[]>('bandcamp_search', { query: `${artistNames(track.artists)[0]} ${withoutVersion(track.title)}` })
           if (!current()) break
           const links = [...state.links]
           links[index] = hits.find((hit) => hit.url && sameTrack(track, hit))?.url ?? undefined
@@ -79,7 +79,7 @@ export function createSession() {
       const load = ++latestLoad
       set({ isLoading: true })
       try {
-        const playlist = await invoke<Playlist>('load_playlist', { link })
+        const playlist = await call<Playlist>('load_playlist', { link })
         if (load !== latestLoad) return false
         queue = null
         set({ playlist, isLoading: false, links: [], checking: null, stopped: null })

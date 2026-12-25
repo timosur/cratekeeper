@@ -1,3 +1,4 @@
+import { onMac } from '../shared/backend'
 import { keepKeyOnButton } from '../shared/keys'
 import { LIBRARIES, type LibraryId } from '../shared/tracks'
 import type { RootProblem } from '../library/useLibraryRoot'
@@ -18,6 +19,8 @@ type Props = {
 /** Why a folder can't be opened as the library, and the ways out. */
 export function RootNotice({ libraryId, root, problem, isLoading, onCreateIncoming, onPickRoot, onDismiss, onSwitch }: Props) {
   const { label, other } = LIBRARIES[libraryId]
+  // The folders are only chosen on the Mac.
+  if (!onMac) return <p role="alert">{problem.message}</p>
   return (
     <article className="card settings-card" role="alert">
       <header>

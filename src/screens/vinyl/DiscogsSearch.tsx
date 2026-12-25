@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { call } from '../../shared/backend.ts'
 import { useState } from 'react'
 import { releaseIdFromUrl, type Draft } from './drafts'
 import vinyl from './vinyl.module.css'
@@ -27,7 +27,7 @@ export function DiscogsSearch({ libraryId, otherRootKey, root, hasToken, setStat
     setBusy('Loading release from Discogs…')
     setDuplicate(null)
     try {
-      const created = await invoke<{ draft?: Draft | null; existing_id?: string | null }>('vinyl_create_draft', {
+      const created = await call<{ draft?: Draft | null; existing_id?: string | null }>('vinyl_create_draft', {
         library: libraryId,
         root,
         otherRoot: localStorage.getItem(otherRootKey),
@@ -55,7 +55,7 @@ export function DiscogsSearch({ libraryId, otherRootKey, root, hasToken, setStat
     setBusy('Searching Discogs…')
     setDuplicate(null)
     try {
-      const found = await invoke<DiscogsResult[]>('vinyl_search', { query })
+      const found = await call<DiscogsResult[]>('vinyl_search', { query })
       setResults(found)
       setStatus(found.length ? `${found.length} Discogs releases found. Pick one.` : 'Nothing found on Discogs.')
     } catch (error) {

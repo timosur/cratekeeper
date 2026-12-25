@@ -6,6 +6,9 @@ import type { LibraryData } from './useLibraryData'
 /** Reports on the shown screen, or on the one named in `on`. */
 export type SetStatus = (message: Parameters<RowSetStatus>[0], on?: Page) => void
 
+/** The window's undo stack of one library. */
+export type UndoStack = { undoStack: UndoEntry[]; setUndoStack: (update: (stack: UndoEntry[]) => UndoEntry[]) => void }
+
 /** What the screens and actions of the open library work with; made anew on every render. */
 export type LibraryContext = {
   libraryId: LibraryId
@@ -16,8 +19,11 @@ export type LibraryContext = {
   shownTracksRef: RefObject<TrackInfo[]>
   /** The open folder and how the Sort list shows it, as last rendered. */
   listViewRef: RefObject<{ root: string; search: string; sortMode: SortMode }>
-  undoStack: UndoEntry[]
-  setUndoStack: (update: (stack: UndoEntry[]) => UndoEntry[]) => void
+  canUndo: boolean
+  /** Takes back the last step: the window's own, or on the phone the Mac's for phones. */
+  undo: () => void
+  /** Keeps a step for the window's undo; the Mac keeps a phone's itself. */
+  pushUndo: (entry: UndoEntry) => void
   appendAction: (entry: Omit<ActionEntry, 'id' | 'at'>) => void
   showToast: (message: string) => void
   setStatus: SetStatus

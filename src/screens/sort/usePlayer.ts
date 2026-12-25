@@ -1,9 +1,10 @@
-import { convertFileSrc, invoke } from '@tauri-apps/api/core'
+import { call, fileUrl } from '../../shared/backend.ts'
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import WaveSurfer from 'wavesurfer.js'
 import type { SetStatus } from '../../library/libraryContext'
 import type { Page, TrackInfo } from '../../shared/tracks'
-import { drawBands } from '../../shared/waveform'
+import { drawBands, type Waveform } from '../../shared/waveform'
+import { usePhoneAudio } from './usePhoneAudio'
 
 /** The Sort screen's player: loads the selected track and plays it while that screen is shown. */
 export function usePlayer(selectedTrack: TrackInfo | undefined, pageRef: RefObject<Page>, setStatus: SetStatus) {
@@ -17,6 +18,7 @@ export function usePlayer(selectedTrack: TrackInfo | undefined, pageRef: RefObje
   // Set while the track still loads, so it does not start by itself.
   const heldRef = useRef(false)
   const selectedPath = selectedTrack?.path
+  const { media, problem, reloadAudio } = usePhoneAudio(selectedPath)
 
   useEffect(() => {
     heldRef.current = false
@@ -27,7 +29,7 @@ export function usePlayer(selectedTrack: TrackInfo | undefined, pageRef: RefObje
       return
     }
 
-    const src = convertFileSrc(selectedTrack.path)
+    const src = fileUrl(selectedTrack.path)
     setAudioReady(false)
     setStatus(`Loading audio: ${selectedTrack.file_name}`, 'sort')
 
@@ -40,6 +42,8 @@ export function usePlayer(selectedTrack: TrackInfo | undefined, pageRef: RefObje
       cursorColor: '#ffffff',
       cursorWidth: 2,
       url: src,
+      // The phone streams the file: with peaks of its own, wavesurfer doesn't fetch all of it.
+      ...(media && { media, peaks: [[0]] }),
     })
 
     ws.on('timeupdate', (time) => {
@@ -53,7 +57,8 @@ export function usePlayer(selectedTrack: TrackInfo | undefined, pageRef: RefObje
     ws.on('ready', () => {
       setAudioReady(true)
       // Sort stays mounted behind the other screens; it must not start playing there.
-      const autoplay = pageRef.current === 'sort' && !heldRef.current
+      // A phone only plays by itself once the user has started the player.
+      const autoplay = pageRef.current === 'sort' && !heldRef.current && (!media || !!media.dataset.started)
       setStatus(`Loaded: ${selectedTrack.file_name}${autoplay ? ' (autoplay)' : ''}`, 'sort')
       if (!autoplay) return
       void Promise.resolve(ws.play()).catch((error) => {
@@ -62,6 +67,8 @@ export function usePlayer(selectedTrack: TrackInfo | undefined, pageRef: RefObje
     })
     ws.on('error', (message) => {
       setAudioReady(false)
+      // The phone says so under the player.
+      if (media) return
       setStatus(
         `Playback failed for ${selectedTrack.file_name}. Check tauri asset protocol scope and file format. ${String(message)}`,
         'sort',
@@ -73,6 +80,8 @@ export function usePlayer(selectedTrack: TrackInfo | undefined, pageRef: RefObje
 
     return () => {
       ws.destroy()
+      // wavesurfer leaves an element it was given playing.
+      media?.pause()
       wsRef.current = null
       setAudioReady(false)
     }
@@ -84,8 +93,8 @@ export function usePlayer(selectedTrack: TrackInfo | undefined, pageRef: RefObje
     if (playedRef.current) playedRef.current.style.width = '0'
     if (!selectedPath) return
     let current = true
-    invoke<number[]>('track_waveform', { path: selectedPath })
-      .then((data) => current && setBands(Uint8Array.from(data)))
+    call<Waveform>('track_waveform', { path: selectedPath })
+      .then((found) => current && setBands(Uint8Array.from(found.bands)))
       .catch((error) => current && setStatus(String(error), 'sort'))
     return () => {
       current = false
@@ -102,21 +111,14 @@ export function usePlayer(selectedTrack: TrackInfo | undefined, pageRef: RefObje
     return () => observer.disconnect()
   }, [bands])
 
-  // Lets go of the file, so it can be moved away.
-  const unload = () => {
-    wsRef.current?.pause()
-    wsRef.current?.destroy()
-    wsRef.current = null
-    setIsPlaying(false)
-    setAudioReady(false)
-  }
-
   return {
     waveRef,
     bandsCanvasRef,
     playedRef,
     isPlaying,
     audioReady,
+    problem,
+    reloadAudio,
     toggle: () => void wsRef.current?.playPause(),
     skip: (seconds: number) => wsRef.current?.skip(seconds),
     pause: () => wsRef.current?.pause(),
@@ -125,7 +127,6 @@ export function usePlayer(selectedTrack: TrackInfo | undefined, pageRef: RefObje
       heldRef.current = true
       wsRef.current?.pause()
     },
-    unload,
   }
 }
 

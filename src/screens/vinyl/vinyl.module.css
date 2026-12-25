@@ -232,3 +232,81 @@
   gap: 8px;
   color: var(--ink-dim);
 }
+
+/* A phone: a draft's table becomes one block per track, and the panels take the full width. */
+@media (max-width: 700px), (pointer: coarse) {
+  .search {
+    flex-wrap: wrap;
+  }
+
+  .search input {
+    flex: 1 1 100%;
+  }
+
+  .search button {
+    flex: 1;
+  }
+
+  .record {
+    padding: 10px;
+  }
+
+  .tracks,
+  .tracks tbody {
+    display: block;
+  }
+
+  .tracks thead {
+    display: none;
+  }
+
+  .tracks tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    padding: 8px 0;
+    border-top: 1px solid var(--hairline);
+  }
+
+  .tracks td:nth-child(2) {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .tracks td:nth-child(3),
+  .tracks td:only-child {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .tracks td:nth-child(4):empty {
+    display: none;
+  }
+
+  .trackActions {
+    margin-left: auto;
+  }
+
+  .player li {
+    grid-template-columns: 44px minmax(0, 1fr);
+  }
+
+  .panelControls,
+  .draftActions {
+    flex-wrap: wrap;
+  }
+
+  .panelControls select {
+    flex: 1 1 100%;
+  }
+
+  /* A finger on the waveform selects; it doesn't scroll the page away. */
+  .cutWave {
+    touch-action: none;
+  }
+
+  /* The ends of a selection, wide enough to take hold of. */
+  .cutWave > div::part(region-handle) {
+    width: 22px;
+  }
+}

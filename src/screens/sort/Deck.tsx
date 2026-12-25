@@ -1,4 +1,7 @@
-import { formatDuration, type ActionEntry, type TrackInfo } from '../../shared/tracks'
+import type { RefObject } from 'react'
+import { onMac } from '../../shared/backend'
+import { formatDuration, sortHeading, type ActionEntry, type TrackInfo } from '../../shared/tracks'
+import { AUDIO_LOST, UNPLAYABLE } from './audioRecovery'
 import type { Player } from './usePlayer'
 import sort from './sort.module.css'
 import styles from './Deck.module.css'
@@ -12,6 +15,9 @@ type Props = {
   player: Player
   onPrevious: () => void
   onNext: () => void
+  headingRef: RefObject<HTMLHeadingElement | null>
+  /** The phone has read the library. */
+  read: boolean
 }
 
 function Readout({ track, hasYears, moveYear }: Pick<Props, 'track' | 'hasYears' | 'moveYear'>) {
@@ -43,18 +49,58 @@ function Readout({ track, hasYears, moveYear }: Pick<Props, 'track' | 'hasYears'
   )
 }
 
+/** Only the phone's player sets a problem. */
+function AudioProblem({ player }: { player: Player }) {
+  return (
+    <div className={styles.problem} role="status">
+      {player.problem === 'unplayable' && <span>{UNPLAYABLE}</span>}
+      {player.problem === 'lost' && (
+        <>
+          <span>{AUDIO_LOST}</span>
+          <button type="button" onClick={player.reloadAudio}>
+            Reload audio
+          </button>
+        </>
+      )}
+    </div>
+  )
+}
+
+function Head({ track, badge, headingRef, read }: Pick<Props, 'track' | 'badge' | 'headingRef' | 'read'>) {
+  return (
+    <div className={styles.head}>
+      <div>
+        <h2 ref={headingRef} tabIndex={onMac ? undefined : -1}>
+          {sortHeading(track, onMac, read)}
+        </h2>
+        {track ? <p>{track.artist || 'Unknown artist'}</p> : onMac && <p>Drop tracks into the incoming folder and rescan</p>}
+        {!onMac && track && <p className={styles.fileName}>{track.file_name}</p>}
+      </div>
+      {badge && <span className={sort.actionBadge}>{badge.label}</span>}
+    </div>
+  )
+}
+
+function Hotkeys() {
+  return (
+    <div className={styles.hotkeys}>
+      <span><kbd>Space</kbd> play</span>
+      <span><kbd>←</kbd><kbd>→</kbd> seek</span>
+      <span><kbd>N</kbd><kbd>P</kbd> next/prev</span>
+      <span><kbd>1</kbd>–<kbd>9</kbd> move</span>
+      <span><kbd>Del</kbd> delete</span>
+      <span><kbd>⌘Z</kbd> undo</span>
+    </div>
+  )
+}
+
 /** Sort screen: the selected track with its waveform and transport. */
-export function Deck({ track, badge, hasYears, moveYear, player, onPrevious, onNext }: Props) {
+export function Deck({ track, badge, hasYears, moveYear, player, onPrevious, onNext, headingRef, read }: Props) {
   return (
     <>
-      <div className={styles.head}>
-        <div>
-          <h2>{track ? track.title || track.file_name : 'No track loaded'}</h2>
-          <p>{track ? track.artist || 'Unknown artist' : 'Drop tracks into the incoming folder and rescan'}</p>
-        </div>
-        {badge && <span className={sort.actionBadge}>{badge.label}</span>}
-      </div>
-      <Readout track={track} hasYears={hasYears} moveYear={moveYear} />
+      <Head track={track} badge={badge} headingRef={headingRef} read={read} />
+      {/* The phone shows these under Info. */}
+      {onMac && <Readout track={track} hasYears={hasYears} moveYear={moveYear} />}
       <div className="wave">
         <canvas ref={player.bandsCanvasRef} className="wave-bands" />
         <div ref={player.playedRef} className="wave-played" />
@@ -69,25 +115,20 @@ export function Deck({ track, badge, hasYears, moveYear, player, onPrevious, onN
         >
           {player.isPlaying ? '❚❚ Pause' : '▶ Play'}
         </button>
-        <button type="button" aria-label="Previous track" onClick={onPrevious}>
-          ◀◀
-        </button>
-        <button
-          type="button"
-          aria-label="Next track"
-          onClick={onNext}
-        >
-          ▶▶
-        </button>
-        <div className={styles.hotkeys}>
-          <span><kbd>Space</kbd> play</span>
-          <span><kbd>←</kbd><kbd>→</kbd> seek</span>
-          <span><kbd>N</kbd><kbd>P</kbd> next/prev</span>
-          <span><kbd>1</kbd>–<kbd>9</kbd> move</span>
-          <span><kbd>Del</kbd> delete</span>
-          <span><kbd>⌘Z</kbd> undo</span>
-        </div>
+        {/* The phone has these at the bottom, in reach of the thumb. */}
+        {onMac && (
+          <>
+            <button type="button" aria-label="Previous track" onClick={onPrevious}>
+              ◀◀
+            </button>
+            <button type="button" aria-label="Next track" onClick={onNext}>
+              ▶▶
+            </button>
+          </>
+        )}
+        {onMac && <Hotkeys />}
       </div>
+      {!onMac && <AudioProblem player={player} />}
     </>
   )
 }

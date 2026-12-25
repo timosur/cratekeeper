@@ -4,17 +4,26 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 
-/// rekordbox's 3-band overview (`PWV6`, 1,200 columns of low/mid/high) for the player, computed the way rbxport does.
-#[tauri::command]
-pub(crate) async fn track_waveform(path: String) -> Result<Vec<u8>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        three_band_overview(Path::new(&path)).map_err(|e| format!("Could not draw waveform: {e}"))
-    })
-    .await
-    .map_err(|e| e.to_string())?
+/// What the players draw, and how long the audio is, so a phone can play it without loading it all.
+#[derive(serde::Serialize, Debug)]
+pub(crate) struct Overview {
+    pub(crate) bands: Vec<u8>,
+    pub(crate) seconds: f64,
 }
 
-fn three_band_overview(path: &Path) -> Result<Vec<u8>, symphonia::core::errors::Error> {
+/// rekordbox's 3-band overview (`PWV6`, 1,200 columns of low/mid/high) for the player, computed the way rbxport does.
+#[tauri::command]
+pub(crate) async fn track_waveform(path: String) -> Result<Overview, String> {
+    tauri::async_runtime::spawn_blocking(move || overview(Path::new(&path)))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+pub(crate) fn overview(path: &Path) -> Result<Overview, String> {
+    three_band_overview(path).map_err(|e| format!("Could not draw waveform: {e}"))
+}
+
+fn three_band_overview(path: &Path) -> Result<Overview, symphonia::core::errors::Error> {
     use symphonia::core::audio::SampleBuffer;
     use symphonia::core::errors::Error;
     use symphonia::core::io::MediaSourceStream;
@@ -35,6 +44,8 @@ fn three_band_overview(path: &Path) -> Result<Vec<u8>, symphonia::core::errors::
     let mut decoder =
         symphonia::default::get_codecs().make(&track.codec_params, &Default::default())?;
     let mut creator = None;
+    let mut counted = 0;
+    let mut rate = 0;
     let mut frames = Vec::new();
     loop {
         let packet = match format.next_packet() {
@@ -61,12 +72,17 @@ fn three_band_overview(path: &Path) -> Result<Vec<u8>, symphonia::core::errors::
                 .chunks_exact(channels)
                 .map(|f| [f[0], f[channels.min(2) - 1]]),
         );
+        counted += frames.len() as u64;
+        rate = spec.rate;
         creator
             .get_or_insert_with(|| rbl_analysis::wave_creator::WaveCreator::new(spec.rate))
             .push(&frames);
     }
     let creator = creator.ok_or(Error::Unsupported("no audio decoded"))?;
-    Ok(creator.finish().pwv6)
+    Ok(Overview {
+        bands: creator.finish().pwv6,
+        seconds: counted as f64 / f64::from(rate.max(1)),
+    })
 }
 
 #[cfg(test)]
@@ -103,8 +119,10 @@ mod tests {
         frames.iter().for_each(|s| wav.extend(s.to_le_bytes()));
         fs::write(&path, wav).unwrap();
 
-        let bands = three_band_overview(&path).unwrap();
+        let found = three_band_overview(&path).unwrap();
         fs::remove_file(&path).unwrap();
+        assert_eq!(found.seconds, 1.0);
+        let bands = found.bands;
         assert_eq!(bands.len(), 1200 * 3);
         assert!(bands.iter().any(|&b| b > 0));
     }

@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { call } from '../../shared/backend.ts'
 import { useEffect, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { PER_SHEET, stickersFor, toSheets, type Sticker, type StickerRecord } from './sticker'
@@ -34,7 +34,7 @@ export function PrintStickers({ root, setStatus, askPrinted, setAskPrinted }: Pr
 
   useEffect(() => {
     if (!root) return
-    invoke<StickerData>('vinyl_stickers', { root }).then(setData, (error) => setLoadError(String(error)))
+    call<StickerData>('vinyl_stickers', { root }).then(setData, (error) => setLoadError(String(error)))
   }, [root])
 
   const records = data?.records ?? []
@@ -72,7 +72,7 @@ export function PrintStickers({ root, setStatus, askPrinted, setAskPrinted }: Pr
 
   const markPrinted = async () => {
     try {
-      const printed = await invoke<string[]>('vinyl_mark_printed', { root, ids: askPrinted })
+      const printed = await call<string[]>('vinyl_mark_printed', { root, ids: askPrinted })
       setData((current) => current && { ...current, printed })
       setSelected(new Set())
       setStatus(`${askPrinted.length} record${askPrinted.length === 1 ? '' : 's'} marked as printed.`)

@@ -26,6 +26,9 @@
     "typescript/no-floating-promises": "error",
     "typescript/no-misused-promises": "error",
     "max-lines-per-function": ["error", { "max": 150, "skipBlankLines": true, "skipComments": true }],
-    "complexity": ["error", { "max": 20 }]
-  }
+    "complexity": ["error", { "max": 20 }],
+    // The screens also run in a phone's browser, which has no Tauri: see src/shared/backend.ts.
+    "no-restricted-imports": ["error", { "patterns": [{ "group": ["@tauri-apps/**"], "message": "Use src/shared/backend.ts." }] }]
+  },
+  "overrides": [{ "files": ["src/shared/tauriBackend.ts", "**/*.test.ts"], "rules": { "no-restricted-imports": "off" } }]
 }

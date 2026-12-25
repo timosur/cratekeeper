@@ -3,9 +3,16 @@ import { test } from 'node:test'
 import { filterTracks, type DuplicateCopy, type TrackInfo, type UndoEntry } from '../shared/tracks.ts'
 import { invoke } from '@tauri-apps/api/core'
 import { libraryFolders } from '../screens/music/match.ts'
-import { readWithPhoneChanges, addFiles, currentDownload, downloadTrack, showsLibrary, showPhoneChange, subscribeDownload, deleteIncomingTrack, deleteLibraryTrack, moveIncomingTrack, moveToOtherLibrary, rateIncomingTrack, rateUnrated, undoLast, exportDb, exportXml, isExporting, subscribeExport, keepDuplicate, moveBackToSorting, rateLibraryTrack } from './libraryActions.ts'
-import type { LibraryContext } from './libraryContext.ts'
+import { createGenre, readWithPhoneChanges, addFiles, currentDownload, downloadTrack, showsLibrary, showPhoneChange, showPhoneDrafts, subscribeDownload, deleteIncomingTrack, deleteLibraryTrack, moveIncomingTrack, moveToOtherLibrary, rateIncomingTrack, rateUnrated, undoLast, exportDb, exportXml, isExporting, subscribeExport, keepDuplicate, moveBackToSorting, rateLibraryTrack } from './libraryActions.ts'
+import type { LibraryContext, UndoStack } from './libraryContext.ts'
+import { currentConflict, subscribeConflict } from './conflict.ts'
+import { ConflictDialog } from './ConflictDialog.ts'
+import type { ReactElement } from 'react'
 import type { LibraryTrack } from '../screens/LibraryPage'
+import { installBackend } from '../shared/backend.ts'
+import { tauriBackend } from '../shared/tauriBackend.ts'
+
+installBackend(tauriBackend)
 
 /** Answers `invoke` in place of the Tauri backend. */
 function mockInvoke(handler: (command: string, args: { request: unknown }) => unknown) {
@@ -20,6 +27,7 @@ function context(stack: UndoEntry[]) {
     libraryId: 'electronic',
     root: '/m',
     undoStack: stack,
+    pushUndo: (step: UndoEntry) => ctx.setUndoStack((current) => [step, ...current]),
     setUndoStack: (update: (current: UndoEntry[]) => UndoEntry[]) => {
       ctx.undoStack = update(ctx.undoStack)
     },
@@ -29,7 +37,7 @@ function context(stack: UndoEntry[]) {
     setStatus: (message: string) => status.push(message),
     mountedRef: { current: true },
   }
-  return { ctx: ctx as unknown as LibraryContext, status }
+  return { ctx: ctx as unknown as LibraryContext & UndoStack, status }
 }
 
 const entry = (name: string): UndoEntry => ({ from_path: `/m/Pop/${name}`, to_path: `/m/00 New/${name}` })
@@ -163,7 +171,6 @@ function holdMove() {
         held.fail = reject
       })
     }
-    if (command === 'plan_move') return { target_path: '/m/Pop/y.mp3', rename_candidate: '', conflict: false }
     return { status: 'moved', moved_to: '/m/trash/y.mp3' }
   })
   return { commands, held }
@@ -176,7 +183,7 @@ async function sortDeleteAndRate(ctx: LibraryContext, track: TrackInfo) {
   await rateIncomingTrack(ctx, track.path, 3)
 }
 
-const SORT_DELETE_AND_RATE = ['plan_move', 'execute_move', 'execute_move', 'execute_move', 'set_track_rating']
+const SORT_DELETE_AND_RATE = ['sort_track', 'trash_track', 'trash_track', 'set_track_rating']
 
 void test('a track that is moving to the other library cannot be sorted, deleted or rated until the move ends', async () => {
   for (const end of ['finish', 'fail'] as const) {
@@ -538,38 +545,39 @@ function duplicateContext() {
       return undefined
     }
   }
-  const found = { groups: [[house, techno]] as DuplicateCopy[][], error: '', moveError: '' }
-  const trashed: string[] = []
+  // What the backend does with the next resolve: `refusal` changes nothing, `stopped` ends it part way.
+  const backend = { refusal: '', stopped: '', listError: '' }
+  const asked: unknown[] = []
+  let lists = 0
   mockInvoke((command, args) => {
     if (command === 'find_duplicates') {
-      if (found.error) throw found.error
-      return found.groups
+      lists += 1
+      if (backend.listError) throw backend.listError
+      return []
     }
-    if (found.moveError) throw found.moveError
-    const { source_path: path } = args.request as { source_path: string }
-    trashed.push(path)
-    return { status: 'moved', moved_to: `/m/trash${path}` }
+    asked.push(args.request)
+    if (backend.refusal) throw backend.refusal
+    const { paths, keep } = args.request as { paths: string[]; keep: string }
+    const moves = paths.filter((path) => path !== keep).map((path) => ({ from_path: `/m/trash${path}`, to_path: path }))
+    return { moves, error: backend.stopped || null }
   })
-  return { ctx, status, toasts, trashed, found, house, techno, group: [house, techno] }
+  return { ctx, status, toasts, asked, backend, lists: () => lists, house, techno, group: [house, techno] }
 }
 
-void test('a second click on the other copy while resolving trashes nothing', async () => {
-  const { ctx, trashed, house, techno, group } = duplicateContext()
+void test('a second click on the other copy while resolving asks for nothing', async () => {
+  const { ctx, asked, house, techno, group } = duplicateContext()
 
   await Promise.all([keepDuplicate(ctx, group, house), keepDuplicate(ctx, group, techno)])
 
-  assert.deepEqual(trashed, [techno.track.path])
+  assert.deepEqual(asked, [{ library: 'electronic', root: '/m', paths: [house.track.path, techno.track.path], keep: house.track.path, target_genre: null }])
 })
 
-void test('keeping one copy of an unchanged group trashes only the others, one undo step each', async () => {
-  const { ctx, toasts, trashed, found, house, techno, group } = duplicateContext()
+void test('keeping one copy makes one undo step per move and says how many were trashed', async () => {
+  const { ctx, toasts, house, techno, group } = duplicateContext()
   const pop = { ...techno, genre: 'Pop', track: { ...techno.track, path: '/m/Pop/2019/x.mp3' } }
-  const three = [...group, pop]
-  found.groups = [[pop, house, techno]]
 
-  await keepDuplicate(ctx, three, house)
+  await keepDuplicate(ctx, [...group, pop], house)
 
-  assert.deepEqual(trashed, [techno.track.path, pop.track.path])
   assert.deepEqual(ctx.undoStack, [
     { from_path: `/m/trash${pop.track.path}`, to_path: pop.track.path },
     { from_path: `/m/trash${techno.track.path}`, to_path: techno.track.path },
@@ -577,40 +585,32 @@ void test('keeping one copy of an unchanged group trashes only the others, one u
   assert.match(toasts.at(-1) ?? '', /2 copies moved to trash/)
 })
 
-void test('a group that has changed since it was listed trashes nothing and says so', async () => {
-  const { ctx, status, toasts, trashed, found, house, techno, group } = duplicateContext()
-  const other = { ...techno, track: { ...techno.track, path: '/m/Techno/2019/y.mp3' } }
-  for (const groups of [[], [[house, other]], [[house, techno, other]]]) {
-    found.groups = groups
-    await keepDuplicate(ctx, group, house)
-    assert.equal(status.at(-1), 'Duplicates have changed. Check the list and try again.')
-    assert.equal(toasts.at(-1), status.at(-1))
-  }
-  assert.deepEqual(trashed, [])
+void test('a chosen genre is sent with the resolve', async () => {
+  const { ctx, toasts, asked, house, group } = duplicateContext()
+
+  await keepDuplicate(ctx, group, house, 'Disco')
+
+  assert.equal((asked[0] as { target_genre: string }).target_genre, 'Disco')
+  assert.match(toasts.at(-1) ?? '', /X moved to Disco\/2019/)
 })
 
-void test('a failed check before resolving trashes nothing, keeps its reason shown and allows another try', async () => {
-  const { ctx, status, trashed, found, house, techno, group } = duplicateContext()
-  found.error = 'Permission denied'
+void test('a refused resolve says why, reads the list again and makes no undo step', async () => {
+  for (const refusal of ['Duplicates have changed. Check the list and try again.', 'Duplicate check failed: Permission denied']) {
+    const { ctx, status, toasts, backend, lists, house, group } = duplicateContext()
+    backend.refusal = refusal
 
-  await keepDuplicate(ctx, group, house)
+    await keepDuplicate(ctx, group, house)
 
-  assert.deepEqual(trashed, [])
-  assert.deepEqual(status, ['Duplicate check failed: Permission denied'])
-
-  found.error = ''
-  await keepDuplicate(ctx, group, house)
-  assert.deepEqual(trashed, [techno.track.path])
+    assert.equal(status.at(-1), refusal)
+    assert.equal(toasts.at(-1), refusal)
+    assert.equal(lists(), 1)
+    assert.deepEqual(ctx.undoStack, [])
+  }
 })
 
 void test('a failed check after resolving is not overwritten by the result', async () => {
-  const { ctx, status, toasts, found, house, group } = duplicateContext()
-  let checks = 0
-  const check = ctx.data.loadDuplicates
-  ctx.data.loadDuplicates = async () => {
-    if (++checks === 2) found.error = 'Permission denied'
-    return check()
-  }
+  const { ctx, status, toasts, backend, house, group } = duplicateContext()
+  backend.listError = 'Permission denied'
 
   await keepDuplicate(ctx, group, house)
 
@@ -618,16 +618,18 @@ void test('a failed check after resolving is not overwritten by the result', asy
   assert.equal(toasts.at(-1), 'Resolved: X kept in House/2019, 1 copy moved to trash')
 })
 
-void test('a failed trash move says why and allows another try', async () => {
-  const { ctx, toasts, trashed, found, house, techno, group } = duplicateContext()
-  found.moveError = 'No space left on device'
+void test('a resolve that stopped part way can be undone, says why and allows another try', async () => {
+  const { ctx, toasts, asked, backend, house, techno, group } = duplicateContext()
+  backend.stopped = 'No space left on device'
 
   await keepDuplicate(ctx, group, house)
+
   assert.equal(toasts.at(-1), 'Resolving duplicate failed: No space left on device')
+  assert.deepEqual(ctx.undoStack, [{ from_path: `/m/trash${techno.track.path}`, to_path: techno.track.path }])
 
-  found.moveError = ''
+  backend.stopped = ''
   await keepDuplicate(ctx, group, house)
-  assert.deepEqual(trashed, [techno.track.path])
+  assert.equal(asked.length, 2)
 })
 
 void test('nothing is deleted or undone while a duplicate is being resolved, and both work again afterwards', async () => {
@@ -642,19 +644,18 @@ void test('nothing is deleted or undone while a duplicate is being resolved, and
     const held = { finish: () => {}, fail: (_reason: string) => {} }
     mockInvoke((command) => {
       commands.push(command)
-      if (commands.length > 1) return command === 'undo_move' ? true : { status: 'moved', moved_to: '/m/trash/x.mp3' }
+      if (command === 'undo_move') return true
+      if (command === 'trash_track') return { status: 'moved', moved_to: '/m/trash/x.mp3' }
       return new Promise((resolve, reject) => {
-        held.finish = () => resolve({ status: 'moved', moved_to: '/m/trash/x.mp3' })
+        held.finish = () => resolve({ moves: [], error: null })
         held.fail = reject
       })
     })
     const running = keepDuplicate(ctx, group, house)
-    // The check answers first, then the trash move is held.
-    await new Promise((resolve) => setImmediate(resolve))
 
     await deleteLibraryTrack(ctx, house.track.path)
     await undoLast(ctx)
-    assert.deepEqual(commands, ['execute_move'])
+    assert.deepEqual(commands, ['resolve_duplicate'])
     assert.deepEqual(status, Array(2).fill('Still resolving a duplicate. Try again in a moment.'))
     assert.deepEqual(toasts, status)
     assert.equal(ctx.undoStack.length, 1)
@@ -664,7 +665,7 @@ void test('nothing is deleted or undone while a duplicate is being resolved, and
     commands.splice(0, commands.length, 'resolved')
     await deleteLibraryTrack(ctx, house.track.path)
     await undoLast(ctx)
-    assert.deepEqual(commands, ['resolved', 'execute_move', 'undo_move'])
+    assert.deepEqual(commands, ['resolved', 'trash_track', 'undo_move'])
   }
 })
 
@@ -1123,6 +1124,7 @@ function phoneContext() {
   }
   ctx.data.loadLibrary = async () => void reloads.push('library')
   ctx.data.loadUnrated = async () => void reloads.push('unrated')
+  ctx.data.loadGenres = async () => void reloads.push('genres')
   ctx.data.loadDuplicates = async () => {
     reloads.push('duplicates')
     return undefined
@@ -1132,8 +1134,8 @@ function phoneContext() {
   return { ctx, reloads, listed: () => shown().map((shownTrack) => shownTrack.file_name), selected: () => shown()[Math.min(selected, shown().length - 1)], reloaded: () => reloads.splice(0).sort() }
 }
 
-const goneOnPhone = (name: string) => showPhoneChange({ library: 'electronic', gone: `/m/00 New/${name}`, arrived: null })
-const arrivedOnPhone = (name: string, rating = 0) => showPhoneChange({ library: 'electronic', gone: null, arrived: arrived(name, { rating }) })
+const goneOnPhone = (name: string) => showPhoneChange({ library: 'electronic', gone: `/m/00 New/${name}`, arrived: null, sorted: false })
+const arrivedOnPhone = (name: string, rating = 0) => showPhoneChange({ library: 'electronic', gone: null, arrived: arrived(name, { rating }), sorted: false })
 const everything = ['duplicates', 'library', 'unrated']
 
 void test('tracks sorted on the phone leave the list and the selected one stays selected', () => {
@@ -1172,9 +1174,9 @@ void test('a rating from the phone shows in the list and only reads the library 
 
 void test('changes to the other library, another folder or while none is open are ignored', () => {
   const { ctx, listed, reloads } = phoneContext()
-  showPhoneChange({ library: 'commercial', gone: '/m/00 New/a.mp3', arrived: null })
-  showPhoneChange({ library: 'electronic', gone: '/mm/00 New/a.mp3', arrived: null })
-  showPhoneChange({ library: 'electronic', gone: null, arrived: { ...arrived('e.mp3'), path: '/other/00 New/e.mp3' } })
+  showPhoneChange({ library: 'commercial', gone: '/m/00 New/a.mp3', arrived: null, sorted: true })
+  showPhoneChange({ library: 'electronic', gone: '/mm/00 New/a.mp3', arrived: null, sorted: false })
+  showPhoneChange({ library: 'electronic', gone: null, arrived: { ...arrived('e.mp3'), path: '/other/00 New/e.mp3' }, sorted: false })
   ctx.listViewRef.current.root = ''
   goneOnPhone('a.mp3')
   showsLibrary(null)
@@ -1183,7 +1185,37 @@ void test('changes to the other library, another folder or while none is open ar
   assert.deepEqual(reloads, [])
 })
 
-/** `phoneContext` whose backend holds `execute_move` until the test lets it finish. */
+void test('a draft changed on the phone reads the count of the open library, and of no other', () => {
+  const { ctx } = phoneContext()
+  let reads = 0
+  Object.assign(ctx.data, { loadDraftCount: async () => (reads += 1) })
+  showPhoneDrafts('commercial')
+  assert.equal(reads, 0)
+  showPhoneDrafts('electronic')
+  assert.equal(reads, 1)
+  showsLibrary(null)
+  showPhoneDrafts('electronic')
+  assert.equal(reads, 1)
+})
+
+void test('a change in the genre folders reads the sorted lists and genres, and the selection stays', () => {
+  const { listed, selected, reloaded } = phoneContext()
+  showPhoneChange({ library: 'electronic', gone: null, arrived: null, sorted: true })
+  assert.deepEqual(listed(), ['a.mp3', 'b.mp3', 'c.mp3', 'd.mp3'])
+  assert.equal(selected()?.file_name, 'c.mp3')
+  assert.deepEqual(reloaded(), ['duplicates', 'genres', 'library', 'unrated'])
+})
+
+void test('a track sorted or brought back on the phone reads each list once', () => {
+  const { listed, reloaded } = phoneContext()
+  showPhoneChange({ library: 'electronic', gone: '/m/00 New/a.mp3', arrived: null, sorted: true })
+  assert.deepEqual(reloaded(), ['duplicates', 'genres', 'library', 'unrated'])
+  showPhoneChange({ library: 'electronic', gone: null, arrived: arrived('a.mp3'), sorted: true })
+  assert.deepEqual(listed(), ['a.mp3', 'b.mp3', 'c.mp3', 'd.mp3'])
+  assert.deepEqual(reloaded(), ['duplicates', 'genres', 'library', 'unrated'])
+})
+
+/** `phoneContext` whose backend holds a sort or trash until the test lets it finish. */
 function pendingMove() {
   const base = phoneContext()
   base.ctx.data.genres = ['Pop']
@@ -1191,10 +1223,7 @@ function pendingMove() {
   base.ctx.showToast = base.ctx.appendAction = () => {}
   base.ctx.setUndoStack = () => {}
   let finish: () => void = () => {}
-  mockInvoke((command) => {
-    if (command === 'plan_move') return { target_path: '/m/Pop/x.mp3', rename_candidate: '/m/Pop/x (1).mp3', conflict: false }
-    return new Promise((resolve) => (finish = () => resolve({ status: 'moved', moved_to: '/m/Pop/x.mp3' })))
-  })
+  mockInvoke(() => new Promise((resolve) => (finish = () => resolve({ status: 'moved', moved_to: '/m/Pop/x.mp3' }))))
   return { ...base, finish: () => finish() }
 }
 
@@ -1202,6 +1231,7 @@ const sortActions = {
   move: (ctx: LibraryContext, moved: TrackInfo) => moveIncomingTrack(ctx, moved, 'Pop', '2021'),
   trash: deleteIncomingTrack,
   'delete on Library': (ctx: LibraryContext, moved: TrackInfo) => deleteLibraryTrack(ctx, moved.path),
+  'move to the other library': moveToOtherLibrary,
 }
 
 for (const [name, run] of Object.entries(sortActions)) {
@@ -1235,7 +1265,7 @@ void test('what a phone did while the folder was read is applied to what was rea
     goneOnPhone('b.mp3')
     arrivedOnPhone('b.mp3', 5)
     arrivedOnPhone('e.mp3')
-    showPhoneChange({ library: 'commercial', gone: null, arrived: { ...arrived('z.mp3'), path: '/c/00 New/z.mp3' } })
+    showPhoneChange({ library: 'commercial', gone: null, arrived: { ...arrived('z.mp3'), path: '/c/00 New/z.mp3' }, sorted: false })
     return { genres: ['Pop'], tracks: ['a.mp3', 'b.mp3', 'c.mp3'].map((name) => arrived(name)) }
   })
   assert.equal(reads, 1)
@@ -1321,4 +1351,85 @@ void test('after switching the library and back, a delete on Library takes the t
   assert.deepEqual(library.map((kept) => kept.track.path), ['/m/Pop/y.mp3'])
   // Read again there, as a read under way may be older than the delete.
   assert.deepEqual(now.reloaded(), everything)
+})
+
+type Element = ReactElement<{ children?: unknown; onClick?: () => void; onCancel?: (event: { preventDefault: () => void }) => void }>
+
+/** Sorts x.mp3 onto a taken name and answers the dialog the way `press` does; returns what was sent. */
+async function sortOntoTakenName(press: (dialog: Element) => void) {
+  // No screen of an earlier test.
+  showsLibrary(null)
+  const made = sortContext()
+  const sent: (string | null)[] = []
+  mockInvoke((command, args) => {
+    if (command !== 'sort_track') return []
+    const { on_conflict: choice } = args.request as { on_conflict: string | null }
+    sent.push(choice)
+    return choice ? { status: 'moved', moved_to: '/m/Pop/x.mp3' } : { status: 'conflict', moved_to: null }
+  })
+  const stop = subscribeConflict(() => {
+    const conflict = currentConflict()
+    if (conflict) press(ConflictDialog({ fileName: conflict.fileName, onAnswer: conflict.answer }) as Element)
+  })
+  await moveIncomingTrack(made.ctx, made.track, 'Pop', '')
+  stop()
+  assert.equal(currentConflict(), null)
+  return { ...made, sent }
+}
+
+/** The buttons of the dialog, by label. */
+const buttonsOf = (dialog: Element) =>
+  Object.fromEntries(
+    [dialog.props.children]
+      .flat(Infinity)
+      .flatMap((child) => [(child as Element).props.children].flat(Infinity))
+      .filter((child) => (child as Element | string | undefined) && (child as Element).type === 'button')
+      .map((button) => [(button as Element).props.children as string, (button as Element).props.onClick!]),
+  )
+
+void test('each button of the name conflict dialog sends its choice', async () => {
+  for (const [label, choice] of [
+    ['Keep both', 'rename'],
+    ['Overwrite', 'overwrite'],
+  ] as const) {
+    const { sent, listed, ctx } = await sortOntoTakenName((dialog) => buttonsOf(dialog)[label]!())
+    assert.deepEqual(sent, [null, choice], label)
+    assert.deepEqual(listed(), ['y.mp3'])
+    assert.equal(ctx.undoStack.length, 1)
+  }
+})
+
+void test('Cancel and Escape in the name conflict dialog move nothing', async () => {
+  for (const press of [(dialog: Element) => buttonsOf(dialog).Cancel!(), (dialog: Element) => dialog.props.onCancel!({ preventDefault: () => {} })]) {
+    const { sent, listed, ctx, status, log } = await sortOntoTakenName(press)
+    assert.deepEqual(sent, [null])
+    assert.deepEqual(listed(), ['x.mp3', 'y.mp3'])
+    assert.deepEqual(ctx.undoStack, [])
+    assert.deepEqual(log, ['Skipped'])
+    assert.equal(status.at(-1), 'Skipped: x.mp3')
+  }
+})
+
+void test('a failed sort or rating on Sort shows its reason as a toast too, so the next track loading does not hide it', async () => {
+  for (const [command, message] of [
+    ['sort_track', 'Source file no longer exists.'],
+    ['set_track_rating', 'The connection was lost. Check the list before you try again.'],
+  ] as const) {
+    const { ctx, status, toasts, track } = sortContext()
+    mockInvoke((asked) => {
+      if (asked === command) throw message
+      return { status: 'moved', moved_to: '/m/Pop/x.mp3' }
+    })
+    await (command === 'sort_track' ? moveIncomingTrack(ctx, track, 'Pop', '') : rateIncomingTrack(ctx, track.path, 3))
+    assert.deepEqual([toasts.at(-1), status.at(-1)], [message, message], command)
+  }
+})
+
+void test('a failed genre creation shows its reason as a toast too, so a read of the lists does not hide it', async () => {
+  const { ctx, status, toasts } = sortContext()
+  mockInvoke(() => {
+    throw 'Permission denied'
+  })
+  assert.equal(await createGenre(ctx, 'Techno'), false)
+  assert.deepEqual([toasts.at(-1), status.at(-1)], ['Permission denied', 'Permission denied'])
 })

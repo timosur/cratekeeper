@@ -4,7 +4,10 @@ use crate::library::find_incoming_dir;
 use crate::moves::lock_files;
 use crate::tags::write_mp3_rating;
 use crate::vinyl::discogs::download_cover;
-use crate::vinyl::drafts::{draft_dir, load_draft, Draft, DraftTrack};
+use crate::vinyl::drafts::{
+    draft_dir, load_this_draft, lock_drafts, trashed_draft_dir, Draft, DraftTrack,
+};
+use crate::vinyl::recording::refuse_while_recording;
 use lofty::config::WriteOptions;
 use lofty::picture::{Picture, PictureType};
 use lofty::prelude::{Accessor, ItemKey, TagExt};
@@ -140,6 +143,12 @@ fn finish_draft(root: &Path, draft: &Draft, cover: Option<&[u8]>) -> Result<Vec<
         }
         written.push(target.clone());
     }
+    if let Err(e) = trash_left_audio(root, &draft.id, &dir) {
+        for path in &written {
+            let _ = fs::remove_file(path);
+        }
+        return Err(format!("Nothing was finished: {e}"));
+    }
     fs::remove_dir_all(&dir).map_err(|e| {
         format!(
             "Release written, but draft {} could not be removed: {e}",
@@ -152,13 +161,36 @@ fn finish_draft(root: &Path, draft: &Draft, cover: Option<&[u8]>) -> Result<Vec<
         .collect())
 }
 
+/// Recorded or downloaded audio that never became a snippet goes to the trash, not away with the draft.
+fn trash_left_audio(root: &Path, id: &str, dir: &Path) -> Result<(), String> {
+    let left: Vec<PathBuf> = fs::read_dir(dir)
+        .map_err(|e| format!("Could not read draft {id}: {e}"))?
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with("source-"))
+        .map(|entry| entry.path())
+        .collect();
+    if left.is_empty() {
+        return Ok(());
+    }
+    let why = |e: std::io::Error| format!("the draft's audio could not be moved to the trash: {e}");
+    let kept = trashed_draft_dir(root, id)?;
+    fs::create_dir(&kept).map_err(why)?;
+    for file in left {
+        fs::rename(&file, kept.join(file.file_name().unwrap_or_default())).map_err(why)?;
+    }
+    Ok(())
+}
+
 #[tauri::command(async)]
-pub(crate) fn vinyl_finish(root: String, id: String) -> Result<Vec<String>, String> {
+pub(crate) fn vinyl_finish(root: String, id: String, created: u64) -> Result<Vec<String>, String> {
     let root = PathBuf::from(root);
-    let draft = load_draft(&root, &id)?;
-    // The download stays outside the lock, so a slow server doesn't hold up sorting.
-    let cover = download_cover(&draft.cover_url);
+    // The download stays outside the locks, so a slow server doesn't hold up sorting.
+    let cover = download_cover(&load_this_draft(&root, &id, created)?.cover_url);
     let _lock = lock_files();
+    // Read again: it may have been edited or deleted during the download.
+    let _drafts = lock_drafts();
+    let draft = load_this_draft(&root, &id, created)?;
+    refuse_while_recording(&root, &id, true)?;
     finish_draft(&root, &draft, cover.as_deref())
 }
 
@@ -172,7 +204,7 @@ mod tests {
         draft_dir, existing_release, next_id, save_draft, Draft, DraftTrack,
     };
     use crate::vinyl::records::{collect_records, vinyl_delete_record};
-    use crate::vinyl::snippets::vinyl_cut;
+    use crate::vinyl::snippets::{vinyl_cut, Cut};
     use crate::vinyl::tools::find_tool;
     use std::fs;
     use std::path::Path;
@@ -187,7 +219,7 @@ mod tests {
         };
         save_draft(&root, &draft).unwrap();
         let root_s = root.to_string_lossy().to_string();
-        let finished = run_after_lock(|| vinyl_finish(root_s.clone(), "000001".into()));
+        let finished = run_after_lock(|| vinyl_finish(root_s.clone(), "000001".into(), 0));
         assert_eq!(finished, Err("The draft has no tracks.".to_string()));
 
         crate::test_support::write_mp3(&root.join("Pop/[VINYL 000002-A1] A - B.mp3"), 0);
@@ -251,16 +283,18 @@ mod tests {
 
         let src = source.to_string_lossy().to_string();
         let root_s = root.to_string_lossy().to_string();
-        vinyl_cut(
-            root_s.clone(),
-            "000016".into(),
-            0,
-            src.clone(),
-            0.5,
-            Some(2.5),
-        )
-        .unwrap();
-        draft = vinyl_cut(root_s.clone(), "000016".into(), 1, src, 0.0, None).unwrap();
+        let cut = |track: usize, start: f64, end: Option<f64>| Cut {
+            root: root_s.clone(),
+            id: "000016".into(),
+            created: 0,
+            track,
+            position: draft.tracks[track].position.clone(),
+            source: src.clone(),
+            start,
+            end,
+        };
+        vinyl_cut(cut(0, 0.5, Some(2.5))).unwrap();
+        draft = vinyl_cut(cut(1, 0.0, None)).unwrap();
         let a1 = dir.join(draft.tracks[0].snippet.as_ref().unwrap());
         let seconds = crate::tags::track_info_from_path(&a1)
             .duration_seconds

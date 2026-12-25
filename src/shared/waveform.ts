@@ -1,5 +1,8 @@
 // Port of rbxport's centred 3-band drawing (src/canvas/waveform.ts, GPL), for rekordbox's PWV6 bytes.
 
+/** `track_waveform`'s answer: 1,200 columns of low/mid/high, and the audio's length. */
+export type Waveform = { bands: number[]; seconds: number }
+
 // rekordbox's colour per combination of bands reaching a pixel: low, mid, low+mid, high, low+high, mid+high, all.
 const COLOURS = ['#0055E1', '#0055E1', '#FFA600', '#B4690A', '#FFFFFF', '#D2DCFA', '#FFF0D7', '#F5EBD7']
 

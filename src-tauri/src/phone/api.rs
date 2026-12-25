@@ -1,21 +1,16 @@
-//! What a phone reads: the incoming tracks and their audio, and the file a request names.
+//! Opening a library for a phone, and the audio of its tracks.
 
-use super::{cookie, paired_token, Shared};
+use super::paths::{self, Mask, Place};
+use super::Shared;
 use crate::library::{
-    check_library_root, detect_library_root, find_incoming_dir, is_supported_media, Library,
-    RootStatus,
+    check_library_root, detect_library_root, find_incoming_dir, Library, RootStatus,
 };
-use crate::scan::{scan_library, ScanRequest};
-use crate::tags::TrackInfo;
 use axum::body::Body;
-use axum::extract::{Path as Segment, Query, Request, State};
-use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
-use axum::response::{IntoResponse, Response};
-use axum::Json;
-use serde::{Deserialize, Serialize};
-use std::fs;
-use std::io::ErrorKind;
-use std::path::{Component, Path, PathBuf};
+use axum::extract::{Query, Request, State};
+use axum::http::{header, HeaderValue, StatusCode};
+use axum::response::Response;
+use serde::Deserialize;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::async_runtime::spawn_blocking;
 use tower_http::services::ServeFile;
@@ -33,16 +28,9 @@ pub(super) fn failed(message: impl ToString) -> Failure {
     (StatusCode::INTERNAL_SERVER_ERROR, message.to_string())
 }
 
-/// Files, tags and the file lock block. Work that has started runs to its end,
-/// also when the phone has disconnected meanwhile.
-pub(super) async fn blocking<T: Send + 'static>(
-    work: impl FnOnce() -> Result<T, Failure> + Send + 'static,
-) -> Result<T, Failure> {
-    spawn_blocking(work).await.map_err(failed)?
-}
-
 /// A library as the window has it, read anew for every request.
 pub(super) struct Open {
+    pub(super) library: Library,
     pub(super) root: PathBuf,
     pub(super) incoming: PathBuf,
 }
@@ -66,92 +54,13 @@ pub(super) fn open_library(shared: &Shared, library: Library) -> Result<Open, Fa
         ))),
         RootStatus::Ready => {
             let incoming = find_incoming_dir(&root).map_err(failed)?;
-            Ok(Open { root, incoming })
+            Ok(Open {
+                library,
+                root,
+                incoming,
+            })
         }
     }
-}
-
-/// The only way a path from a phone becomes a file: an audio file in the incoming folder,
-/// reached without `..` and not through a link that leads out of it.
-pub(super) fn track_file(incoming: &Path, relative: &str) -> Result<PathBuf, Failure> {
-    let outside = || {
-        (
-            StatusCode::FORBIDDEN,
-            "This track is not in the incoming folder.".to_string(),
-        )
-    };
-    let unreadable = |error: std::io::Error| match error.kind() {
-        ErrorKind::NotFound => (StatusCode::NOT_FOUND, GONE.to_string()),
-        _ => failed(error),
-    };
-    let relative = Path::new(relative);
-    if relative.as_os_str().is_empty()
-        || !relative
-            .components()
-            .all(|part| matches!(part, Component::Normal(_)))
-    {
-        return Err(outside());
-    }
-    let file = incoming.join(relative);
-    let resolved = fs::canonicalize(&file).map_err(unreadable)?;
-    // The list has no links to files, so a request can't name one either.
-    let listed = fs::symlink_metadata(&file).map_err(unreadable)?.is_file();
-    if !listed
-        || !resolved.starts_with(fs::canonicalize(incoming).map_err(unreadable)?)
-        || !is_supported_media(&file)
-    {
-        return Err(outside());
-    }
-    Ok(file)
-}
-
-/// The path a phone names a track by.
-pub(super) fn relative_to(incoming: &Path, path: &Path) -> Result<String, Failure> {
-    let relative = path.strip_prefix(incoming).map_err(failed)?;
-    Ok(relative.to_string_lossy().into_owned())
-}
-
-#[derive(Serialize)]
-pub(super) struct TrackList {
-    tracks: Vec<TrackInfo>,
-    genres: Vec<String>,
-    can_undo: bool,
-}
-
-fn read_list(shared: &Shared, library: Library) -> Result<TrackList, Failure> {
-    let open = open_library(shared, library)?;
-    let found = scan_library(ScanRequest {
-        root: open.root.to_string_lossy().into_owned(),
-    })
-    .map_err(failed)?;
-    let mut tracks = found.tracks;
-    for track in &mut tracks {
-        track.path = relative_to(&open.incoming, Path::new(&track.path))?;
-        track.tags = Vec::new();
-    }
-    tracks.sort_by(|a, b| (&a.file_name, &a.path).cmp(&(&b.file_name, &b.path)));
-    Ok(TrackList {
-        tracks,
-        genres: found.genres,
-        can_undo: shared.can_undo(library, &open.root),
-    })
-}
-
-pub(super) async fn list(
-    State(shared): State<Arc<Shared>>,
-    Segment(library): Segment<Library>,
-    headers: HeaderMap,
-) -> Response {
-    // Renewed here, so a phone in use never runs out of its 400 days.
-    let renewed =
-        paired_token(&shared, &headers).map(|token| [(header::SET_COOKIE, cookie(token))]);
-    let list = blocking(move || read_list(&shared, library)).await;
-    (renewed, list.map(Json)).into_response()
-}
-
-#[derive(Deserialize)]
-pub(super) struct TrackQuery {
-    path: String,
 }
 
 fn content_type(file: &Path) -> &'static str {
@@ -167,17 +76,25 @@ fn content_type(file: &Path) -> &'static str {
     }
 }
 
+#[derive(Deserialize)]
+pub(super) struct TrackQuery {
+    path: String,
+}
+
 pub(super) async fn audio(
     State(shared): State<Arc<Shared>>,
-    Segment(library): Segment<Library>,
     Query(query): Query<TrackQuery>,
     request: Request,
 ) -> Result<Response, Failure> {
-    let file = blocking(move || {
-        let open = open_library(&shared, library)?;
-        track_file(&open.incoming, &query.path)
+    let file = spawn_blocking(move || {
+        let open = open_library(&shared, paths::library_of(&query.path)?)
+            // It can name the folders, when the two libraries overlap.
+            .map_err(|(status, message)| (status, Mask::new(&shared).error(&message)))?;
+        let places = [Place::Incoming, Place::Genre, Place::Draft];
+        paths::file(&open, &query.path, &places)
     })
-    .await?;
+    .await
+    .map_err(failed)??;
     let mut response = ServeFile::new(&file)
         .try_call(request)
         .await
@@ -206,6 +123,7 @@ pub(super) mod tests {
     use std::fs;
     use std::os::unix::fs::symlink;
     use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
 
     /// A running phone with a paired client and both libraries in temporary folders.
@@ -218,6 +136,12 @@ pub(super) mod tests {
         pub(in super::super) commercial: PathBuf,
         /// What the window has been told.
         changes: Arc<Mutex<Vec<Value>>>,
+    }
+
+    fn pair_with(phone: &Phone, client: &reqwest::blocking::Client) -> String {
+        let response = pair(client, port(phone), &new_code(phone).unwrap());
+        let cookie = response.headers()["set-cookie"].to_str().unwrap();
+        cookie.split(';').next().unwrap().to_string()
     }
 
     impl Running {
@@ -233,7 +157,11 @@ pub(super) mod tests {
             let (mut phone, _) = phone(&format!("api-{name}"));
             let changes = Arc::new(Mutex::new(Vec::new()));
             let told = changes.clone();
-            Arc::get_mut(&mut phone.shared).unwrap().changed = Box::new(move |change| {
+            let uploads = temp_library(&format!("phone-{name}-uploads"), &[]);
+            fs::create_dir_all(&uploads).unwrap();
+            let shared = Arc::get_mut(&mut phone.shared).unwrap();
+            shared.uploads = uploads;
+            shared.changed = Box::new(move |change| {
                 told.lock()
                     .unwrap()
                     .push(serde_json::to_value(change).unwrap());
@@ -248,12 +176,14 @@ pub(super) mod tests {
                 changes,
             };
             running.choose(&running.electronic.clone(), &running.commercial.clone());
-            let port = port(&running.phone);
-            running.base = format!("http://127.0.0.1:{port}/api");
-            let response = pair(&running.client, port, &new_code(&running.phone).unwrap());
-            let cookie = response.headers()["set-cookie"].to_str().unwrap();
-            running.cookie = cookie.split(';').next().unwrap().to_string();
+            running.base = format!("http://127.0.0.1:{}/api", port(&running.phone));
+            running.cookie = pair_with(&running.phone, &running.client);
             running
+        }
+
+        /// The cookie of one more phone.
+        pub(in super::super) fn another_phone(&self) -> String {
+            pair_with(&self.phone, &self.client)
         }
 
         /// The changes the window was told of since the last call.
@@ -293,26 +223,63 @@ pub(super) mod tests {
                 .unwrap()
         }
 
-        pub(in super::super) fn post(&self, path: &str, body: Value) -> (u16, String) {
+        /// One request to `/api/call`: status and body.
+        pub(in super::super) fn send(
+            &self,
+            cookie: &str,
+            id: &str,
+            command: &str,
+            args: &Value,
+        ) -> (u16, String) {
             let response = self
                 .client
-                .post(format!("{}{path}", self.base))
-                .header("cookie", &self.cookie)
-                .json(&body)
+                .post(format!("{}/call", self.base))
+                .header("cookie", cookie)
+                .json(&json!({ "id": id, "command": command, "args": args }))
                 .send()
                 .unwrap();
             (response.status().as_u16(), response.text().unwrap())
         }
 
+        /// Asks for the result of a call: status and body.
+        pub(in super::super) fn ask(&self, cookie: &str, id: &str) -> (u16, String) {
+            let response = self
+                .client
+                .get(format!("{}/call/{id}", self.base))
+                .header("cookie", cookie)
+                .send()
+                .unwrap();
+            (response.status().as_u16(), response.text().unwrap())
+        }
+
+        /// A call as the phone's page makes it, with its answer or why it failed.
+        pub(in super::super) fn call(&self, command: &str, args: Value) -> Result<Value, String> {
+            static NEXT: AtomicUsize = AtomicUsize::new(0);
+            let id = format!("test-{}", NEXT.fetch_add(1, Ordering::Relaxed));
+            let mut answer = self.send(&self.cookie, &id, command, &args);
+            while answer.0 == 202 {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                answer = self.ask(&self.cookie, &id);
+            }
+            let real = [&self.electronic, &self.commercial].map(|root| text(root));
+            for root in &real {
+                assert!(!answer.1.contains(root), "{command}: {}", answer.1);
+            }
+            match answer.0 {
+                200 => Ok(serde_json::from_str(&answer.1).unwrap()),
+                422 => Err(answer.1),
+                status => panic!("{command}: {status} {}", answer.1),
+            }
+        }
+
         pub(in super::super) fn list(&self, library: &str) -> Value {
-            let response = self.get(&format!("/{library}"));
-            assert_eq!(response.status().as_u16(), 200);
-            response.json().unwrap()
+            let args = json!({ "request": { "root": format!("/{library}") } });
+            self.call("scan_library", args).unwrap()
         }
 
         pub(in super::super) fn audio(&self, path: &str) -> reqwest::blocking::Response {
             self.client
-                .get(format!("{}/electronic/audio", self.base))
+                .get(format!("{}/audio", self.base))
                 .query(&[("path", path)])
                 .header("cookie", &self.cookie)
                 .send()
@@ -320,8 +287,8 @@ pub(super) mod tests {
         }
     }
 
-    fn paths(list: &Value) -> Vec<&str> {
-        list["tracks"]
+    pub(in super::super) fn paths(tracks: &Value) -> Vec<&str> {
+        tracks
             .as_array()
             .unwrap()
             .iter()
@@ -330,7 +297,7 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn each_library_lists_its_incoming_tracks_by_relative_path() {
+    fn each_library_lists_its_incoming_tracks_by_made_up_path() {
         let phone = Running::new(
             "list",
             &["00 New/b.mp3", "00 New/sub/a.mp3", "Techno/2020/x.mp3"],
@@ -339,21 +306,36 @@ pub(super) mod tests {
         let file = phone.electronic.join("00 New/b.mp3");
         write_tags(&file, TagType::Id3v2, "Artist", "Title");
 
-        let response = phone.get("/electronic");
-        let renewed = response.headers()["set-cookie"].to_str().unwrap();
-        assert!(renewed.starts_with(&format!("{}; Max-Age=34560000", phone.cookie)));
-        let list: Value = response.json().unwrap();
-        assert_eq!(paths(&list), ["sub/a.mp3", "b.mp3"]);
+        let list = phone.list("electronic");
+        assert_eq!(
+            paths(&list["tracks"]),
+            ["/electronic/00 New/sub/a.mp3", "/electronic/00 New/b.mp3"]
+        );
+        assert_eq!(list["incoming_path"], json!("/electronic/00 New"));
         assert_eq!(list["genres"], json!(["Techno"]));
         assert_eq!(list["can_undo"], json!(false));
         assert_eq!(list["tracks"][1]["title"], json!("Title"));
         assert_eq!(list["tracks"][1]["artist"], json!("Artist"));
         assert_eq!(list["tracks"][1]["file_name"], json!("b.mp3"));
-        assert_eq!(list["tracks"][1]["tags"], json!([]));
 
         let list = phone.list("commercial");
-        assert_eq!(paths(&list), ["c.mp3"]);
+        assert_eq!(paths(&list["tracks"]), ["/commercial/00 New/c.mp3"]);
         assert_eq!(list["genres"], json!(["Pop"]));
+    }
+
+    #[test]
+    fn an_answer_renews_the_cookie() {
+        let phone = Running::new("renewed", &[], &[]);
+        let response = phone
+            .client
+            .post(format!("{}/call", phone.base))
+            .header("cookie", &phone.cookie)
+            .json(&json!({ "id": "1", "command": "vinyl_tools" }))
+            .send()
+            .unwrap();
+        let renewed = response.headers()["set-cookie"].to_str().unwrap();
+        assert!(renewed.starts_with(&format!("{}; Max-Age=34560000", phone.cookie)));
+        assert_eq!(response.headers()["content-type"], "application/json");
     }
 
     #[test]
@@ -366,22 +348,37 @@ pub(super) mod tests {
     #[test]
     fn a_missing_folder_says_so_while_the_other_library_works() {
         let phone = Running::new("missing", &["00 New/a.mp3"], &[]);
+        let list = |phone: &Running| {
+            phone.call(
+                "scan_library",
+                json!({ "request": { "root": "/commercial" } }),
+            )
+        };
+        let detect = |phone: &Running| {
+            phone
+                .call("detect_library_root", json!({ "library": "commercial" }))
+                .unwrap()
+        };
         fs::remove_dir_all(&phone.commercial).unwrap();
-        let response = phone.get("/commercial");
-        assert_eq!(response.status().as_u16(), 503);
         assert_eq!(
-            response.text().unwrap(),
+            list(&phone).unwrap_err(),
             "The Commercial folder was not found. Connect its disk or choose the folder on the Mac."
         );
-        assert_eq!(paths(&phone.list("electronic")), ["a.mp3"]);
+        assert_eq!(
+            detect(&phone),
+            json!({ "root": "/commercial", "incoming_dir_name": "00 New", "status": "missing" })
+        );
+        assert_eq!(
+            paths(&phone.list("electronic")["tracks"]),
+            ["/electronic/00 New/a.mp3"]
+        );
 
         fs::create_dir(&phone.commercial).unwrap();
-        let response = phone.get("/commercial");
-        assert_eq!(response.status().as_u16(), 503);
         assert_eq!(
-            response.text().unwrap(),
+            list(&phone).unwrap_err(),
             "Commercial has no incoming folder. Switch to Commercial on the Mac and create 00 New."
         );
+        assert_eq!(detect(&phone)["status"], json!("no_incoming"));
     }
 
     #[test]
@@ -389,77 +386,107 @@ pub(super) mod tests {
         let phone = Running::new("chosen", &["00 New/a.mp3"], &[]);
         let other = temp_library("phone-chosen-other", &["00 New/z.mp3"]);
         phone.choose(&other, &phone.commercial);
-        assert_eq!(paths(&phone.list("electronic")), ["z.mp3"]);
-        assert_eq!(phone.audio("z.mp3").status().as_u16(), 200);
+        assert_eq!(
+            paths(&phone.list("electronic")["tracks"]),
+            ["/electronic/00 New/z.mp3"]
+        );
+        let status = phone.audio("/electronic/00 New/z.mp3").status();
+        assert_eq!(status.as_u16(), 200);
     }
 
     #[test]
-    fn only_audio_files_inside_the_incoming_folder_are_reached() {
-        let phone = Running::new("outside", &["00 New/a.mp3", "Techno/2020/x.mp3"], &[]);
+    fn a_file_outside_the_libraries_folders_is_neither_read_nor_changed() {
+        let phone = Running::new(
+            "outside",
+            &["00 New/a.mp3", "Techno/2020/x.mp3", "root.mp3"],
+            &[],
+        );
         let incoming = phone.electronic.join("00 New");
         let sorted = phone.electronic.join("Techno/2020/x.mp3");
         symlink(&sorted, incoming.join("link.mp3")).unwrap();
-        symlink(
-            phone.electronic.join("Techno"),
-            incoming.join("folder link"),
-        )
-        .unwrap();
-        symlink(incoming.join("a.mp3"), incoming.join("inner.mp3")).unwrap();
-        fs::create_dir(incoming.join("dir.mp3")).unwrap();
-        fs::write(incoming.join("notes.txt"), "text").unwrap();
-        let before = fs::read(&sorted).unwrap();
+        let before = fs::read(phone.electronic.join("root.mp3")).unwrap();
+        let root = "/electronic";
 
-        let absolute = text(&incoming.join("a.mp3"));
         for path in [
-            "../Techno/2020/x.mp3",
-            "../nothing.mp3",
+            "/electronic/00 New/../Techno/2020/x.mp3",
+            "/electronic/00 New/link.mp3",
+            "/electronic/root.mp3",
             &text(&sorted),
-            &absolute,
-            "link.mp3",
-            "folder link/2020/x.mp3",
-            "inner.mp3",
-            "dir.mp3",
-            "notes.txt",
-            "",
         ] {
             let response = phone.audio(path);
             assert_eq!(response.status().as_u16(), 403, "{path}");
             assert_eq!(
                 response.text().unwrap(),
-                "This track is not in the incoming folder."
+                "This track is not in the library."
             );
-            for (route, body) in [
-                ("rate", json!({ "path": path, "stars": 3 })),
+            for (command, args) in [
                 (
-                    "move",
-                    json!({ "path": path, "genre": "Techno", "year": "2021" }),
+                    "set_track_rating",
+                    json!({ "request": { "path": path, "stars": 3 } }),
                 ),
-                ("trash", json!({ "path": path })),
+                (
+                    "sort_track",
+                    json!({ "request": { "library": "electronic", "root": root, "path": path, "genre": "Techno", "year": "2021" } }),
+                ),
+                ("trash_track", json!({ "root": root, "path": path })),
+                ("move_to_incoming", json!({ "root": root, "path": path })),
+                (
+                    "move_to_other_library",
+                    json!({ "library": "electronic", "root": root, "path": path }),
+                ),
+                (
+                    "resolve_duplicate",
+                    json!({ "request": { "library": "electronic", "root": root, "paths": [path], "keep": path } }),
+                ),
+                ("track_waveform", json!({ "path": path })),
             ] {
-                let (status, message) = phone.post(&format!("/electronic/{route}"), body);
-                assert_eq!(status, 403, "{route} {path}: {message}");
+                let message = phone.call(command, args).unwrap_err();
+                // A duplicate that is no track of the library is just not one any more.
+                let expected = if command == "resolve_duplicate" && path.ends_with("x.mp3") {
+                    message.as_str()
+                } else {
+                    "This track is not in the library."
+                };
+                assert_eq!(message, expected, "{command} {path}");
             }
         }
-        assert_eq!(fs::read(&sorted).unwrap(), before);
-        assert!(incoming.join("a.mp3").is_file() && incoming.join("notes.txt").is_file());
+        assert_eq!(fs::read(phone.electronic.join("root.mp3")).unwrap(), before);
+        assert!(sorted.is_file() && incoming.join("a.mp3").is_file());
         assert!(!phone.electronic.join("_BACKUP_ORGANIZE").exists());
     }
 
     #[test]
+    fn a_real_folder_as_the_library_is_refused() {
+        let phone = Running::new("real-root", &["00 New/a.mp3"], &[]);
+        for root in [&text(&phone.electronic), "/commercial/x", "/", ""] {
+            assert_eq!(
+                phone
+                    .call("scan_library", json!({ "request": { "root": root } }))
+                    .unwrap_err(),
+                "This track is not in the library."
+            );
+        }
+    }
+
+    #[test]
     fn audio_is_served_whole_or_from_the_middle() {
-        let phone = Running::new("audio", &[], &[]);
+        let phone = Running::new("audio", &["Techno/2020/x.mp3"], &[]);
         let bytes: Vec<u8> = (0..5000u32).map(|i| (i % 251) as u8).collect();
-        for (name, kind) in [
-            ("a b.mp3", "audio/mpeg"),
-            ("a.m4a", "audio/mp4"),
-            ("a.wav", "audio/wav"),
-            ("a.aiff", "audio/aiff"),
-            ("a.flac", "audio/flac"),
-            ("a.OGG", "audio/ogg"),
+        let draft = phone.electronic.join("_VINYL/drafts/000001");
+        fs::create_dir_all(&draft).unwrap();
+        for (path, kind) in [
+            ("00 New/a b.mp3", "audio/mpeg"),
+            ("00 New/a.m4a", "audio/mp4"),
+            ("00 New/a.wav", "audio/wav"),
+            ("00 New/a.aiff", "audio/aiff"),
+            ("00 New/a.flac", "audio/flac"),
+            ("00 New/a.OGG", "audio/ogg"),
+            ("Techno/2020/y.mp3", "audio/mpeg"),
+            ("_VINYL/drafts/000001/snippet-1.mp3", "audio/mpeg"),
         ] {
-            fs::write(phone.electronic.join("00 New").join(name), &bytes).unwrap();
-            let response = phone.audio(name);
-            assert_eq!(response.status().as_u16(), 200, "{name}");
+            fs::write(phone.electronic.join(path), &bytes).unwrap();
+            let response = phone.audio(&format!("/electronic/{path}"));
+            assert_eq!(response.status().as_u16(), 200, "{path}");
             assert_eq!(response.headers()["content-type"], kind);
             assert_eq!(response.headers()["cache-control"], "no-store");
             assert_eq!(response.headers()["accept-ranges"], "bytes");
@@ -468,7 +495,10 @@ pub(super) mod tests {
 
         let response = phone
             .client
-            .get(format!("{}/electronic/audio?path=a%20b.mp3", phone.base))
+            .get(format!(
+                "{}/audio?path=/electronic/00%20New/a%20b.mp3",
+                phone.base
+            ))
             .header("cookie", &phone.cookie)
             .header("range", "bytes=2000-2999")
             .send()
@@ -482,7 +512,7 @@ pub(super) mod tests {
     #[test]
     fn a_track_that_has_left_says_so() {
         let phone = Running::new("left", &[], &[]);
-        let response = phone.audio("gone.mp3");
+        let response = phone.audio("/electronic/00 New/gone.mp3");
         assert_eq!(response.status().as_u16(), 404);
         assert_eq!(response.text().unwrap(), "Source file no longer exists.");
     }
@@ -498,30 +528,41 @@ pub(super) mod tests {
         phone.phone.limits.head = std::time::Duration::from_millis(200);
         phone.restart();
 
-        let response = phone.get("/electronic/audio?path=a.wav");
+        let response = phone.get("/audio?path=/electronic/00%20New/a.wav");
         std::thread::sleep(std::time::Duration::from_millis(700));
 
         assert_eq!(response.bytes().unwrap().len(), content.len());
     }
 
     #[test]
-    fn a_commercial_folder_overlapping_electronic_is_refused() {
+    fn a_commercial_folder_overlapping_electronic_is_refused_without_naming_the_folders() {
         let phone = Running::new("overlap", &["00 New/a.mp3"], &[]);
         let inside = phone.electronic.join("Commercial");
         fs::create_dir_all(inside.join("00 New")).unwrap();
         phone.choose(&phone.electronic, &inside);
+        let overlap = "/commercial overlaps with the Electronic library in /electronic. Choose a separate folder.";
 
-        let response = phone.get("/commercial");
-
-        assert_eq!(response.status().as_u16(), 503);
         assert_eq!(
-            response.text().unwrap(),
-            format!(
-                "{} overlaps with the Electronic library in {}. Choose a separate folder.",
-                text(&inside),
-                text(&phone.electronic)
-            )
+            phone
+                .call(
+                    "scan_library",
+                    json!({ "request": { "root": "/commercial" } })
+                )
+                .unwrap_err(),
+            overlap
         );
-        assert_eq!(phone.get("/electronic").status().as_u16(), 200);
+        assert_eq!(
+            phone
+                .call(
+                    "check_library_root",
+                    json!({ "library": "commercial", "root": "/commercial" })
+                )
+                .unwrap_err(),
+            overlap
+        );
+        let response = phone.audio("/commercial/00 New/a.mp3");
+        assert_eq!(response.status().as_u16(), 503);
+        assert_eq!(response.text().unwrap(), overlap);
+        phone.list("electronic");
     }
 }

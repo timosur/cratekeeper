@@ -1,6 +1,6 @@
 // Phone access, for both libraries. Outside React: it starts with the app and outlives a switch of library.
 
-import { invoke } from '@tauri-apps/api/core'
+import { call, onMac } from '../shared/backend.ts'
 import { LIBRARIES } from '../shared/tracks.ts'
 
 /** Only 'off' is ever stored: phone access is on until the user turns it off. */
@@ -31,8 +31,10 @@ export const subscribePhone = (listener: () => void) => {
 
 /** Starts or stops the server as chosen, with the folders as they are now. Safe to repeat. */
 export async function configurePhone() {
+  // Phone access is the Mac's to set, not a phone's.
+  if (!onMac) return
   try {
-    const server = await invoke<Server>('phone_configure', {
+    const server = await call<Server>('phone_configure', {
       enabled: localStorage.getItem(PHONE_KEY) !== 'off',
       electronicRoot: localStorage.getItem(LIBRARIES.electronic.rootKey),
       commercialRoot: localStorage.getItem(LIBRARIES.commercial.rootKey),
@@ -47,7 +49,7 @@ export async function configurePhone() {
 /** The Mac's address changes with the network. */
 export async function refreshPhone() {
   try {
-    update(await invoke<Server>('phone_state'))
+    update(await call<Server>('phone_state'))
   } catch (error) {
     update({ message: String(error) })
   }
@@ -76,7 +78,7 @@ export async function turnPhone(on: boolean) {
 export async function pairPhone() {
   try {
     // The code itself comes with the event, as one asked for in the shell does.
-    await invoke('phone_pair_code')
+    await call('phone_pair_code')
   } catch (error) {
     update({ message: String(error) })
   }
@@ -92,7 +94,7 @@ export function showCode(code: string) {
 
 export async function unpairPhones() {
   try {
-    update({ ...(await invoke<Server>('phone_unpair_all')), code: '', message: '' })
+    update({ ...(await call<Server>('phone_unpair_all')), code: '', message: '' })
   } catch (error) {
     // The phones are refused all the same.
     update({ code: '', message: String(error) })

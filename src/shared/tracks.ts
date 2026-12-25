@@ -50,6 +50,9 @@ export type ActionEntry = {
 
 export type SortMode = 'name' | 'genre' | 'created' | 'modified'
 
+/** What the app takes as audio, as the backend's list has it. */
+export const AUDIO_EXTENSIONS = ['mp3', 'm4a', 'wav', 'aiff', 'flac', 'ogg']
+
 /** Genres on the pads and the keys 1–9. */
 export const SLOT_COUNT = 9
 
@@ -63,14 +66,6 @@ export function formatDuration(seconds?: number) {
   if (!seconds || seconds < 0) return '-'
   const total = Math.round(seconds)
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
-}
-
-/** Unique name in _BACKUP_ORGANIZE/_TRASH so the move never conflicts and undo can restore it. */
-export function trashPathFor(root: string, path: string, now: number) {
-  const name = fileNameFromPath(path)
-  const dotIndex = name.lastIndexOf('.')
-  const uniqueName = dotIndex > 0 ? `${name.slice(0, dotIndex)} (${now})${name.slice(dotIndex)}` : `${name} (${now})`
-  return `${root}/_BACKUP_ORGANIZE/_TRASH/${uniqueName}`
 }
 
 /** The incoming tracks that match the search, in the chosen order. */
@@ -87,6 +82,20 @@ export function filterTracks(tracks: TrackInfo[], search: string, sortMode: Sort
     if (sortMode === 'modified') return b.modified_epoch - a.modified_epoch || a.file_name.localeCompare(b.file_name)
     return a.file_name.localeCompare(b.file_name)
   })
+}
+
+/**
+ * Where `path` stands in the whole list. The phone's list filters by itself, so that searching leaves
+ * the shown track alone.
+ */
+export const pickedIndex = (tracks: TrackInfo[], sortMode: SortMode, path: string | undefined) =>
+  Math.max(0, filterTracks(tracks, '', sortMode).findIndex((track) => track.path === path))
+
+/** The Sort screen's title; `read` is false while the phone hasn't read the library yet. */
+export function sortHeading(track: TrackInfo | undefined, onMac: boolean, read: boolean) {
+  if (track) return track.title || track.file_name
+  if (onMac) return 'No track loaded'
+  return read ? 'Nothing to sort.' : 'Reading the library…'
 }
 
 /** The selected index once `path` has left the shown list: the same track stays selected, or the next one if it left. */
@@ -143,11 +152,11 @@ export async function takeLatest<T>(started: { current: number }, check: Promise
 }
 
 /** The text above the duplicate shown; only a finished check can say there are none. */
-export function duplicatesIntro(check: 'running' | 'done' | 'failed', count: number, label: string) {
+export function duplicatesIntro(check: 'running' | 'done' | 'failed', count: number, label: string, onMac = true) {
   if (check === 'running') return 'Checking for duplicates…'
-  if (check === 'failed') return 'The duplicate check failed. Rescan to try again.'
+  if (check === 'failed') return `The duplicate check failed. ${onMac ? 'Rescan' : 'Reload the page'} to try again.`
   if (!count) return `No duplicates in ${label}.`
-  return `${count} track${count > 1 ? 's are' : ' is'} in the library more than once. Listen and keep the right one; the other copies go to _BACKUP_ORGANIZE/_TRASH (⌘Z restores). Cues in rekordbox belong to one copy. If you keep a copy with another file name, they are lost at the next export.`
+  return `${count} track${count > 1 ? 's are' : ' is'} in the library more than once. Listen and keep the right one; the other copies go to _BACKUP_ORGANIZE/_TRASH (${onMac ? '⌘Z' : 'Undo'} restores). Cues in rekordbox belong to one copy. If you keep a copy with another file name, they are lost at the next export.`
 }
 
 /** Opens `root` for checks run by takeLatest: true if it is another folder, whose running checks then no longer count. */
@@ -187,6 +196,23 @@ type SummaryState = {
 
 /** Whether a location below the root is the incoming folder; macOS ignores the case of folder names. */
 export const isIncoming = (location: string, incomingName: string) => location.split('/')[0]?.toLowerCase() === incomingName.toLowerCase()
+
+/** Why the genres are disabled, in the phone's words. */
+export function moveHints(track: TrackInfo, typedYear: string | undefined, hasYears: boolean) {
+  const { needsYear, needsRating } = moveRequirements(track, typedYear, hasYears)
+  return [...(needsYear ? ['Enter a four-digit year first.'] : []), ...(needsRating ? ['Rate the track first.'] : [])]
+}
+
+/** The shown track if it is still listed, else the next one of the old list, else the one before. */
+export function stillShown(old: TrackInfo[], shown: string | null, tracks: TrackInfo[]) {
+  const listed = new Set(tracks.map((track) => track.path))
+  const at = old.findIndex((track) => track.path === shown)
+  const near = at < 0 ? [shown] : [...old.slice(at), ...old.slice(0, at).reverse()].map((track) => track.path)
+  return near.find((path) => path !== null && listed.has(path)) ?? tracks[0]?.path ?? null
+}
+
+/** A phone's bottom bar and what its "More" offers; the other screens are only on the Mac. */
+export const PHONE_SCREENS: { bar: Page[]; more: Page[] } = { bar: ['sort', 'library', 'unrated'], more: ['duplicates', 'vinyl', 'music'] }
 
 /** What the status bar shows while the screen has no event to report. */
 export function statusSummary({ page, label, notOpen, isLoading, incomingName, trackCount, duplicateCount, duplicatesError, unratedCount, library }: SummaryState) {

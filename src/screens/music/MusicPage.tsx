@@ -1,9 +1,8 @@
-import { invoke } from '@tauri-apps/api/core'
-import { openUrl } from '@tauri-apps/plugin-opener'
+import { call, onMac, openLink } from '../../shared/backend.ts'
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import { currentDownload, subscribeDownload } from '../../library/libraryActions'
+import { currentDownload, currentSending, subscribeDownload, subscribeSending } from '../../library/libraryActions'
 import type { SetStatus } from '../../library/libraryContext'
-import { formatDuration, type TrackInfo } from '../../shared/tracks'
+import { formatDuration, missingToolsNote, type TrackInfo } from '../../shared/tracks'
 import type { LibraryTrack } from '../LibraryPage'
 import type { Tools } from '../vinyl/drafts'
 import { libraryFolders, missingNote } from './match'
@@ -86,6 +85,7 @@ export function MusicPage({ shown, library, incoming, incomingName, setStatus, c
   const [openTrack, setOpenTrack] = useState<object | null>(null)
   const downloading = useSyncExternalStore(subscribeDownload, currentDownload)
   const [adding, setAdding] = useState(false)
+  const sending = useSyncExternalStore(subscribeSending, currentSending)
   const [link, setLink] = useState(() => localStorage.getItem(LINK_KEY) ?? '')
   const [session] = useState(createSession)
   const { playlist, isLoading, links, checking, stopped } = useSyncExternalStore(session.subscribe, session.snapshot)
@@ -108,10 +108,11 @@ export function MusicPage({ shown, library, incoming, incomingName, setStatus, c
     }
   }
 
-  const openPage = (address: string) => void openUrl(address).catch((error) => setStatus(String(error), 'music'))
+  const openPage = (address: string) => void openLink(address).catch((error) => setStatus(String(error), 'music'))
 
   const rows = playlist?.tracks.map((track) => ({ ...track, folder: folderOfTrack?.(track) })) ?? []
   const note = playlist && missingNote(playlist.capped, playlist.total)
+  const [toolsLead, installCommand, toolsEnd] = missingToolsNote(missingTools, onMac)
 
   return (
     <section className={`page ${styles.music}`} hidden={!shown}>
@@ -119,19 +120,30 @@ export function MusicPage({ shown, library, incoming, incomingName, setStatus, c
         <h2>Get music</h2>
         <button
           type="button"
-          disabled={!canAdd || adding}
+          disabled={!canAdd || adding || !!sending}
           onClick={() => {
             setAdding(true)
             void onAddFiles().finally(() => setAdding(false))
           }}
         >
-          {adding ? 'Adding…' : 'Add files…'}
+          {adding || sending ? 'Adding…' : 'Add files…'}
         </button>
       </div>
 
+      {sending && (
+        <p className={styles.sending}>
+          <span role="status">
+            Sending {sending.number} of {sending.total}: {sending.name}
+          </span>
+          <progress value={sending.part} aria-label={`Sent of ${sending.name}`} />
+        </p>
+      )}
+
       {missingTools.length > 0 && (
         <p className={styles.notice} role="alert">
-          <code>brew install {missingTools.join(' ')}</code> in Terminal, then reopen this screen.
+          {toolsLead}
+          <code>{installCommand}</code>
+          {toolsEnd}
         </p>
       )}
 

@@ -1,6 +1,6 @@
-import { convertFileSrc, invoke } from '@tauri-apps/api/core'
+import { call, fileUrl } from './backend.ts'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { drawBands } from './waveform'
+import { drawBands, type Waveform } from './waveform'
 import styles from './TrackRow.module.css'
 
 // Paging quickly through a genre must not decode dozens of tracks at once.
@@ -12,7 +12,7 @@ async function loadWaveform(path: string, wanted: () => boolean) {
   if (decoding < MAX_DECODES) decoding++
   else await new Promise<void>((resolve) => waiting.push(resolve)) // takes over the finished decode's slot
   try {
-    return wanted() ? Uint8Array.from(await invoke<number[]>('track_waveform', { path })) : new Uint8Array()
+    return wanted() ? Uint8Array.from((await call<Waveform>('track_waveform', { path })).bands) : new Uint8Array()
   } finally {
     const next = waiting.shift()
     if (next) next()
@@ -131,7 +131,7 @@ export function TrackRow({ path, label, info, action, setStatus, onDemand = fals
           ref={audioRef}
           autoPlay={onDemand}
           preload={seen ? 'metadata' : 'none'}
-          src={convertFileSrc(path)}
+          src={fileUrl(path)}
           onTimeUpdate={(event) => {
             const audio = event.currentTarget
             if (playedRef.current) playedRef.current.style.width = audio.duration ? `${(audio.currentTime / audio.duration) * 100}%` : '0'

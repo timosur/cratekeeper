@@ -1,11 +1,16 @@
 //! Phone access: a web server for a phone on the home network or VPN.
 
 mod api;
+mod calls;
 mod changes;
 mod page;
 mod pairing;
+mod paths;
+mod results;
 mod shell;
 mod undo;
+mod upload;
+mod vinyl;
 
 use crate::library::Library;
 use axum::extract::{DefaultBodyLimit, FromRequest, Request, State};
@@ -20,6 +25,7 @@ use hyper::service::{service_fn, Service};
 use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::service::TowerToHyperService;
 use pairing::{Pairing, Refused};
+use results::Calls;
 use serde::{Deserialize, Serialize};
 use std::io::{self, ErrorKind};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
@@ -59,8 +65,16 @@ impl Roots {
 struct Shared {
     pairing: Mutex<Pairing>,
     roots: RwLock<Roots>,
+    /// What phones asked for, with the answers.
+    calls: Calls,
     /// What phones can undo, one per library.
     history: [Mutex<History>; 2],
+    /// Where files from phones are received, each in a folder of its own.
+    uploads: PathBuf,
+    /// The places for files on their way.
+    uploading: Semaphore,
+    /// Seconds after which a recording a phone started ends by itself.
+    recording_limit: u32,
     assets: page::Assets,
     /// There is a new code, from the window or the shell; the one shown before is no longer valid.
     code_shown: Box<dyn Fn(&str) + Send + Sync>,
@@ -99,12 +113,21 @@ struct Limits {
     head: Duration,
     /// For the body of `/api/pair`.
     body: Duration,
+    /// How long a call is waited for before the phone is told to ask again.
+    answer: Duration,
+    /// Bytes of a file a phone sends.
+    upload: u64,
+    /// Without any of them arriving, the file is given up.
+    idle: Duration,
 }
 
 const LIMITS: Limits = Limits {
     connections: 32,
     head: Duration::from_secs(30),
     body: Duration::from_secs(10),
+    answer: Duration::from_secs(2),
+    upload: 1_000_000_000,
+    idle: Duration::from_secs(30),
 };
 
 struct Server {
@@ -344,18 +367,18 @@ async fn pair(
     }
 }
 
-fn router(shared: Arc<Shared>, body_limit: Duration) -> Router {
+fn router(shared: Arc<Shared>, limits: Limits) -> Router {
     let pairing = post(pair)
         .layer(DefaultBodyLimit::max(1024))
-        .with_state((shared.clone(), body_limit));
+        .with_state((shared.clone(), limits.body));
+    let call = post(calls::call).with_state((shared.clone(), limits.answer));
+    let upload = post(upload::upload).with_state((shared.clone(), limits));
     Router::new()
         .route("/api/pair", pairing)
-        .route("/api/{library}", get(api::list))
-        .route("/api/{library}/audio", get(api::audio))
-        .route("/api/{library}/rate", post(changes::rate))
-        .route("/api/{library}/move", post(changes::move_track))
-        .route("/api/{library}/trash", post(changes::trash))
-        .route("/api/{library}/undo", post(undo::undo))
+        .route("/api/call", call)
+        .route("/api/call/{id}", get(calls::result))
+        .route("/api/audio", get(api::audio))
+        .route("/api/{library}/upload", upload)
         .fallback(page::page)
         // Add routes above: the gate only covers what is there before it.
         .layer(from_fn_with_state(shared.clone(), gate))
@@ -379,6 +402,8 @@ pub(crate) fn setup(app: &tauri::App) -> tauri::Result<()> {
         app.handle().clone(),
     );
     let assets = app.asset_resolver();
+    // Files a phone was sending when the app quit.
+    upload::sweep(&std::env::temp_dir());
     app.manage(Phone::new(
         &app.path().app_data_dir()?,
         PORT,
@@ -399,7 +424,12 @@ pub(crate) fn setup(app: &tauri::App) -> tauri::Result<()> {
             }
         },
         move |change| {
-            if let Err(error) = changes.emit("phone-change", change) {
+            // Drafts have their own event: the track lists are not affected.
+            let sent = match change.drafts {
+                true => changes.emit("phone-drafts", change.library),
+                false => changes.emit("phone-change", change),
+            };
+            if let Err(error) = sent {
                 log::error!("phone-change event: {error}");
             }
         },
@@ -433,7 +463,11 @@ impl Phone {
             shared: Arc::new(Shared {
                 pairing: Mutex::new(Pairing::load(data_dir)),
                 roots: Default::default(),
+                calls: Default::default(),
                 history: Default::default(),
+                uploads: std::env::temp_dir(),
+                uploading: Semaphore::new(2),
+                recording_limit: 60 * 60,
                 assets: Box::new(assets),
                 code_shown: Box::new(code_shown),
                 code_ended: Box::new(code_ended),
@@ -507,6 +541,7 @@ impl Phone {
         spawn_blocking(move || shared.pairing().unpair_all())
             .await
             .map_err(|e| e.to_string())??;
+        self.shared.calls.forget();
         Ok(self.state().await)
     }
 }
@@ -549,7 +584,7 @@ fn listen(
             None
         }
     };
-    let router = router(shared, limits.body);
+    let router = router(shared, limits);
     Ok(Server {
         port,
         stop,
@@ -657,7 +692,8 @@ mod tests {
     pub(super) fn client() -> reqwest::blocking::Client {
         reqwest::blocking::Client::builder()
             .no_proxy()
-            .timeout(std::time::Duration::from_secs(5))
+            // Generous: copying a file syncs it to disk, which can take seconds under load.
+            .timeout(std::time::Duration::from_secs(30))
             .build()
             .unwrap()
     }
@@ -808,8 +844,8 @@ mod tests {
             .send()
             .is_err());
         let _ = open.write_all(b"GET /api/no/route HTTP/1.1\r\nHost: m\r\n\r\n");
-        open.set_read_timeout(Some(std::time::Duration::from_millis(300)))
-            .unwrap();
+        // Refused by macOS once the other side has closed; the read then returns at once.
+        let _ = open.set_read_timeout(Some(std::time::Duration::from_millis(300)));
         let mut answer = [0; 1];
         assert!(!matches!(open.read(&mut answer), Ok(1..)));
     }
@@ -840,6 +876,7 @@ mod tests {
             connections,
             head,
             body: Duration::from_millis(300),
+            ..LIMITS
         };
         configure(&phone, true, "/a").unwrap();
         phone

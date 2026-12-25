@@ -1,15 +1,19 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { onMac } from '../../shared/backend'
+import { currentConflict } from '../../library/conflict'
 import { ActionLog } from './ActionLog'
 import { Actions } from './Actions'
 import { Deck } from './Deck'
 import { GenrePads } from './GenrePads'
-import { createGenre, deleteIncomingTrack, moveIncomingTrack, moveToOtherLibrary, rateIncomingTrack, refusedWhileMoving, undoLast } from '../../library/libraryActions'
+import { createGenre, moveIncomingTrack, moveToOtherLibrary, rateIncomingTrack, refusedWhileMoving, trashFromSort } from '../../library/libraryActions'
 import type { LibraryContext } from '../../library/libraryContext'
 import { MoveYear } from './MoveYear'
+import { oneAtATime } from './oneAtATime'
+import { PhoneListBar, ThumbBar } from './PhoneSort'
 import { RatingStars } from '../../shared/RatingStars'
 import { TrackList, type TrackListState } from './TrackList'
 import { TrackMeta } from './TrackMeta'
-import { byName, LIBRARIES, moveRequirements, SLOT_COUNT, type ActionEntry, type TrackInfo } from '../../shared/tracks'
+import { byName, LIBRARIES, moveHints, moveRequirements, SLOT_COUNT, type ActionEntry, type TrackInfo } from '../../shared/tracks'
 import { useMoveYear } from './useMoveYear'
 import type { Player } from './usePlayer'
 import sort from './sort.module.css'
@@ -21,7 +25,7 @@ function useSortHotkeys(enabled: boolean, keys: Record<string, () => void>, onDi
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const tag = (event.target as HTMLElement)?.tagName
-      if (!enabled || tag === 'INPUT' || tag === 'TEXTAREA') return
+      if (!enabled || currentConflict() || tag === 'INPUT' || tag === 'TEXTAREA') return
       const digit = !event.metaKey && !event.ctrlKey && /^[1-9]$/.test(event.key) ? Number(event.key) : 0
       const run = digit ? () => onDigit(digit) : keys[event.key.toLowerCase()]
       if (!run) return
@@ -31,6 +35,23 @@ function useSortHotkeys(enabled: boolean, keys: Record<string, () => void>, onDi
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   })
+}
+
+/** Why the genres are disabled. */
+function MoveWarning({ track, manualYear, hasYears }: { track: TrackInfo | undefined; manualYear: string | undefined; hasYears: boolean }) {
+  const { needsYear, needsRating } = moveRequirements(track, manualYear, hasYears)
+  if (!track || !(needsYear || needsRating)) return null
+  const onWindow =
+    needsYear && needsRating
+      ? 'Set a move year and rate the track above to enable genre selection.'
+      : needsYear
+        ? 'Set a move year above to enable genre selection.'
+        : 'Rate the track above to enable genre selection.'
+  return (
+    <p className={styles.warning} role="alert">
+      {onMac ? onWindow : moveHints(track, manualYear, hasYears).join(' ')}
+    </p>
+  )
 }
 
 type Props = {
@@ -43,14 +64,30 @@ type Props = {
   actionLog: ActionEntry[]
 }
 
+/**
+ * The phone's actions that take the track off the list: its buttons are locked while one runs, and the
+ * next title is focused afterwards, for a screen reader.
+ */
+function useLeaving() {
+  const [busy, setBusy] = useState(false)
+  const [run] = useState(() => oneAtATime(setBusy))
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const leaving = async (action: () => Promise<unknown>) => {
+    if (onMac) await action()
+    else if (await run(action)) headingRef.current?.focus()
+  }
+  return { busy, headingRef, leaving }
+}
+
 /** Incoming tracks: listen, rate, and move them into a genre. */
 export function SortPage({ ctx, shown, list, selectedTrack, player, actionLog }: Props) {
   const { data, setStatus } = ctx
   const { genres, selectedIndex, setSelectedIndex } = data
   const { hasYears, other } = LIBRARIES[ctx.libraryId]
   const year = useMoveYear(ctx, selectedTrack)
+  const { busy, headingRef, leaving } = useLeaving()
   const { tagYear, moveYear, needsYear, needsRating } = moveRequirements(selectedTrack, year.manualYear, hasYears)
-  const slots = useMemo(() => [...genres].sort(byName).slice(0, SLOT_COUNT), [genres])
+  const slots = useMemo(() => [...genres].sort(byName).slice(0, onMac ? SLOT_COUNT : undefined), [genres])
   const recentActionByTrack = useMemo(() => {
     const byPath = new Map<string, ActionEntry>()
     for (const entry of actionLog) {
@@ -66,21 +103,20 @@ export function SortPage({ ctx, shown, list, selectedTrack, player, actionLog }:
     if (!selectedTrack || !genre || refusedWhileMoving(ctx, selectedTrack.path)) return
     if (needsYear) setStatus('A four-digit move year is required to move this track.')
     else if (needsRating) setStatus('Rate the track before moving it.')
-    else await moveIncomingTrack(ctx, selectedTrack, genre.trim(), (hasYears && moveYear) || '')
+    else await leaving(() => moveIncomingTrack(ctx, selectedTrack, genre.trim(), (hasYears && moveYear) || ''))
   }
 
   const deleteSelected = async () => {
     if (!selectedTrack || refusedWhileMoving(ctx, selectedTrack.path)) return
-    player.unload()
-    await deleteIncomingTrack(ctx, selectedTrack)
+    await leaving(() => trashFromSort(ctx, selectedTrack, player))
   }
 
   const moveSelectedAcross = async () => {
     // Checked first: a refused second move must leave playback alone.
     if (!selectedTrack || refusedWhileMoving(ctx)) return
-    // Not unload: after a refused or failed move the track stays selected and has to play.
+    // After a refused or failed move the track stays selected and has to play.
     player.hold()
-    await moveToOtherLibrary(ctx, selectedTrack)
+    await leaving(() => moveToOtherLibrary(ctx, selectedTrack))
   }
 
   const deleteKey = () => void deleteSelected()
@@ -101,9 +137,30 @@ export function SortPage({ ctx, shown, list, selectedTrack, player, actionLog }:
 
   return (
     <section className={styles.grid} hidden={!shown}>
-      <TrackList {...list} selectedIndex={selectedIndex} setSelectedIndex={setSelectedIndex} recentActionByTrack={recentActionByTrack} />
+      {onMac && (
+        <TrackList
+          {...list}
+          setSearch={(search) => {
+            list.setSearch(search)
+            setSelectedIndex(0)
+          }}
+          selectedIndex={selectedIndex}
+          setSelectedIndex={setSelectedIndex}
+          recentActionByTrack={recentActionByTrack}
+        />
+      )}
 
       <section className={styles.playerPanel}>
+        {!onMac && (
+          <PhoneListBar
+            all={data.tracks}
+            list={list}
+            selectedTrack={selectedTrack}
+            setSelectedIndex={setSelectedIndex}
+            recentActionByTrack={recentActionByTrack}
+            headingRef={headingRef}
+          />
+        )}
         <Deck
           track={selectedTrack}
           badge={selectedTrack && recentActionByTrack.get(selectedTrack.path)}
@@ -112,6 +169,8 @@ export function SortPage({ ctx, shown, list, selectedTrack, player, actionLog }:
           player={player}
           onPrevious={selectPrevious}
           onNext={selectNext}
+          headingRef={headingRef}
+          read={data.library !== null}
         />
 
         {selectedTrack && (
@@ -120,7 +179,7 @@ export function SortPage({ ctx, shown, list, selectedTrack, player, actionLog }:
               <span className={sort.sectionLabel}>Rating</span>
               <RatingStars
                 rating={selectedTrack.rating}
-                disabled={selectedTrack.extension !== 'mp3'}
+                disabled={selectedTrack.extension !== 'mp3' || busy}
                 onRate={(stars) => void rateIncomingTrack(ctx, selectedTrack.path, stars)}
               />
             </div>
@@ -131,6 +190,7 @@ export function SortPage({ ctx, shown, list, selectedTrack, player, actionLog }:
                 setManualYear={year.setManualYear}
                 isLookingUp={year.isLookingUp}
                 onLookUp={() => void year.lookUp()}
+                searchUrl={year.searchUrl}
               />
             )}
           </div>
@@ -150,19 +210,12 @@ export function SortPage({ ctx, shown, list, selectedTrack, player, actionLog }:
           </div>
         )}
 
-        {selectedTrack && (needsYear || needsRating) && (
-          <p className={styles.warning} role="alert">
-            {needsYear && needsRating
-              ? 'Set a move year and rate the track above to enable genre selection.'
-              : needsYear
-                ? 'Set a move year above to enable genre selection.'
-                : 'Rate the track above to enable genre selection.'}
-          </p>
-        )}
+        <MoveWarning track={selectedTrack} manualYear={year.manualYear} hasYears={hasYears} />
 
         <GenrePads
           genres={slots}
-          ready={!!selectedTrack && !needsYear && !needsRating}
+          ready={!!selectedTrack && !needsYear && !needsRating && !busy}
+          locked={busy}
           hasYears={hasYears}
           moveYear={moveYear}
           onMove={(genre) => void moveSelected(genre)}
@@ -171,9 +224,9 @@ export function SortPage({ ctx, shown, list, selectedTrack, player, actionLog }:
 
         <Actions
           otherLabel={LIBRARIES[other].label}
-          canUndo={ctx.undoStack.length > 0}
-          hasTrack={!!selectedTrack}
-          onUndo={() => void undoLast(ctx)}
+          canUndo={ctx.canUndo}
+          hasTrack={!!selectedTrack && !busy}
+          onUndo={ctx.undo}
           onMoveAcross={() => void moveSelectedAcross()}
           onDelete={() => void deleteSelected()}
         />
@@ -181,7 +234,11 @@ export function SortPage({ ctx, shown, list, selectedTrack, player, actionLog }:
         <ActionLog actionLog={actionLog} />
       </section>
 
-      <TrackMeta track={selectedTrack} />
+      {onMac ? (
+        <TrackMeta track={selectedTrack} />
+      ) : (
+        <ThumbBar hasTrack={!!selectedTrack} locked={busy} onPrevious={selectPrevious} onTrash={() => void deleteSelected()} onNext={selectNext} />
+      )}
     </section>
   )
 }

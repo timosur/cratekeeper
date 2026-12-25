@@ -47,3 +47,19 @@
   width: 100%;
   margin-bottom: 8px;
 }
+
+@media (max-width: 700px), (pointer: coarse) {
+  /* The release on its own lines, not cut off. */
+  .drafts > ul > li > button {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 8px 10px;
+  }
+
+  .drafts > ul > li > button span {
+    flex: 1 1 100%;
+    order: 1;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
