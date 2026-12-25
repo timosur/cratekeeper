@@ -1,13 +1,13 @@
 // What the queue player plays on: its audio element, or with auto mix one of two decks. Controls act on
 // `media`; `events` follows it, so a listener stays with the current track.
 // A track longer than MAX_LENGTH isn't decoded: it plays on the element, without a blend.
-import { MAX_LENGTH, type Beat } from './autoMix.ts'
-import { createBlend, type BlendTrack } from './blend.ts'
+import { MAX_LENGTH, type Grid } from './autoMix.ts'
+import { createBlend, type BlendTrack, type Preview } from './blend.ts'
 import type { Deck } from './deck.ts'
 
 const EVENTS = ['play', 'pause', 'playing', 'ended', 'timeupdate'] as const
 
-export type Mix = { context: Pick<AudioContext, 'currentTime'>; decks: [Deck, Deck]; beats: (path: string) => Promise<Beat[] | null> }
+export type Mix = { context: Pick<AudioContext, 'currentTime'>; decks: [Deck, Deck]; beats: (path: string) => Promise<Grid | null> }
 
 export type OutputDeps = {
   element: HTMLAudioElement
@@ -23,6 +23,8 @@ export type OutputDeps = {
   /** A blend began: the queue moves on to the track that is now on `media`. */
   advanced: () => void
   say: (message: string) => void
+  /** `preview` may answer something else. */
+  changed: () => void
   /** Events of the current track. */
   on: Record<Exclude<(typeof EVENTS)[number], 'timeupdate'>, () => void>
 }
@@ -49,6 +51,7 @@ export function createOutput(deps: OutputDeps) {
   const loaded = () => (media === el ? el.getAttribute('src') !== null : (media as Deck).src !== null)
   const tick = () => {
     if (deps.mixing() && media !== el) blend!.tick()
+    deps.changed()
   }
 
   const listen = (source: HTMLAudioElement | Deck) => {
@@ -77,6 +80,7 @@ export function createOutput(deps: OutputDeps) {
       playing: deps.playing,
       next: deps.next,
       say: deps.say,
+      changed: deps.changed,
       advance: (at) => {
         media = blend!.current
         entry = at
@@ -110,6 +114,12 @@ export function createOutput(deps: OutputDeps) {
     },
     loaded,
     tick,
+    /** How the current track will pass into the next; null with auto mix off. */
+    preview: (): Preview | null => {
+      if (!deps.mixing()) return null
+      if (media !== el) return blend!.preview()
+      return deps.next() && (deps.playing()?.length ?? el.duration) > MAX_LENGTH ? 'long' : null
+    },
     /** Starts a track: decoded while auto mix is on, on the element if it can't be. */
     load: (path: string, length = 0) => {
       const request = ++ticket

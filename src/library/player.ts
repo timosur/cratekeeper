@@ -3,7 +3,8 @@
 // makes the one the app uses.
 import { call, fileUrl, onMac } from '../shared/backend.ts'
 import { getCover } from '../shared/covers.ts'
-import type { Beat } from './autoMix.ts'
+import type { Grid } from './autoMix.ts'
+import type { Preview } from './blend.ts'
 import { Deck } from './deck.ts'
 import { createOutput, type Mix } from './output.ts'
 import { AUDIO_LOST, createAudioRecovery } from '../screens/sort/audioRecovery.ts'
@@ -14,7 +15,10 @@ const AUTO_MIX_KEY = 'player.autoMix'
 // MediaError codes; the global isn't there in tests.
 const MEDIA_ERR_NETWORK = 2
 
-export type PlayerState = { queue: Queue | null; playing: boolean; shuffle: boolean; cover: string | null; autoMix: boolean | undefined }
+/** How auto mix will pass into the next track; no track when the last one is already blending in. */
+export type Upcoming = { track: QueueItem | null; blend: Preview }
+
+export type PlayerState = { queue: Queue | null; playing: boolean; shuffle: boolean; cover: string | null; autoMix: boolean | undefined; upcoming: Upcoming | null }
 
 export type PlayerDeps = {
   element: HTMLAudioElement
@@ -72,6 +76,11 @@ function upcoming(queue: Queue | null, known: Set<string> | null) {
   return track && (!known || known.has(track.path)) ? track : null
 }
 
+function coming(output: ReturnType<typeof createOutput>, queue: Queue | null, known: Set<string> | null): Upcoming | null {
+  const blend = output.preview()
+  return blend && { track: upcoming(queue, known), blend }
+}
+
 /** The element's own troubles, which a deck doesn't have: a lost connection, or a file it can't play. */
 function recoverElement(
   deps: PlayerDeps,
@@ -123,7 +132,7 @@ function recoverElement(
 export function createPlayer(deps: PlayerDeps) {
   const { element: el, session } = deps
   const remembered = (key: string) => deps.storage.getItem(key) === 'yes'
-  let state: PlayerState = { queue: null, playing: false, shuffle: remembered(SHUFFLE_KEY), cover: null, autoMix: deps.mix && remembered(AUTO_MIX_KEY) }
+  let state: PlayerState = { queue: null, playing: false, shuffle: remembered(SHUFFLE_KEY), cover: null, autoMix: deps.mix && remembered(AUTO_MIX_KEY), upcoming: null }
   const listeners = new Set<() => void>()
   let say: (message: string) => void = () => {}
   /** Library paths, or null while they aren't read. */
@@ -131,6 +140,7 @@ export function createPlayer(deps: PlayerDeps) {
 
   const set = (patch: Partial<PlayerState>) => {
     state = { ...state, ...patch }
+    state.upcoming = coming(output, state.queue, known)
     // Without an element that plays, the Mac can't tell by itself whether something does.
     if (session && deps.mix) session.playbackState = output.onElement ? 'none' : state.playing ? 'playing' : 'paused'
     listeners.forEach((listener) => listener())
@@ -189,6 +199,8 @@ export function createPlayer(deps: PlayerDeps) {
       show()
     },
     say: (message) => say(message),
+    // Asked on every time update: the bar is drawn again only for something new.
+    changed: () => JSON.stringify(coming(output, state.queue, known)) !== JSON.stringify(state.upcoming) && set({}),
     on: {
       play: () => set({ playing: true }),
       pause: () => set({ playing: false }),
@@ -295,7 +307,7 @@ export function createPlayer(deps: PlayerDeps) {
 /** The decks of auto mix. Two decoded tracks are too much for a phone, so only the Mac has them. */
 function makeMix(): Mix {
   const context = new AudioContext()
-  return { context, decks: [new Deck(context), new Deck(context)], beats: (path) => call<Beat[] | null>('track_beats', { path }) }
+  return { context, decks: [new Deck(context), new Deck(context)], beats: (path) => call<Grid | null>('track_beats', { path }) }
 }
 
 let shared: Player | undefined

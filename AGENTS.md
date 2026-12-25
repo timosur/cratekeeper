@@ -15,7 +15,7 @@ macOS app (Tauri 2: Rust in `src-tauri/`, React in `src/`) that sorts a DJ's mus
 | Loading a playlist and its Bandcamp and Discogs lookups / shop links and price texts, with tests | `src/screens/music/session.ts` / `shops.ts` |
 | Rules without React or Tauri, with tests | `src/shared/tracks.ts` |
 | Library screen / its parts: views, genre cards, rows, playlists view, keys / shared track row | `src/screens/LibraryPage.tsx` / `src/screens/library/` / `src/shared/TrackRow.tsx` |
-| Queue player and the now-playing bar, with tests | `src/library/player.ts`, `queue.ts` / `src/shell/NowPlaying.tsx`, `nowPlayingButtons.ts` (with tests) in the same folder |
+| Queue player and the now-playing bar, with tests | `src/library/player.ts`, `queue.ts` / `src/shell/NowPlaying.tsx`, `nowPlayingButtons.ts` (with tests; also the line about the coming blend) in the same folder |
 | Playlists: `playlists.json` / their rules and saving, with tests | `src-tauri/src/playlists.rs` / `src/library/playlists.ts` |
 | Sync to SD card: backend / what its dialog says and decides, with tests / the dialog | `src-tauri/src/card.rs` / `src/screens/library/cardPlan.ts` / `CardSync.tsx` in the same folder |
 | Covers: reading one from an MP3 / the cache and loading | `track_cover` in `src-tauri/src/tags.rs` / `src/shared/covers.ts`, `CoverCell.tsx` |
@@ -25,7 +25,7 @@ macOS app (Tauri 2: Rust in `src-tauri/`, React in `src/`) that sorts a DJ's mus
 | Library folder, genres, incoming / what the screens list | `src-tauri/src/library.rs` / `src-tauri/src/scan.rs` |
 | Moves, trash, sorting, resolving a duplicate, undo / tags and ratings | `src-tauri/src/moves.rs` / `src-tauri/src/tags.rs` |
 | Release years from MusicBrainz / waveform overview | `src-tauri/src/release_year.rs` / `src-tauri/src/waveform.rs` |
-| Auto mix: rekordbox's beat grid of a track / finding a file's row in rekordbox's library (also for stickers) | `src-tauri/src/beats.rs` |
+| Auto mix: rekordbox's beat grid, intro and outro of a track / finding a file's row in rekordbox's library (also for stickers) | `src-tauri/src/beats.rs` |
 | Auto mix: when, how long and how fast to blend / a decoded track that plays like an audio element / loading, scheduling and ending a blend / whether the queue plays on the element or on the decks, with tests (the player's in `player.test.ts`) | `src/library/autoMix.ts` / `deck.ts` / `blend.ts` / `output.ts` in the same folder (`fakeAudio.ts`: their tests' AudioContext) |
 | rekordbox: what is exported / XML / `master.db` | `src-tauri/src/export/mod.rs` / `xml.rs` / `db.rs` in the same folder |
 | Vinyl: Discogs, drafts and IDs, snippets, recording, finishing, records, stickers | one file each in `src-tauri/src/vinyl/` |

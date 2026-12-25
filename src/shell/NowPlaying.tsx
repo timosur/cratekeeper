@@ -4,7 +4,7 @@ import { getPlayer } from '../library/player'
 import { current } from '../library/queue'
 import type { SetStatus } from '../library/libraryContext'
 import type { LibraryTrack } from '../screens/LibraryPage'
-import { barButtons, showsBar } from './nowPlayingButtons'
+import { barButtons, blendMark, showsBar, upcomingText } from './nowPlayingButtons'
 import { CoverImage } from '../shared/CoverCell'
 import { drawBands, type Waveform } from '../shared/waveform'
 import styles from './NowPlaying.module.css'
@@ -13,9 +13,10 @@ import styles from './NowPlaying.module.css'
 export function NowPlaying({ library, setStatus }: { library: LibraryTrack[] | null; setStatus: SetStatus }) {
   const player = getPlayer()
   const state = useSyncExternalStore(player.subscribe, player.getState)
-  const { queue, cover } = state
+  const { queue, cover, upcoming } = state
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const playedRef = useRef<HTMLDivElement | null>(null)
+  const howRef = useRef<HTMLSpanElement | null>(null)
   const [bands, setBands] = useState<Uint8Array>(new Uint8Array())
   const track = queue && current(queue)
   const path = track?.path
@@ -52,13 +53,15 @@ export function NowPlaying({ library, setStatus }: { library: LibraryTrack[] | n
     const media = player.media
     const update = () => {
       if (playedRef.current) playedRef.current.style.width = media.duration ? `${(media.currentTime / media.duration) * 100}%` : '0'
+      if (howRef.current) howRef.current.textContent = upcoming ? upcomingText(upcoming, media.currentTime).how : ''
     }
     update()
     media.addEventListener('timeupdate', update)
     return () => media.removeEventListener('timeupdate', update)
-  }, [player, path])
+  }, [player, path, upcoming])
 
   if (!track || !showsBar(state)) return null
+  const mark = blendMark(upcoming, player.media.duration)
   return (
     <section className={styles.bar} aria-label="Now playing">
       <CoverImage src={cover} className={styles.cover} />
@@ -82,8 +85,16 @@ export function NowPlaying({ library, setStatus }: { library: LibraryTrack[] | n
         }}
       >
         <canvas ref={canvasRef} />
+        {mark && <div className={mark.kind === 'beats' ? styles.onBeat : styles.crossfade} style={{ left: mark.left, width: mark.width }} />}
         <div ref={playedRef} className="wave-played" />
       </div>
+      {/* Kept while there is nothing to say, so the bar's height stays. */}
+      {state.autoMix && (
+        <p className={styles.upcoming}>
+          <span>{upcoming && upcomingText(upcoming, 0).name}</span>
+          <span ref={howRef} />
+        </p>
+      )}
     </section>
   )
 }

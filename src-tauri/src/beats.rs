@@ -1,5 +1,6 @@
 //! rekordbox's beat grid of a track, for auto mix. Only reads; also how a file is found in rekordbox's library.
 
+use rbl_anlz::phrase::SongStructure;
 use serde::Serialize;
 use std::fs;
 use std::os::unix::fs::MetadataExt;
@@ -37,13 +38,23 @@ pub(crate) struct Beat {
     bar: bool,
 }
 
+/// A track's beats, and as indexes into them where its intro and outro are.
+#[derive(Debug, PartialEq, Serialize)]
+pub(crate) struct Grid {
+    beats: Vec<Beat>,
+    /// The first beat after the intro, 0 without one; `None` when rekordbox has no phrases.
+    intro_end: Option<usize>,
+    /// The outro's first beat and the one after its last, both the number of beats without one.
+    outro: Option<(usize, usize)>,
+}
+
 /// The beats of a track as rekordbox has analysed them, `None` when it has no usable grid for it.
 #[tauri::command(async)]
-pub(crate) fn track_beats(path: String) -> Result<Option<Vec<Beat>>, String> {
+pub(crate) fn track_beats(path: String) -> Result<Option<Grid>, String> {
     beats_from(rbl_db::detect().map_err(|_| UNREADABLE)?, &path)
 }
 
-fn beats_from(location: rbl_db::LibraryLocation, path: &str) -> Result<Option<Vec<Beat>>, String> {
+fn beats_from(location: rbl_db::LibraryLocation, path: &str) -> Result<Option<Grid>, String> {
     let share_root = location.share_root.clone();
     let library = open_library(location).map_err(|_| UNREADABLE)?;
     let analysis = analysis_path(&library, path).map_err(|_| UNREADABLE)?;
@@ -78,23 +89,60 @@ fn analysis_path(library: &rbl_db::Library, path: &str) -> Result<Option<String>
         .map(|(_, analysis)| analysis))
 }
 
-/// The grid in the analysis file, which is untrusted.
-fn grid(share_root: &Path, stored: &str) -> Option<Vec<Beat>> {
-    let anlz = rbl_anlz::Anlz::read(&rbl_anlz::resolve(share_root, stored).ok()?).ok()?;
+/// The grid in the analysis file and the phrases in the one beside it, which are untrusted.
+fn grid(share_root: &Path, stored: &str) -> Option<Grid> {
+    let dat = rbl_anlz::resolve(share_root, stored).ok()?;
+    let anlz = rbl_anlz::Anlz::read(&dat).ok()?;
     let beats = anlz.beat_grid()?;
     if beats.len() < FEWEST_BEATS || beats.windows(2).any(|w| w[1].time_ms <= w[0].time_ms) {
         return None;
     }
     let offset = f64::from(anlz.grid_offset().unwrap_or(0));
-    Some(
-        beats
-            .iter()
-            .map(|b| Beat {
-                seconds: (f64::from(b.time_ms) + offset) / 1000.0,
-                bar: b.beat_number == 1,
-            })
-            .collect(),
-    )
+    let beats: Vec<Beat> = beats
+        .iter()
+        .map(|b| Beat {
+            seconds: (f64::from(b.time_ms) + offset) / 1000.0,
+            bar: b.beat_number == 1,
+        })
+        .collect();
+    let structure = rbl_anlz::Anlz::read(&rbl_anlz::sibling(&dat, "EXT"))
+        .ok()
+        .and_then(|ext| ext.song_structure())
+        .filter(|structure| !structure.phrases.is_empty());
+    Some(Grid {
+        intro_end: structure.as_ref().and_then(|s| intro_end(s, &beats)),
+        outro: structure.as_ref().and_then(|s| outro(s, &beats)),
+        beats,
+    })
+}
+
+/// Phrases count beats from 1.
+fn index(beat: u16) -> Option<usize> {
+    usize::from(beat).checked_sub(1)
+}
+
+fn intro_end(structure: &SongStructure, beats: &[Beat]) -> Option<usize> {
+    let phrases = &structure.phrases;
+    match phrases.iter().position(|p| !p.label.starts_with("INTRO")) {
+        Some(0) => Some(0),
+        Some(after) => index(phrases[after].beat).filter(|end| *end < beats.len()),
+        None => None,
+    }
+}
+
+fn outro(structure: &SongStructure, beats: &[Beat]) -> Option<(usize, usize)> {
+    let phrases = &structure.phrases;
+    let first = phrases
+        .iter()
+        .rposition(|p| !p.label.starts_with("OUTRO"))
+        .map_or(0, |before| before + 1);
+    let Some(phrase) = phrases.get(first) else {
+        return Some((beats.len(), beats.len()));
+    };
+    let start = index(phrase.beat)?;
+    // The audio can go on after the last phrase, and the grid with it.
+    let end = usize::from(structure.end_beat).min(beats.len());
+    (start < end && beats[start].bar).then_some((start, end))
 }
 
 #[cfg(test)]
@@ -117,6 +165,27 @@ mod tests {
 
     fn dat(beats: &[rbl_anlz::Beat]) -> Vec<u8> {
         rbl_anlz::AnlzBuilder::new().beat_grid(beats).finish()
+    }
+
+    /// An `.EXT` with mid-mood phrases of (first beat, kind): 1 is an intro, 2 a verse, 10 an outro.
+    fn ext(phrases: &[(u16, u16)], end_beat: u16) -> Vec<u8> {
+        let mut raw = 24_u32.to_be_bytes().to_vec();
+        raw.extend((phrases.len() as u16).to_be_bytes());
+        raw.extend(2_u16.to_be_bytes());
+        raw.extend([0; 6]);
+        raw.extend(end_beat.to_be_bytes());
+        raw.extend([0; 4]);
+        for (i, (beat, kind)) in phrases.iter().enumerate() {
+            let mut entry = [0_u8; 24];
+            entry[0..2].copy_from_slice(&(i as u16 + 1).to_be_bytes());
+            entry[2..4].copy_from_slice(&beat.to_be_bytes());
+            entry[4..6].copy_from_slice(&kind.to_be_bytes());
+            raw.extend(entry);
+        }
+        let section = rbl_anlz::Section::new(b"PSSI", raw[..20].to_vec(), raw[20..].to_vec());
+        let mut anlz = rbl_anlz::parse(&dat(&grid(32))).unwrap();
+        anlz.sections.push(section);
+        anlz.to_bytes()
     }
 
     struct Fixture {
@@ -161,8 +230,12 @@ mod tests {
                 .join(format!("PIONEER/USBANLZ/{index}/ANLZ0000.DAT"))
         }
 
-        fn beats(&self, path: &str) -> Option<Vec<Beat>> {
+        fn grid(&self, path: &str) -> Option<Grid> {
             beats_from(self.location.clone(), path).unwrap()
+        }
+
+        fn beats(&self, path: &str) -> Option<Vec<Beat>> {
+            self.grid(path).map(|grid| grid.beats)
         }
     }
 
@@ -226,6 +299,51 @@ mod tests {
     }
 
     #[test]
+    fn the_intro_and_outro_are_found_by_their_beats() {
+        let fixture = Fixture::new("beats-phrases");
+        let path = fixture.track(0, "Pop/a.mp3", "Pop/a.mp3", Some(&dat(&grid(128))));
+        let phrases = |bytes: Option<&[u8]>| {
+            let file = fixture.dat_path(0).with_extension("EXT");
+            match bytes {
+                Some(bytes) => fs::write(file, bytes).unwrap(),
+                None => drop(fs::remove_file(file)),
+            }
+            let grid = fixture.grid(&path).unwrap();
+            assert_eq!(grid.beats.len(), 128);
+            (grid.intro_end, grid.outro)
+        };
+        let whole = ext(&[(1, 1), (19, 1), (35, 2), (67, 10), (83, 10)], 114);
+        for (case, bytes, expected) in [
+            ("no file", None, (None, None)),
+            ("damaged", Some(&whole[..60]), (None, None)),
+            ("both", Some(&whole[..]), (Some(34), Some((66, 114)))),
+            (
+                "neither",
+                Some(&ext(&[(1, 2), (35, 2)], 128)[..]),
+                (Some(0), Some((128, 128))),
+            ),
+            (
+                "outside the grid",
+                Some(&ext(&[(1, 1), (900, 2), (950, 10)], 990)[..]),
+                (None, None),
+            ),
+            (
+                "outro off the bar",
+                Some(&ext(&[(1, 1), (35, 2), (68, 10)], 128)[..]),
+                (Some(34), None),
+            ),
+            (
+                "ends after the grid",
+                Some(&ext(&[(1, 1), (35, 2), (67, 10)], 200)[..]),
+                (Some(34), Some((66, 128))),
+            ),
+        ] {
+            assert_eq!(phrases(bytes), expected, "{case}");
+        }
+        fs::remove_dir_all(fixture.root).unwrap();
+    }
+
+    #[test]
     fn an_analysis_path_that_leaves_the_share_folder_reads_nothing() {
         let fixture = Fixture::new("beats-escape");
         let path = fixture.track(0, "Pop/a.mp3", "Pop/a.mp3", None);
@@ -249,8 +367,11 @@ mod tests {
     fn reading_beats_changes_neither_the_library_nor_the_analysis_file() {
         let fixture = Fixture::new("beats-untouched");
         let path = fixture.track(0, "Pop/a.mp3", "Pop/a.mp3", Some(&dat(&grid(32))));
+        let phrases = fixture.dat_path(0).with_extension("EXT");
+        fs::write(&phrases, ext(&[(1, 1), (17, 10)], 32)).unwrap();
         let bytes = |p: &Path| fs::read(p).unwrap();
         let files = [
+            phrases,
             fixture.location.master_db.clone(),
             fixture.dat_path(0),
             PathBuf::from(&path),

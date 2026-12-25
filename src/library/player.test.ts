@@ -5,7 +5,7 @@ import { tauriBackend } from '../shared/tauriBackend.ts'
 import { barButtons, showsBar } from '../shell/nowPlayingButtons.ts'
 import { phoneElement } from '../screens/sort/phoneElement.ts'
 import { createPlayer, getPlayer } from './player.ts'
-import type { Beat } from './autoMix.ts'
+import type { Grid } from './autoMix.ts'
 import { Deck } from './deck.ts'
 import { fakeAudio } from './fakeAudio.ts'
 import { current, type QueueItem } from './queue.ts'
@@ -264,7 +264,7 @@ mock.timers.enable({ apis: ['setInterval'] })
 
 type MixOptions = {
   stored?: Map<string, string>
-  beats?: (path: string) => Promise<Beat[] | null>
+  beats?: (path: string) => Promise<Grid | null>
   /** Seconds of the decoded track by file name, 200 without one; `bad` can't be decoded, `slow` waits for `arrive`. */
   tracks?: Record<string, number | 'bad' | 'slow'>
   rng?: () => number
@@ -327,7 +327,7 @@ async function mixed(names: string[], options: MixOptions = {}) {
   return on
 }
 
-const grid = (bpm: number): Beat[] => Array.from({ length: Math.floor((199.5 * bpm) / 60) + 1 }, (_, i) => ({ seconds: 0.5 + (i * 60) / bpm, bar: i % 4 === 0 }))
+const grid = (bpm: number): Grid => ({ beats: Array.from({ length: Math.floor((199.5 * bpm) / 60) + 1 }, (_, i) => ({ seconds: 0.5 + (i * 60) / bpm, bar: i % 4 === 0 })) })
 const analysed = async (path: string) => grid(path.endsWith('B.mp3') ? 128 : 126)
 
 void test('with auto mix off the next track starts on the element after the end and no audio context is made', () => {
@@ -433,8 +433,8 @@ void test('from the start of a blend the incoming track is the current one, also
   const on = await mixed(['A', 'B', 'C'], { beats: analysed })
   let progress = 0
   on.player.media.addEventListener('timeupdate', () => (progress = on.player.media.currentTime))
-  await on.play(190)
-  assert.ok(progress > 189)
+  await on.play(180)
+  assert.ok(progress > 179)
   while (on.now() === 'A') await on.play(0.25)
   await on.play(1)
   assert.ok(progress < 3)
@@ -676,4 +676,87 @@ void test('the bar on the phone has no auto mix button', () => {
   // The player made for the phone by the test above.
   const names = barButtons(getPlayer(), getPlayer().getState()).map((button) => button.name)
   assert.deepEqual(names, ['Previous', 'Play', 'Next', 'Shuffle'])
+})
+
+/** What the bar is told about the end of the playing track. */
+const told = (on: ReturnType<typeof mixing>) => {
+  const { upcoming } = on.player.getState()
+  if (!upcoming) return null
+  const { track, blend } = upcoming
+  return [track?.label, typeof blend === 'string' ? blend : (blend.plan.matched?.beats ?? 'fade')]
+}
+
+void test('the coming blend is known from the start of a track, and the bar hears of it once', async () => {
+  const on = await mixed(['A', 'B', 'C'], { beats: analysed })
+  await on.play(1)
+  assert.deepEqual(told(on), ['B', 32])
+  let calls = 0
+  on.player.subscribe(() => calls++)
+  await on.play(20)
+  assert.equal(calls, 0)
+})
+
+void test('tracks without a grid are announced as a crossfade', async () => {
+  const on = await mixed(['A', 'B'])
+  await on.play(1)
+  assert.deepEqual(told(on), ['B', 'fade'])
+})
+
+void test('while a blend runs the bar says so, then what comes after it', async () => {
+  const on = await blending()
+  assert.deepEqual(told(on), ['C', 'now'])
+  await on.play(16)
+  assert.deepEqual(told(on), ['C', 32])
+})
+
+void test('pause during a blend announces the next one', async () => {
+  const on = await blending()
+  on.player.togglePlay()
+  await settle()
+  assert.deepEqual(told(on), ['C', 32])
+})
+
+void test('shuffle announces the new next track, also while paused', async () => {
+  const on = await mixed(['A', 'B', 'C'], { beats: analysed, rng: () => 0 })
+  await on.play(1)
+  on.player.togglePlay()
+  on.player.toggleShuffle()
+  await settle()
+  assert.deepEqual(told(on), ['C', 32])
+})
+
+void test('why there is no blend is told', async () => {
+  for (const [lengths, why] of [
+    [[200, 40], 'short'],
+    [[200, 4200], 'long'],
+    [[4200, 200], 'long'],
+  ] as const) {
+    const on = await mixed([])
+    on.player.start([{ ...item('A'), length: lengths[0] }, { ...item('B'), length: lengths[1] }], 0)
+    await settle()
+    await on.play(1)
+    assert.deepEqual(told(on), ['B', why])
+  }
+  const late = await mixed(['A', 'B'])
+  late.player.seek(0.99)
+  await late.play(0.5)
+  assert.deepEqual(told(late), ['B', 'late'])
+  const unloaded = await mixed(['A', 'B'], { tracks: { B: 'slow' } })
+  await unloaded.play(193)
+  assert.deepEqual(told(unloaded), ['B', 'unloaded'])
+})
+
+void test('nothing is announced for the last track, with auto mix off and after the queue is gone', async () => {
+  const last = await mixed(['A'])
+  await last.play(1)
+  assert.equal(told(last), null)
+  const on = await mixed(['A', 'B'])
+  await on.play(1)
+  on.player.toggleAutoMix()
+  assert.equal(told(on), null)
+  on.player.toggleAutoMix()
+  await on.play(1)
+  assert.deepEqual(told(on), ['B', 'fade'])
+  on.player.stop()
+  assert.equal(told(on), null)
 })

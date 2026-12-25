@@ -1,5 +1,6 @@
 .bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   padding: 8px 16px;
@@ -41,16 +42,52 @@
 }
 
 .wave {
+  /* The dark theme's colours: the waveform is always dark. */
+  --tally-green: #45d483;
+  --warn-amber: #ffb547;
   flex: 1;
   min-width: 0;
   height: 48px;
   cursor: pointer;
 }
 
+/* The coming blend: green on the beat, amber for a crossfade, as said in the line below. */
+.onBeat,
+.crossfade {
+  background: var(--tally-green);
+  opacity: 0.35;
+}
+
+.crossfade {
+  background: var(--warn-amber);
+}
+
+/* Under the title; a long name is cut, what follows it stays. */
+.upcoming {
+  display: flex;
+  flex-basis: 100%;
+  min-width: 0;
+  height: 16px;
+  margin: -6px 0 0;
+  padding-left: 60px;
+  color: var(--ink-dim);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: pre;
+}
+
+.upcoming span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.upcoming span:last-child {
+  flex-shrink: 0;
+}
+
 /* A phone: two rows, the controls first, with buttons a thumb hits. */
 @media (max-width: 700px), (pointer: coarse) {
   .bar {
-    flex-wrap: wrap;
     padding: 8px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
     flex-shrink: 0;
   }

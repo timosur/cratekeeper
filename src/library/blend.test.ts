@@ -35,7 +35,8 @@ async function setup(options: Options = {}) {
     beats: async (path) => {
       asked.push(path)
       if (options.unreadable) throw new Error('unreadable')
-      return options.beats?.[path] ?? null
+      const beats = options.beats?.[path]
+      return beats ? { beats } : null
     },
     playing: () => queue[0] ?? null,
     next: () => queue[1] ?? null,
@@ -44,6 +45,7 @@ async function setup(options: Options = {}) {
       advanced.push(entry)
     },
     say: (message) => messages.push(message),
+    changed: () => {},
   })
   void blend.load('file:A')
   void blend.current.play()
@@ -62,8 +64,8 @@ async function setup(options: Options = {}) {
 }
 
 const matched = { A: grid(126), B: grid(128), C: grid(126) }
-/** The last bar of A with 16 beats after it. */
-const from = grid(126).filter((beat, i, all) => beat.bar && i + 16 < all.length).at(-1)!.seconds
+/** The last bar of A with 32 beats after it. */
+const from = grid(126).filter((beat, i, all) => beat.bar && i + 32 < all.length).at(-1)!.seconds
 
 void test('the next track is decoded 30 seconds before the blend and not earlier', async () => {
   const on = await setup()
@@ -81,7 +83,7 @@ void test('a beatmatched blend starts the next track on the first beat of its ba
   assert.ok(Math.abs(b!.started!.when - from) < 1e-9)
   assert.equal(b!.started!.offset, 0.5)
   assert.ok(Math.abs(b!.playbackRate.value - 126 / 128) < 1e-9)
-  const seconds = (16 * 60) / 126
+  const seconds = (32 * 60) / 126
   for (const source of [a!, b!]) {
     const [curve] = source.output!.curves
     assert.ok(Math.abs(curve!.when - from) < 1e-9)
@@ -97,7 +99,7 @@ void test('when the blend begins the queue advances, and when it is over the out
   assert.deepEqual(on.advanced, [0.5])
   assert.equal(on.blend.current, on.second)
   assert.equal(on.first.ready, true)
-  await on.play(8)
+  await on.play(16)
   assert.equal(on.first.ready, false)
   assert.equal(on.first.src, null)
   assert.equal(on.second.paused, false)
@@ -255,7 +257,7 @@ void test('an unreadable rekordbox library is said once per queue, and the track
 void test('a track blended in at a changed tempo passes that tempo on to the next, on the beat', async () => {
   const on = await setup({ beats: { A: grid(126), B: grid(128), C: grid(130) } })
   const rate = 126 / 128
-  const last = grid(128).filter((beat, i, all) => beat.bar && i + 16 < all.length).at(-1)!.seconds
+  const last = grid(128).filter((beat, i, all) => beat.bar && i + 32 < all.length).at(-1)!.seconds
   // B starts at its first beat on `from` and reaches its own last bar later than at its own tempo.
   const when = from + (last - 0.5) / rate
   await on.play(when - 2)
