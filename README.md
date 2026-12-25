@@ -46,8 +46,8 @@ Folders starting with `_` or `.` are never treated as genres, so a new genre can
 
 ## Features
 
-- **Library** (`⌘1`, the start screen) lists every sorted MP3 in the library, grouped by genre with 10 tracks per page. Filter by genre, year (Electronic only) or text at the top, or by text within one genre; **Preview** plays a track and draws its waveform (click it to jump), and Delete moves it to `_BACKUP_ORGANIZE/_TRASH`. Click the stars in a row to rate the track (the current star count clears it); `⌘Z` brings back the previous stars. Tracks already in rekordbox keep the rating they have there. If a track sits in the wrong genre, **Back to sorting** in its row moves it to the incoming folder, as on Unrated (see below).
-- Waveform preview with play/pause
+- **Library** (`⌘1`, the start screen) lists every sorted MP3 in the library, grouped by genre with 10 tracks per page. Filter by genre, year (Electronic only) or text at the top, or by text within one genre; **Preview** plays a track and draws its waveform (click it to play from there), and Delete moves it to `_BACKUP_ORGANIZE/_TRASH`. Click the stars in a row to rate the track (the current star count clears it); `⌘Z` brings back the previous stars. Tracks already in rekordbox keep the rating they have there. If a track sits in the wrong genre, **Back to sorting** in its row moves it to the incoming folder, as on Unrated (see below).
+- Waveform preview with play/pause; clicking the waveform plays from there, as it does on every screen
 - Queue from the incoming folder, with filtering and sorting
 - Read-only track info panel with the core fields and every tag found in the file
 - Genre target via quick slots `1`–`9`, the first nine genres in alphabetical order

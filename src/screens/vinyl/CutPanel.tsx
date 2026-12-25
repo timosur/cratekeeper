@@ -59,6 +59,9 @@ export function CutPanel({ source, label, busy, onSave, onClose, preview }: Prop
         track(region)
       })
       regions.on('region-updated', track)
+      const player = ws
+      // Clicking the waveform seeks there and plays, like the rows on the other screens.
+      player.on('interaction', () => void player.play())
       ws.on('play', () => setPlaying(true))
       ws.on('pause', () => setPlaying(false))
       wsRef.current = ws

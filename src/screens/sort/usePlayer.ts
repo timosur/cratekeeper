@@ -51,6 +51,8 @@ export function usePlayer(selectedTrack: TrackInfo | undefined, pageRef: RefObje
       if (playedRef.current) playedRef.current.style.width = duration ? `${(time / duration) * 100}%` : '0'
     })
 
+    // Clicking the waveform seeks there and plays, like the rows on the other screens.
+    ws.on('interaction', () => void ws.play())
     ws.on('play', () => setIsPlaying(true))
     ws.on('pause', () => setIsPlaying(false))
     ws.on('finish', () => setIsPlaying(false))
