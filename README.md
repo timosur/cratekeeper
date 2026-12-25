@@ -46,7 +46,10 @@ Folders starting with `_` or `.` are never treated as genres, so a new genre can
 
 ## Features
 
-- **Library** (`⌘1`, the start screen) lists every sorted MP3 in the library, grouped by genre with 10 tracks per page. Filter by genre, year (Electronic only) or text at the top, or by text within one genre; **Preview** plays a track and draws its waveform (click it to play from there), and Delete moves it to `_BACKUP_ORGANIZE/_TRASH`. Click the stars in a row to rate the track (the current star count clears it); `⌘Z` brings back the previous stars. Tracks already in rekordbox keep the rating they have there. If a track sits in the wrong genre, **Back to sorting** in its row moves it to the incoming folder, as on Unrated (see below).
+- **Library** (`⌘1`, the start screen) lists every sorted MP3 in the library in three views, switched at the top. **By genre** has one card per genre with 10 tracks per page; filter by genre, year (Electronic only) or text at the top, or by text within one genre. **Recently added** lists the 100 newest files, newest first, with the genre in each row; the text at the top filters them. **Playlists** lists your playlists (see below). Each row shows the cover from the MP3 (a plain square if there is none or it can't be read), and has a play button, **Add to playlist**, **Back to sorting** and **Delete** (moves the track to `_BACKUP_ORGANIZE/_TRASH`); click the stars to rate the track (the current star count clears it); `⌘Z` brings back the previous stars. Tracks already in rekordbox keep the rating they have there. If a track sits in the wrong genre, **Back to sorting** moves it to the incoming folder, as on Unrated (see below). Rows on Library have no waveform of their own: it is in the bar below.
+- **Playing from Library**: the play button starts a queue made of that track and the tracks after it in the list shown at that moment (a genre card with its filter, Recently added, or a playlist); the queue keeps its tracks if you change the filter later. **Shuffle all**, next to the genre and year pickers in By genre, plays every track the filters show in random order. Space plays or pauses and `⌘→` / `⌘←` go to the next and previous track while Library is shown; the bar's buttons work on every screen.
+- **Queue player**: the bar under every screen while a queue exists: cover (read from the MP3, a placeholder if there is none), title, artist, its waveform (click it to play from there), **Previous** (starts the track again after 3 seconds, else goes back), **Play**/**Pause**, **Next** and **Shuffle** (remembered across restarts). It keeps playing when you change screens and stops when you switch library; playing a track on Sort, Unrated or Duplicates pauses it. A queued track that is gone or can't be played is skipped with a message in the status bar, and after three skips in a row it stops; if the phone loses the Mac it reloads like Sort does. Title, artist and cover go to the lock screen or Now Playing with next, previous and play/pause; whether the lock screen controls and the Mac's media keys work depends on the browser and the Mac.
+- **Playlists** are kept per library in `playlists.json` in the library folder; nothing is written until you change a playlist. **New playlist** makes one (1 to 100 characters, no `/` or `\`, not the same as another one when case is ignored), **Rename** and **Delete** (after a question; the tracks stay in the library) change it, **Add to playlist** in a row appends a track ("Added to Car.", or "Already in Car." if it is there), and each entry can be moved **Up**, **Down** or removed. Playing an entry starts a queue of the playlist. An entry whose file is no longer at its path stays listed greyed as "Not in the library any more" and is skipped when played; it shows normally again when the file is back, for example after `⌘Z` on a delete. Entries are not moved along when you move a file to another folder. If a phone changed the playlists since the Mac read them, your change is refused with "Playlists were changed on another device. They have been read again; try once more." and the list shows what is there now. The phone has the same views and playlists.
 - Waveform preview with play/pause; clicking the waveform plays from there, as it does on every screen
 - Queue from the incoming folder, with filtering and sorting
 - Read-only track info panel with the core fields and every tag found in the file
@@ -105,7 +108,7 @@ Phone access is on until you turn it off under **Settings → Phone** (`⌘,`) w
 ### Set up the phone
 
 1. The **Phone** card in Settings shows the address of your Mac, such as `http://192.168.1.20:4710`. Give the Mac a fixed IP address in your router (in UniFi), so the address stays the same.
-2. From outside your home network, connect the phone to your VPN first. Cratekeeper doesn't set up the VPN.
+2. Away from home through a VPN that gives the phone a home address (e.g. UniFi): connect the phone to the VPN first, then open the same address. Cratekeeper doesn't set up the VPN.
 3. Open the address in the phone's browser and add the page to the home screen.
 4. Open it from the home screen. On the Mac click **Pair a phone**, type the six digits on the phone and tap **Pair**.
 
@@ -125,7 +128,7 @@ The screens work as described above. There are no hotkeys: you tap.
 
 **Sort** shows one track at a time and how many there are, with the waveform, stars, year and all genres below. **Previous**, **Trash** and **Next** stay at the bottom, in reach of your thumb. **List** opens all incoming tracks with search and sort order; a tap on one shows it. **Info** shows its tags, BPM and key. **Create genre** and **To Commercial** (or **To Electronic**) are below the genres. If **Find** has nothing to offer, tap **Search Google**. If the target folder already has a file of that name, choose **Keep both** or **Cancel**; a phone can't overwrite.
 
-**Library**, **Unrated** and **Duplicates** have the same filters and actions as on the Mac. If a track was moved on the Mac meanwhile, or a duplicate resolved there, nothing is changed, the phone says so and reads the list again.
+**Library** has the three views, covers, the bar above the bottom navigation and the playlists with adding, moving and removing entries, as on the Mac; it doesn't offer **Sync to SD card…**. Playback goes on with the screen locked, and the lock screen controls depend on the browser and the phone. **Library**, **Unrated** and **Duplicates** have the same filters and actions as on the Mac. If a track was moved on the Mac meanwhile, or a duplicate resolved there, nothing is changed, the phone says so and reads the list again.
 
 **Get music** works as [above](#get-music). The shop buttons open in the phone's browser.
 
@@ -188,6 +191,19 @@ Back up copies the active library, so run it once in each. Electronic's backup i
 - `Removed/<date>/` keeps files that were deleted, moved or changed since the backup before. It is never cleaned up; delete old dates yourself when space runs low.
 
 rekordbox's own `master.db` lives outside the library root and is not part of it, only the copies in `_BACKUP_ORGANIZE/rekordbox-db` are.
+
+## Sync to SD card
+
+Puts a chosen part of a library on the SD card of an offline MP3 player and keeps the card up to date without copying everything again. On the Mac, **Sync to SD card…** on Library (not on the phone) opens a panel:
+
+1. **Pick folder…**: a folder on the SD card. A folder that doesn't exist (card not inserted) is answered with "<folder> is not connected. Insert the SD card and try again.", and a folder on the library's own disk with "Pick a folder on the SD card. <folder> is on the same disk as the library."
+2. Tick the genres to copy (in Electronic each genre also by its years) and the playlists. A playlist's tracks are copied even when their genre isn't ticked.
+3. **Check** shows what would happen before anything is written, for example "Copies 12 tracks (96 MB), removes 3 from the card. 1,840 MB free." If the tracks don't fit, **Sync** stays disabled with "Not enough space on the card: <needed> MB needed, <free> MB free." If the free space can't be read it says so and **Sync** is still allowed.
+4. **Sync** copies, with progress in the status bar, and ends with "Synced n of m tracks." plus "k failed: file: reason" for files the card couldn't store. If the card is pulled out, it says "The SD card is no longer connected. Synced n of m tracks."; run it again to continue.
+
+Your folder, genres, years and playlists are remembered per library. The panel opens with the last card folder and checks it at once.
+
+It writes to `<card folder>/Cratekeeper/<Electronic|Commercial>/` with the library's own folder layout and each playlist as `Playlists/<name>.m3u` (paths relative to the file; missing entries left out). A track is copied only when the card has none at that path or one of another size or modification time (2 seconds apart is the same). Files no longer ticked are removed from that folder of the card, and nothing else on the card is touched, also not the other library's folder. It only reads your library, writes every file under a temporary name and renames it when whole, so an interrupted sync leaves no half-written file.
 
 ## Add vinyl
 

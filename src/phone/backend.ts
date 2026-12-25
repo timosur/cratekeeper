@@ -17,6 +17,8 @@ const READS = new Set([
   'find_unrated',
   'find_duplicates',
   'track_waveform',
+  'track_cover',
+  'playlists_load',
   'lookup_release_year',
   'load_playlist',
   'bandcamp_search',

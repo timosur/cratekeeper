@@ -9,6 +9,7 @@ import { configurePhone, pairingEnded, showCode } from './library/phone'
 import { undoFromPhone, addFiles, deleteLibraryTrack, downloadTrack, showsLibrary, showPhoneChange, showPhoneDrafts, type PhoneChange, exportDb, exportXml, rateUnrated, undoLast, moveBackToSorting, rateLibraryTrack } from './library/libraryActions'
 import type { LibraryContext, SetStatus, UndoStack } from './library/libraryContext'
 import { PrintStickers } from './screens/vinyl/PrintStickers'
+import { NowPlaying } from './shell/NowPlaying'
 import { RootNotice } from './shell/RootNotice'
 import { SettingsPage } from './screens/SettingsPage'
 import { SideNav } from './shell/SideNav'
@@ -292,9 +293,7 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
           {rootNotice}
         </section>
       )}
-      {shownPage === 'library' && (
-        <LibraryPage hasYears={hasYears} incomingName={incomingName} tracks={data.library} setStatus={setStatus} onDelete={(path) => void deleteLibraryTrack(ctx, path)} onRate={(path, stars) => void rateLibraryTrack(ctx, path, stars)} onBackToSorting={(path) => void moveBackToSorting(ctx, path)} />
-      )}
+      {shownPage === 'library' && <LibraryPage library={libraryId} root={root} hasYears={hasYears} incomingName={incomingName} tracks={data.library} setStatus={setStatus} onDelete={(path) => void deleteLibraryTrack(ctx, path)} onRate={(path, stars) => void rateLibraryTrack(ctx, path, stars)} onBackToSorting={(path) => void moveBackToSorting(ctx, path)} />}
       {shownPage === 'vinyls' && (
         <VinylCollection root={root} setStatus={setVinylsStatus} onAdd={() => goTo('vinyl')} onPrint={() => goTo('stickers')} onChanged={onVinylChanged} />
       )}
@@ -317,6 +316,7 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
       {shownPage === 'unrated' && <UnratedPage ctx={ctx} />}
       <SortPage ctx={ctx} shown={shownPage === 'sort'} list={list} selectedTrack={selectedTrack} player={player} actionLog={actionLog} />
       </div>
+      <NowPlaying library={data.library} setStatus={setStatus} />
       <footer className={styles.status}>
         <span className={styles.statusEvent} role={onMac ? undefined : 'status'}>{statuses[page] || summary()}</span>
         {backup && (

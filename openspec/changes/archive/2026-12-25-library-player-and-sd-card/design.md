@@ -48,7 +48,7 @@ A segmented control at the top of Library (`By genre | Recently added | Playlist
 - Why base64 over a new `/api/cover` route plus a Tauri protocol: `call` already works the same on both devices. A route would need a second path on the Mac.
 - Base64 is about 15 lines in `tags.rs` with a test against known vectors. No new crate.
 - Phone: `track_cover` is added to `calls.rs` as a read, with `Place::Genre` and `Place::Incoming`, like `track_waveform`.
-- Media Session artwork takes the same `data:` URL (unverified on iOS Safari over plain HTTP; task 1.1 checks it, with the fallback of no artwork).
+- Media Session artwork takes the same `data:` URL (unverified on iOS Safari over plain HTTP; manual check 10.5 checks it, with the fallback of no artwork).
 
 ### Playlists: one JSON file with a revision, under its own lock
 `src-tauri/src/playlists.rs`:
@@ -76,12 +76,12 @@ A segmented control at the top of Library (`By genre | Recently added | Playlist
 - Why plan and sync as two commands, with sync planning again: the summary is what the user agrees to. Planning again at sync time keeps it right if the library changed in between, and only ever narrows what gets removed to files that really are not wanted.
 
 ### Lock screen
-`player.ts` sets `navigator.mediaSession.metadata` (title, artist, album, artwork `data:` URL when loaded) and the action handlers `play`, `pause`, `previoustrack`, `nexttrack`, `seekto`, when `'mediaSession' in navigator`. On the Mac, WKWebView forwards these to Now Playing and the media keys (unverified, task 1.1). Without it, the bar still works.
+`player.ts` sets `navigator.mediaSession.metadata` (title, artist, album, artwork `data:` URL when loaded) and the action handlers `play`, `pause`, `previoustrack`, `nexttrack`, `seekto`, when `'mediaSession' in navigator`. On the Mac, WKWebView forwards these to Now Playing and the media keys (unverified, manual check 10.5). Without it, the bar still works.
 
 ## Risks / Trade-offs
 
-- [iOS may not continue to the next track in the background, or may hide Media Session controls, over plain HTTP] → Task 1.1 verifies both on a real iPhone before the UI is built. Fallback: the same element with `src` swapped on `ended`, the pattern iOS allows. If artwork fails, leave it out.
-- [WKWebView in Tauri may not route media keys to Media Session] → Verified in task 1.1. If not, the bar's buttons still work, and the spec's "Media key on the Mac" scenario becomes a known gap in the README.
+- [iOS may not continue to the next track in the background, or may hide Media Session controls, over plain HTTP] → Manual check 10.5 on a real iPhone; the player is built with the fallback either way. Fallback: the same element with `src` swapped on `ended`, the pattern iOS allows. If artwork fails, leave it out.
+- [WKWebView in Tauri may not route media keys to Media Session] → Checked in manual check 10.5. If not, the bar's buttons still work, and the spec's "Media key on the Mac" scenario becomes a known gap in the README.
 - [Base64 covers enlarge each answer by a third] → 1 MB cap, only visible rows, cache of 200.
 - [Playlists go stale when tracks move] → Shown as missing rather than silently dropped. Re-adding is a tap.
 - [`df` output differs per file system] → Parse the last line's 4th column, with a test on recorded output for exFAT and FAT32. On failure, show "free space unknown" and still allow the sync.

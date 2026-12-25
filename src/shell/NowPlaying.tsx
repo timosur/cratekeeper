@@ -1,0 +1,88 @@
+import { call } from '../shared/backend.ts'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { getPlayer } from '../library/player'
+import { current } from '../library/queue'
+import type { SetStatus } from '../library/libraryContext'
+import type { LibraryTrack } from '../screens/LibraryPage'
+import { barButtons, showsBar } from './nowPlayingButtons'
+import { CoverImage } from '../shared/CoverCell'
+import { drawBands, type Waveform } from '../shared/waveform'
+import styles from './NowPlaying.module.css'
+
+/** The queue's track with its controls, under every screen while a queue exists. */
+export function NowPlaying({ library, setStatus }: { library: LibraryTrack[] | null; setStatus: SetStatus }) {
+  const player = getPlayer()
+  const { queue, playing, shuffle, cover } = useSyncExternalStore(player.subscribe, player.getState)
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const playedRef = useRef<HTMLDivElement | null>(null)
+  const [bands, setBands] = useState<Uint8Array>(new Uint8Array())
+  const track = queue && current(queue)
+  const path = track?.path
+
+  // The queue belongs to the library on screen: it ends with these screens, and skips what the library lost.
+  useEffect(() => () => player.stop(), [player])
+  useEffect(() => {
+    player.configure({ say: (message) => setStatus(message), known: library && new Set(library.map((entry) => entry.track.path)) })
+  }, [player, library, setStatus])
+
+  useEffect(() => {
+    setBands(new Uint8Array())
+    if (!path) return
+    let wanted = true
+    call<Waveform>('track_waveform', { path })
+      .then((wave) => wanted && setBands(Uint8Array.from(wave.bands)))
+      .catch(() => undefined)
+    return () => {
+      wanted = false
+    }
+  }, [path])
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const draw = () => drawBands(canvas, bands)
+    draw()
+    const observer = new ResizeObserver(draw)
+    observer.observe(canvas)
+    return () => observer.disconnect()
+  }, [bands, path])
+
+  useEffect(() => {
+    const media = player.media
+    const update = () => {
+      if (playedRef.current) playedRef.current.style.width = media.duration ? `${(media.currentTime / media.duration) * 100}%` : '0'
+    }
+    update()
+    media.addEventListener('timeupdate', update)
+    return () => media.removeEventListener('timeupdate', update)
+  }, [player, path])
+
+  if (!track || !showsBar({ queue, playing, shuffle, cover })) return null
+  return (
+    <section className={styles.bar} aria-label="Now playing">
+      <CoverImage src={cover} className={styles.cover} />
+      <div className={styles.info}>
+        <strong>{track.title || track.label}</strong>
+        <span>{track.artist}</span>
+      </div>
+      <div className={styles.buttons}>
+        {barButtons(player, { queue, playing, shuffle, cover }).map((button) => (
+          <button key={button.name} type="button" className={button.primary ? 'primary' : 'ghost'} aria-pressed={button.pressed} onClick={button.click}>
+            {button.name}
+          </button>
+        ))}
+      </div>
+      {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- mouse-only seeking; playing has its own button */}
+      <div
+        className={`wave ${styles.wave}`}
+        onClick={(event) => {
+          const box = event.currentTarget.getBoundingClientRect()
+          player.seek((event.clientX - box.left) / box.width)
+        }}
+      >
+        <canvas ref={canvasRef} />
+        <div ref={playedRef} className="wave-played" />
+      </div>
+    </section>
+  )
+}

@@ -21,7 +21,7 @@ fn backup_dir(library: Library) -> &'static str {
     }
 }
 /// Shares may store times in steps of up to 2 seconds.
-const TIME_TOLERANCE: Duration = Duration::from_secs(2);
+pub(crate) const TIME_TOLERANCE: Duration = Duration::from_secs(2);
 
 #[derive(Serialize, Default, Debug, PartialEq)]
 pub struct BackupResult {
@@ -75,7 +75,7 @@ pub(crate) fn backup_library(
 
 /// Relative paths of the files to back up. A folder that can't be read is an error: skipping it
 /// would make its files look deleted.
-fn files_below(base: &Path) -> Result<Vec<PathBuf>, String> {
+pub(crate) fn files_below(base: &Path) -> Result<Vec<PathBuf>, String> {
     let trash = base.join("_BACKUP_ORGANIZE").join("_TRASH");
     let mut files = Vec::new();
     let walk = WalkDir::new(base).into_iter().filter_entry(|entry| {

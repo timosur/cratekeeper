@@ -4,6 +4,7 @@ import WaveSurfer from 'wavesurfer.js'
 import type { SetStatus } from '../../library/libraryContext'
 import type { Page, TrackInfo } from '../../shared/tracks'
 import { drawBands, type Waveform } from '../../shared/waveform'
+import { getPlayer } from '../../library/player'
 import { usePhoneAudio } from './usePhoneAudio'
 
 /** The Sort screen's player: loads the selected track and plays it while that screen is shown. */
@@ -53,7 +54,11 @@ export function usePlayer(selectedTrack: TrackInfo | undefined, pageRef: RefObje
 
     // Clicking the waveform seeks there and plays, like the rows on the other screens.
     ws.on('interaction', () => void ws.play())
-    ws.on('play', () => setIsPlaying(true))
+    ws.on('play', () => {
+      setIsPlaying(true)
+      // Only one thing plays at a time: the queue's bar stays, paused.
+      getPlayer().pause()
+    })
     ws.on('pause', () => setIsPlaying(false))
     ws.on('finish', () => setIsPlaying(false))
     ws.on('ready', () => {

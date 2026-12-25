@@ -6,6 +6,7 @@ use lofty::error::{ErrorKind, LoftyError};
 use lofty::file::{AudioFile, FileType, TaggedFileExt};
 use lofty::id3::v2::{Frame, FrameFlags, PopularimeterFrame};
 use lofty::mpeg::MpegFile;
+use lofty::picture::{MimeType, PictureType};
 use lofty::prelude::{Accessor, ItemKey, TagExt};
 use lofty::probe::Probe;
 use lofty::tag::ItemValue;
@@ -321,20 +322,143 @@ fn systemtime_to_epoch(ts: SystemTime) -> Option<i64> {
         .map(|d| d.as_secs() as i64)
 }
 
+/// A picture bigger than this is left out, so a list does not pull megabytes.
+const MAX_COVER_BYTES: usize = 1024 * 1024;
+
+#[derive(Serialize, Debug, PartialEq)]
+pub(crate) struct Cover {
+    mime: String,
+    /// Base64.
+    data: String,
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |n, (i, b)| n | (u32::from(*b) << (16 - 8 * i)));
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(ALPHABET[((n >> (18 - 6 * i)) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+/// The front cover embedded in a file (else its first picture). `None` when there is none, when
+/// the file can't be read or when the picture is over 1 MB: a missing cover is never an error.
+// async: reads a file, so it must not block the window.
+#[tauri::command(async)]
+pub(crate) fn track_cover(path: String) -> Result<Option<Cover>, String> {
+    let options = ParseOptions::new().read_properties(false);
+    let Ok(tagged) = Probe::open(&path).and_then(|probe| probe.options(options).read()) else {
+        return Ok(None);
+    };
+    let pictures = || tagged.tags().iter().flat_map(|tag| tag.pictures());
+    let front = pictures().find(|picture| picture.pic_type() == PictureType::CoverFront);
+    Ok(front
+        .or_else(|| pictures().next())
+        .filter(|picture| picture.data().len() <= MAX_COVER_BYTES)
+        .map(|picture| Cover {
+            mime: picture
+                .mime_type()
+                .map_or("image/jpeg", MimeType::as_str)
+                .to_string(),
+            data: base64(picture.data()),
+        }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::test_support::run_after_lock;
+    use crate::test_support::text;
     use lofty::config::{ParseOptions, WriteOptions};
     use lofty::file::AudioFile;
     use lofty::id3::v2::PopularimeterFrame;
     use lofty::mpeg::MpegFile;
+    use lofty::picture::Picture;
     use lofty::prelude::{Accessor, TagExt};
     use lofty::tag::ItemValue;
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
     use std::path::PathBuf;
     use std::time::Duration;
+
+    #[test]
+    fn base64_matches_the_rfc_4648_vectors() {
+        for (plain, coded) in [
+            ("", ""),
+            ("f", "Zg=="),
+            ("fo", "Zm8="),
+            ("foo", "Zm9v"),
+            ("foob", "Zm9vYg=="),
+            ("fooba", "Zm9vYmE="),
+            ("foobar", "Zm9vYmFy"),
+        ] {
+            assert_eq!(base64(plain.as_bytes()), coded);
+        }
+    }
+
+    fn cover_path(name: &str) -> PathBuf {
+        let path = std::env::temp_dir().join(format!(
+            "cratekeeper-cover-{name}-{}.mp3",
+            std::process::id()
+        ));
+        crate::test_support::write_tagged_mp3(&path, "A", "T", 1);
+        path
+    }
+
+    fn mp3_with_picture(name: &str, kind: PictureType, bytes: Vec<u8>) -> PathBuf {
+        let path = cover_path(name);
+        let mut tag = lofty::id3::v2::Id3v2Tag::new();
+        tag.insert_picture(Picture::new_unchecked(
+            kind,
+            Some(MimeType::Png),
+            None,
+            bytes,
+        ));
+        tag.save_to_path(&path, WriteOptions::default()).unwrap();
+        path
+    }
+
+    #[test]
+    fn a_front_cover_is_returned_with_its_mime_and_bytes() {
+        let path = mp3_with_picture("front", PictureType::CoverFront, b"foobar".to_vec());
+        let cover = track_cover(text(&path)).unwrap().unwrap();
+        assert_eq!(
+            cover,
+            Cover {
+                mime: "image/png".into(),
+                data: "Zm9vYmFy".into()
+            }
+        );
+    }
+
+    #[test]
+    fn a_file_without_a_picture_has_no_cover() {
+        assert_eq!(track_cover(text(&cover_path("none"))), Ok(None));
+    }
+
+    #[test]
+    fn a_broken_tag_or_missing_file_has_no_cover_and_no_error() {
+        let path = cover_path("broken");
+        fs::write(&path, b"ID3\x04\x00\x00\x00\x00\x00\x20garbage").unwrap();
+        assert_eq!(track_cover(text(&path)), Ok(None));
+        assert_eq!(track_cover("/nonexistent/x.mp3".into()), Ok(None));
+    }
+
+    #[test]
+    fn a_picture_over_one_megabyte_is_left_out() {
+        let path = mp3_with_picture("big", PictureType::CoverFront, vec![0; MAX_COVER_BYTES + 1]);
+        assert_eq!(track_cover(text(&path)), Ok(None));
+    }
 
     #[test]
     fn star_ratings_read_from_popm_and_text() {

@@ -14,11 +14,12 @@ use crate::moves::{
     move_across_locked, move_to_incoming_locked, resolve_locked, sort_locked, trash_locked,
     ConflictDecision, MoveResult, ResolveRequest, SortRequest,
 };
+use crate::playlists::{playlists_load, playlists_save, Playlist};
 use crate::release_year::{release_matches, ReleaseLookupRequest};
 use crate::scan::{
     find_duplicates, find_unrated, library_mp3s, scan_library, ScanRequest, SortedRequest,
 };
-use crate::tags::{file_stars, save_rating, RatingRequest, TrackInfo};
+use crate::tags::{file_stars, save_rating, track_cover, RatingRequest, TrackInfo};
 use crate::vinyl::{
     discogs::{vinyl_has_token, vinyl_search},
     drafts::vinyl_list_drafts,
@@ -242,6 +243,19 @@ fn waveform(shared: &Shared, path: &str) -> Result<Value, Failure> {
     answer(overview(&file).map_err(refused)?)
 }
 
+fn cover(shared: &Shared, path: &str) -> Result<Value, Failure> {
+    let open = open_library(shared, paths::library_of(path)?)?;
+    let file = paths::file(&open, path, &[Place::Incoming, Place::Genre])?;
+    answer(track_cover(text(&file)).map_err(refused)?)
+}
+
+#[derive(Deserialize)]
+struct SaveArgs {
+    root: String,
+    revision: u64,
+    playlists: Vec<Playlist>,
+}
+
 fn read(shared: &Shared, command: &str, args: Value) -> Result<Value, Failure> {
     match command {
         "detect_library_root" => detect(shared, parse::<LibraryArgs>(args)?.library),
@@ -256,6 +270,11 @@ fn read(shared: &Shared, command: &str, args: Value) -> Result<Value, Failure> {
         "library_mp3s" => all_tracks(shared, &request::<RootArgs>(args)?.root),
         "find_unrated" | "find_duplicates" => sorted_lists(shared, command, args),
         "track_waveform" => waveform(shared, &parse::<PathArgs>(args)?.path),
+        "track_cover" => cover(shared, &parse::<PathArgs>(args)?.path),
+        "playlists_load" => {
+            let open = open_at(shared, &parse::<RootArgs>(args)?.root)?;
+            answer(playlists_load(text(&open.root)).map_err(refused)?)
+        }
         _ => Err(refused(NOT_ALLOWED)),
     }
 }
@@ -428,9 +447,15 @@ fn change_files(shared: &Shared, command: &str, args: Value) -> Result<Value, Fa
     }
 }
 
-/// What changes no file: lookups on the Mac and on the services it asks.
+/// What changes no music file: lookups on the Mac and on the services it asks, and the playlists.
 fn look_up(shared: &Shared, command: &str, args: Value) -> Result<Value, Failure> {
     match command {
+        "playlists_save" => {
+            let args: SaveArgs = parse(args)?;
+            let open = open_at(shared, &args.root)?;
+            let saved = playlists_save(text(&open.root), args.revision, args.playlists);
+            answer(saved.map_err(refused)?)
+        }
         "lookup_release_year" => {
             let lookup: ReleaseLookupRequest = request(args)?;
             answer(release_matches(lookup, &|_| {}).map_err(refused)?)
@@ -471,6 +496,8 @@ fn reads_only(command: &str) -> bool {
             | "find_unrated"
             | "find_duplicates"
             | "track_waveform"
+            | "track_cover"
+            | "playlists_load"
             | "lookup_release_year"
             | "load_playlist"
             | "bandcamp_search"
@@ -503,7 +530,9 @@ fn run(shared: &Shared, command: &str, args: Value) -> Result<Value, String> {
         | "library_mp3s"
         | "find_unrated"
         | "find_duplicates"
-        | "track_waveform" => read(shared, command, args),
+        | "track_waveform"
+        | "track_cover"
+        | "playlists_load" => read(shared, command, args),
         "set_track_rating"
         | "sort_track"
         | "trash_track"
@@ -1040,6 +1069,50 @@ mod tests {
     }
 
     #[test]
+    fn a_phone_loads_and_saves_playlists_of_each_library_and_cannot_name_a_file_outside() {
+        let phone = library("playlists");
+        for (name, ..) in BOTH {
+            let place = format!("/{name}");
+            let load = || phone.call("playlists_load", json!({ "root": place }));
+            assert_eq!(load(), Ok(json!({ "revision": 0, "playlists": [] })));
+            let save = |revision: u64, track: &str| {
+                let playlists = json!([{ "name": "Car", "tracks": [track] }]);
+                let args = json!({ "root": place, "revision": revision, "playlists": playlists });
+                phone.call("playlists_save", args)
+            };
+            assert_eq!(
+                save(0, "../../etc/passwd"),
+                Err("A playlist names a file outside the library.".to_string())
+            );
+            assert!(!root(&phone, name).join("playlists.json").exists());
+            assert_eq!(save(0, "Pop/y.mp3").unwrap()["revision"], 1);
+            assert_eq!(load().unwrap()["playlists"][0]["name"], "Car");
+        }
+        let other = phone.call("playlists_load", json!({ "root": text(&phone.electronic) }));
+        assert_eq!(other, Err(paths::OUTSIDE.to_string()));
+    }
+
+    #[test]
+    fn a_phone_gets_the_cover_of_a_track_and_not_of_a_file_outside_the_library() {
+        let phone = library("cover");
+        for (name, ..) in BOTH {
+            let file = root(&phone, name).join("00 New/a.mp3");
+            write_tagged_mp3(&file, "A", "T", 1);
+            let found = phone.call("track_cover", json!({ "path": new(name, "a.mp3") }));
+            assert_eq!(found, Ok(Value::Null), "no picture is no cover");
+            assert!(phone
+                .call(
+                    "track_cover",
+                    json!({ "path": format!("/{name}/../x.mp3") })
+                )
+                .is_err());
+        }
+        assert!(phone
+            .call("track_cover", json!({ "path": "/etc/passwd" }))
+            .is_err());
+    }
+
+    #[test]
     fn each_library_opens_under_its_made_up_folder() {
         let phone = library("open");
         for name in ["electronic", "commercial"] {
@@ -1103,6 +1176,9 @@ mod tests {
         "library_mp3s",
         "set_track_rating",
         "track_waveform",
+        "track_cover",
+        "playlists_load",
+        "playlists_save",
         "load_playlist",
         "bandcamp_search",
         "vinyl_tools",
@@ -1127,6 +1203,8 @@ mod tests {
         "export_rekordbox_xml",
         "export_rekordbox_db",
         "backup_library",
+        "card_plan",
+        "card_sync",
         "add_files",
         "vinyl_set_token",
         "vinyl_clear_token",
@@ -1206,6 +1284,12 @@ mod tests {
                 ),
                 ("undo", json!({ "library": "electronic" })),
                 (
+                    "playlists_save",
+                    json!({ "root": "/electronic", "revision": 0, "playlists": [] }),
+                ),
+                ("playlists_load", json!({ "root": "/electronic" })),
+                ("track_cover", json!({ "path": path })),
+                (
                     "create_genre",
                     json!({ "request": { "root": "/electronic", "genre": "New" } }),
                 ),
@@ -1230,6 +1314,7 @@ mod tests {
             }
         }
         assert_eq!(fs::read(&file).unwrap(), before);
+        assert!(!phone.electronic.join("playlists.json").exists());
         assert!(!phone.electronic.join("_BACKUP_ORGANIZE").exists());
         assert!(!phone.electronic.join("New").exists());
     }

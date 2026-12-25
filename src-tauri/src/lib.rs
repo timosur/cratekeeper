@@ -1,9 +1,11 @@
 mod backup;
+mod card;
 mod export;
 mod intake;
 mod library;
 mod moves;
 mod phone;
+mod playlists;
 mod release_year;
 mod scan;
 mod tags;
@@ -50,7 +52,12 @@ pub fn run() {
             scan::library_mp3s,
             tags::set_track_rating,
             waveform::track_waveform,
+            playlists::playlists_load,
+            playlists::playlists_save,
+            tags::track_cover,
             backup::backup_library,
+            card::card_plan,
+            card::card_sync,
             intake::spotify::load_playlist,
             intake::bandcamp::bandcamp_search,
             intake::files::add_files,

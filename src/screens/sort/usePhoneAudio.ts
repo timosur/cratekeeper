@@ -1,19 +1,7 @@
 import { useEffect, useState } from 'react'
 import { call, onMac } from '../../shared/backend'
 import { createAudioRecovery, type AudioProblem } from './audioRecovery'
-
-let element: HTMLAudioElement | undefined
-
-/** One for all tracks and libraries: iOS only lets an element the user has started play again by itself. */
-function phoneElement() {
-  if (!element) {
-    const audio = new Audio()
-    audio.preload = 'metadata'
-    audio.addEventListener('play', () => (audio.dataset.started = 'yes'), { once: true })
-    element = audio
-  }
-  return element
-}
+import { element, phoneElement } from './phoneElement'
 
 /** The phone's audio element, and what is wrong with its audio. Nothing of it on the Mac. */
 export function usePhoneAudio(path: string | undefined) {
@@ -35,19 +23,22 @@ export function usePhoneAudio(path: string | undefined) {
     if (!media) return
     recovery.reset()
     media.dataset.library = path?.split('/')[1] ?? ''
-    if (path) return
+    // While the queue plays on the element, Sort must not empty it.
+    if (path || media.dataset.queue) return
     media.removeAttribute('src')
     media.load()
   }, [media, path, recovery])
 
   useEffect(() => {
     if (!media) return
+    // The queue's own recovery handles the element while it plays there.
     const failed = () => {
-      if (!media.getAttribute('src')) return
+      if (!media.getAttribute('src') || media.dataset.queue) return
       const network = media.error?.code === MediaError.MEDIA_ERR_NETWORK
       void recovery.failed({ network, at: media.currentTime, playing: !media.paused })
     }
     const loaded = () => {
+      if (media.dataset.queue) return
       const from = recovery.loaded()
       if (!from) return
       media.currentTime = from.at

@@ -14,7 +14,11 @@ macOS app (Tauri 2: Rust in `src-tauri/`, React in `src/`) that sorts a DJ's mus
 | Get music screen / which playlist tracks the library has, with tests | `src/screens/music/MusicPage.tsx` / `match.ts` in the same folder |
 | Loading a playlist and its Bandcamp lookups / shop search links, with tests | `src/screens/music/session.ts` / `shops.ts` |
 | Rules without React or Tauri, with tests | `src/shared/tracks.ts` |
-| Library screen / shared track row | `src/screens/LibraryPage.tsx` / `src/shared/TrackRow.tsx` |
+| Library screen / its parts: views, genre cards, rows, playlists view, keys / shared track row | `src/screens/LibraryPage.tsx` / `src/screens/library/` / `src/shared/TrackRow.tsx` |
+| Queue player and the now-playing bar, with tests | `src/library/player.ts`, `queue.ts` / `src/shell/NowPlaying.tsx`, `nowPlayingButtons.ts` (with tests) in the same folder |
+| Playlists: `playlists.json` / their rules and saving, with tests | `src-tauri/src/playlists.rs` / `src/library/playlists.ts` |
+| Sync to SD card: backend / what its dialog says and decides, with tests / the dialog | `src-tauri/src/card.rs` / `src/screens/library/cardPlan.ts` / `CardSync.tsx` in the same folder |
+| Covers: reading one from an MP3 / the cache and loading | `track_cover` in `src-tauri/src/tags.rs` / `src/shared/covers.ts`, `CoverCell.tsx` |
 | Vinyls / sticker printing | `src/screens/vinyl/VinylCollection.tsx` / `src/screens/vinyl/PrintStickers.tsx`, `src/screens/vinyl/sticker.ts` |
 | Add vinyl / an open draft and its actions / draft rules, with tests | `src/screens/vinyl/VinylPage.tsx` / `DraftEditor.tsx`, `useDraft.ts`, saving in `draftSaver.ts` / `drafts.ts` in the same folder |
 | Add vinyl with a second device: recordings found running, drafts read again, the cutting audio on a phone, with tests / the Record panel's two versions | `src/screens/vinyl/remote.ts` / `useRecording.ts` |
@@ -34,7 +38,7 @@ macOS app (Tauri 2: Rust in `src-tauri/`, React in `src/`) that sorts a DJ's mus
 | The phone's page / pairing and the cover while the Mac is away / its calls to the Mac, with tests / its file picker and upload | `phone.html` / `src/phone/PhoneApp.tsx` / `src/phone/backend.ts` / `src/phone/files.ts` |
 | How the screens reach the app: the one module / the window's version, the only Tauri imports | `src/shared/backend.ts` / `src/shared/tauriBackend.ts` |
 | Sort on the phone: list and tags behind buttons, the thumb's bar / one file action at a time | `src/screens/sort/PhoneSort.tsx` / `oneAtATime.ts` in the same folder |
-| The Sort screen's audio on the phone / what it does when the audio fails, with tests | `src/screens/sort/usePhoneAudio.ts` / `audioRecovery.ts` in the same folder |
+| The Sort screen's audio on the phone / what it does when the audio fails, with tests | `src/screens/sort/usePhoneAudio.ts`, `phoneElement.ts` / `audioRecovery.ts` in the same folder |
 | Phone card's state in the window / showing what a phone did | `src/library/phone.ts` / `showPhoneChange` in `src/library/libraryActions.ts` |
 | The lock around moves, ratings, undo, exports and finishing or deleting a vinyl; Add files and a phone's files take it only to pick a free name and rename (`add_copy`) | `lock_files` in `src-tauri/src/moves.rs`; changes to a draft take `lock_drafts` in `src-tauri/src/vinyl/drafts.rs`, after it |
 

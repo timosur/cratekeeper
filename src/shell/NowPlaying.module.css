@@ -1,0 +1,76 @@
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  border-top: 1px solid var(--hairline);
+  background: var(--chassis);
+}
+
+/* The size of the shared cover cell. */
+.cover {
+  --cover: 48px;
+}
+
+.info {
+  display: flex;
+  flex-direction: column;
+  width: 220px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.info > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.info span {
+  color: var(--ink-dim);
+}
+
+.buttons {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.buttons button[aria-pressed='true'] {
+  color: var(--tally-green);
+}
+
+.wave {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  cursor: pointer;
+}
+
+/* A phone: two rows, the controls first, with buttons a thumb hits. */
+@media (max-width: 700px), (pointer: coarse) {
+  .bar {
+    flex-wrap: wrap;
+    padding: 8px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
+    flex-shrink: 0;
+  }
+
+  .info {
+    flex: 1;
+    width: auto;
+  }
+
+  .buttons {
+    order: 1;
+  }
+
+  .buttons button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .wave {
+    order: 2;
+    flex-basis: 100%;
+  }
+}
