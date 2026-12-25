@@ -1,6 +1,6 @@
 // The queue player's list and where it is in it. No React or audio, so it can be tested on its own.
 
-export type QueueItem = { path: string; label: string; artist?: string; title?: string }
+export type QueueItem = { path: string; label: string; artist?: string; title?: string; length?: number }
 
 export type Queue = {
   /** Copied when the queue starts: later filtering of the list it came from doesn't change it. */

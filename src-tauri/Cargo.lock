@@ -76,6 +76,7 @@ dependencies = [
  "lofty 0.21.1",
  "log",
  "rbl-analysis",
+ "rbl-anlz",
  "rbl-core",
  "rbl-db",
  "reqwest 0.12.28",

@@ -4,7 +4,7 @@ import type { QueueItem } from '../../library/queue.ts'
 /** `location` is the folder below the root: "Genre/Year", in Commercial "Genre", or the incoming folder. */
 export type LibraryTrack = {
   location: string
-  track: { path: string; file_name: string; title?: string; artist?: string; album?: string; bpm?: string; musical_key?: string; rating: number; created_epoch?: number }
+  track: { path: string; file_name: string; title?: string; artist?: string; album?: string; bpm?: string; musical_key?: string; duration_seconds?: number; rating: number; created_epoch?: number }
 }
 
 export type Entry = LibraryTrack & { genre: string; year: string; text: string }
@@ -47,7 +47,7 @@ export const rowLabel = ({ track }: LibraryTrack) => {
   return track.title && track.artist ? `${track.artist} - ${name}` : name
 }
 
-export const toQueueItem = (entry: LibraryTrack): QueueItem => ({ path: entry.track.path, label: rowLabel(entry), artist: entry.track.artist, title: entry.track.title })
+export const toQueueItem = (entry: LibraryTrack): QueueItem => ({ path: entry.track.path, label: rowLabel(entry), artist: entry.track.artist, title: entry.track.title, length: entry.track.duration_seconds })
 
 /** Empty states: nothing sorted yet, or nothing left after filtering. */
 export const emptyText = (entries: number) => (entries ? 'No track matches the filter.' : 'No sorted MP3s in the library yet.')

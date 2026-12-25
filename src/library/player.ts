@@ -1,16 +1,20 @@
-// The queue player: one audio element that plays a list track after track, whichever screen is shown.
-// No React, so it can be tested with a fake element; `getPlayer()` makes the one the app uses.
+// The queue player: plays a list track after track, whichever screen is shown. On one audio element, or with
+// auto mix on decks that blend them (`output.ts`). No React, so it can be tested with fakes; `getPlayer()`
+// makes the one the app uses.
 import { call, fileUrl, onMac } from '../shared/backend.ts'
 import { getCover } from '../shared/covers.ts'
-import { phoneElement } from '../screens/sort/phoneElement.ts'
+import type { Beat } from './autoMix.ts'
+import { Deck } from './deck.ts'
+import { createOutput, type Mix } from './output.ts'
 import { AUDIO_LOST, createAudioRecovery } from '../screens/sort/audioRecovery.ts'
 import { current, next, played, previous, skip, start, startShuffled, toggleShuffle, type Queue, type QueueItem } from './queue.ts'
 
 const SHUFFLE_KEY = 'player.shuffle'
+const AUTO_MIX_KEY = 'player.autoMix'
 // MediaError codes; the global isn't there in tests.
 const MEDIA_ERR_NETWORK = 2
 
-export type PlayerState = { queue: Queue | null; playing: boolean; shuffle: boolean; cover: string | null }
+export type PlayerState = { queue: Queue | null; playing: boolean; shuffle: boolean; cover: string | null; autoMix: boolean | undefined }
 
 export type PlayerDeps = {
   element: HTMLAudioElement
@@ -27,6 +31,8 @@ export type PlayerDeps = {
   session?: MediaSession
   metadata: (init: { title: string; artist: string; artwork: { src: string }[] }) => MediaMetadata
   rng?: () => number
+  /** Where auto mix is offered: makes its audio. */
+  mix?: () => Mix
 }
 
 const fileName = (path: string) => path.slice(path.lastIndexOf('/') + 1)
@@ -51,59 +57,96 @@ function showTrack(deps: PlayerDeps, track: QueueItem, stillCurrent: () => boole
 export type Player = ReturnType<typeof createPlayer>
 
 /** Lock screen and media keys. */
-function bindSession(session: MediaSession, el: HTMLAudioElement, api: Pick<Player, 'play' | 'pause' | 'previous' | 'next' | 'seek'>) {
+function bindSession(session: MediaSession, duration: () => number, api: Pick<Player, 'play' | 'pause' | 'previous' | 'next' | 'seek'>) {
   session.setActionHandler('play', api.play)
   session.setActionHandler('pause', api.pause)
   session.setActionHandler('previoustrack', api.previous)
   session.setActionHandler('nexttrack', api.next)
-  session.setActionHandler('seekto', (details) => el.duration && details.seekTime != null && api.seek(details.seekTime / el.duration))
+  session.setActionHandler('seekto', (details) => duration() && details.seekTime != null && api.seek(details.seekTime / duration()))
+}
+
+/** The track the queue plays after this one; null at the end or when the library doesn't have it. */
+function upcoming(queue: Queue | null, known: Set<string> | null) {
+  const after = queue && next(queue)
+  const track = after && current(after)
+  return track && (!known || known.has(track.path)) ? track : null
+}
+
+/** The element's own troubles, which a deck doesn't have: a lost connection, or a file it can't play. */
+function recoverElement(
+  deps: PlayerDeps,
+  output: ReturnType<typeof createOutput>,
+  queue: { track: () => QueueItem | null; skip: (reason: string) => void; say: (message: string) => void },
+) {
+  const el = deps.element
+  let lost = false
+  const recovery = createAudioRecovery({
+    reachable: () => deps.reachable(queue.track()!.path),
+    load: () => el.load(),
+    show: (problem) => {
+      const track = queue.track()
+      if (!track) return
+      lost = problem === 'lost'
+      if (problem === 'unplayable') {
+        void deps.gone(track.path).catch(() => false).then((gone) => queue.track() === track && queue.skip(gone ? 'not in the library any more' : "can't be played"))
+      } else if (lost) queue.say(AUDIO_LOST)
+    },
+  })
+  /** Whether the element has the track; events can still arrive after `stop`. */
+  const has = () => output.onElement && output.loaded()
+  el.addEventListener('error', () => {
+    if (!has() || !queue.track()) return
+    const network = el.error?.code === MEDIA_ERR_NETWORK
+    void recovery.failed({ network, at: el.currentTime, playing: !el.paused })
+  })
+  el.addEventListener('loadedmetadata', () => {
+    if (!has()) return
+    const from = recovery.loaded()
+    if (!from) return
+    el.currentTime = from.at
+    if (from.playing) void el.play().catch(() => undefined)
+  })
+  el.addEventListener('timeupdate', () => has() && !el.paused && !el.seeking && recovery.played(el.currentTime))
+  return {
+    reset: recovery.reset,
+    /** Tries again if the connection was lost; false when it wasn't. */
+    retried: () => {
+      if (lost) recovery.retry()
+      return lost
+    },
+    forget: () => {
+      lost = false
+    },
+  }
 }
 
 export function createPlayer(deps: PlayerDeps) {
   const { element: el, session } = deps
-  let state: PlayerState = { queue: null, playing: false, shuffle: deps.storage.getItem(SHUFFLE_KEY) === 'yes', cover: null }
+  const remembered = (key: string) => deps.storage.getItem(key) === 'yes'
+  let state: PlayerState = { queue: null, playing: false, shuffle: remembered(SHUFFLE_KEY), cover: null, autoMix: deps.mix && remembered(AUTO_MIX_KEY) }
   const listeners = new Set<() => void>()
-  /** Whether the element is the queue's. The phone's one element is also Sort's. */
-  let ownedSrc: string | null = null
-  let lost = false
   let say: (message: string) => void = () => {}
   /** Library paths, or null while they aren't read. */
   let known: Set<string> | null = null
 
   const set = (patch: Partial<PlayerState>) => {
     state = { ...state, ...patch }
+    // Without an element that plays, the Mac can't tell by itself whether something does.
+    if (session && deps.mix) session.playbackState = output.onElement ? 'none' : state.playing ? 'playing' : 'paused'
     listeners.forEach((listener) => listener())
-  }
-  const owns = () => ownedSrc !== null && el.getAttribute('src') === ownedSrc
-  const release = () => {
-    ownedSrc = null
-    delete el.dataset.queue
-    set({ playing: false })
   }
   const item = () => current(state.queue!)
 
-  const recovery = createAudioRecovery({
-    reachable: () => deps.reachable(item().path),
-    load: () => el.load(),
-    show: (problem) => {
-      if (!state.queue) return
-      lost = problem === 'lost'
-      if (problem === 'unplayable') {
-        const track = item()
-        void deps.gone(track.path).catch(() => false).then((gone) => state.queue && item() === track && skipCurrent(gone ? 'not in the library any more' : "can't be played"))
-      } else if (lost) say(AUDIO_LOST)
-    },
-  })
-
-  const load = () => {
+  const show = () => {
     const track = item()
-    recovery.reset()
-    ownedSrc = deps.url(track.path)
-    el.dataset.queue = 'yes'
-    el.setAttribute('src', ownedSrc)
-    void el.play().catch(() => undefined)
     set({ cover: null })
     showTrack(deps, track, () => !!state.queue && item() === track, (cover) => set({ cover }))
+  }
+
+  const load = () => {
+    recovery.reset()
+    output.load(item().path, item().length)
+    show()
   }
 
   function skipCurrent(reason: string) {
@@ -114,7 +157,8 @@ export function createPlayer(deps: PlayerDeps) {
   }
 
   function stopPlaying() {
-    if (owns()) el.pause()
+    output.end()
+    if (output.loaded()) output.media.pause()
     set({ playing: false })
   }
 
@@ -131,11 +175,40 @@ export function createPlayer(deps: PlayerDeps) {
     else stopPlaying()
   }
 
+  const output = createOutput({
+    element: el,
+    url: deps.url,
+    mix: deps.mix,
+    mixing: () => !!state.autoMix,
+    wantsToPlay: () => state.playing,
+    playing: () => state.queue && item(),
+    next: () => upcoming(state.queue, known),
+    advanced: () => {
+      set({ queue: played(next(state.queue!)!), playing: true })
+      recovery.reset()
+      show()
+    },
+    say: (message) => say(message),
+    on: {
+      play: () => set({ playing: true }),
+      pause: () => set({ playing: false }),
+      playing: () => state.queue && (state = { ...state, queue: played(state.queue) }),
+      ended: advance,
+    },
+  })
+
+  const recovery = recoverElement(deps, output, { track: () => state.queue && item(), skip: skipCurrent, say: (message) => say(message) })
+
   const play = () => {
-    if (!state.queue) return
-    if (lost) recovery.retry()
-    else if (!owns() || el.ended) load()
-    else if (el.paused) void el.play().catch(() => undefined)
+    if (!state.queue || recovery.retried()) return
+    if (!output.loaded() || output.media.ended) load()
+    else if (output.media.paused) void output.media.play().catch(() => undefined)
+  }
+
+  /** A queue was started. A blend of the old one must be over before the queue is replaced. */
+  const begin = (queue: Queue) => {
+    output.newQueue()
+    move(queue)
   }
 
   const api = {
@@ -144,90 +217,85 @@ export function createPlayer(deps: PlayerDeps) {
       listeners.add(listener)
       return () => void listeners.delete(listener)
     },
-    media: el,
+    media: output.events,
     /** Where messages go, and which tracks the library has; null while that isn't known. */
     configure: (options: { say?: (message: string) => void; known?: Set<string> | null }) => {
       if (options.say) say = options.say
-      if (options.known !== undefined) known = options.known
+      if (options.known === undefined) return
+      known = options.known
+      output.tick()
     },
     start: (items: QueueItem[], index: number) => {
       if (!items[index]) return
+      output.end()
       // The remembered choice, not the last "Shuffle all".
-      const shuffle = deps.storage.getItem(SHUFFLE_KEY) === 'yes'
+      const shuffle = remembered(SHUFFLE_KEY)
       set({ shuffle })
-      move(start(items, index, shuffle, deps.rng))
+      begin(start(items, index, shuffle, deps.rng))
     },
     /** Shuffles this queue only; the remembered choice stays. */
     shuffleAll: (items: QueueItem[]) => {
       if (!items.length) return
+      output.end()
       set({ shuffle: true })
-      move(startShuffled(items, deps.rng))
+      begin(startShuffled(items, deps.rng))
     },
     play,
-    togglePlay: () => (owns() && !el.paused ? el.pause() : play()),
+    togglePlay: () => (output.loaded() && !output.media.paused ? api.pause() : play()),
     /** Pauses the queue, for another player that starts. */
-    pause: () => owns() && el.pause(),
+    pause: () => {
+      output.end()
+      if (output.loaded()) output.media.pause()
+    },
     next: () => {
+      output.end()
       const after = state.queue && next(state.queue)
       if (after) move(after)
     },
     previous: () => {
+      output.end()
       if (!state.queue) return
-      const back = previous(state.queue, owns() ? el.currentTime : 0)
+      const back = previous(state.queue, output.loaded() ? output.heard() : 0)
       if (back.restart) load()
       else move(back.queue)
     },
-    seek: (fraction: number) => {
-      if (!owns() || !el.duration) return
-      el.currentTime = fraction * el.duration
-      void el.play().catch(() => undefined)
-    },
+    seek: (fraction: number) => output.seek(fraction, load),
     toggleShuffle: () => {
+      output.settle()
       const shuffle = !state.shuffle
       deps.storage.setItem(SHUFFLE_KEY, shuffle ? 'yes' : 'no')
       set({ shuffle, queue: state.queue && toggleShuffle(state.queue, deps.rng) })
+      output.tick()
+    },
+    toggleAutoMix: () => {
+      if (state.autoMix === undefined) return
+      const autoMix = !state.autoMix
+      deps.storage.setItem(AUTO_MIX_KEY, autoMix ? 'yes' : 'no')
+      set({ autoMix })
+      if (!autoMix) output.off()
+      else if (state.queue) output.adopt(item().path, item().length)
     },
     /** The library was switched: nothing stays queued. */
     stop: () => {
-      if (owns()) {
-        el.pause()
-        el.removeAttribute('src')
-        el.load()
-      }
-      release()
-      lost = false
+      output.stop()
+      recovery.forget()
       known = null
-      set({ queue: null, cover: null })
+      set({ queue: null, playing: false, cover: null })
       if (session) session.metadata = null
     },
   }
 
-  el.addEventListener('play', () => owns() && set({ playing: true }))
-  el.addEventListener('pause', () => owns() && set({ playing: false }))
-  el.addEventListener('playing', () => state.queue && owns() && (state = { ...state, queue: played(state.queue) }))
-  // The phone's element is Sort's too: another source means the queue is no longer playing.
-  const taken = () => ownedSrc !== null && !owns() && release()
-  el.addEventListener('loadstart', taken)
-  el.addEventListener('play', taken)
-  el.addEventListener('ended', () => owns() && advance())
-  el.addEventListener('error', () => {
-    if (!owns() || !state.queue) return
-    const network = el.error?.code === MEDIA_ERR_NETWORK
-    void recovery.failed({ network, at: el.currentTime, playing: !el.paused })
-  })
-  el.addEventListener('loadedmetadata', () => {
-    if (!owns()) return
-    const from = recovery.loaded()
-    if (!from) return
-    el.currentTime = from.at
-    if (from.playing) void el.play().catch(() => undefined)
-  })
-  el.addEventListener('timeupdate', () => owns() && !el.paused && !el.seeking && recovery.played(el.currentTime))
   // A row's player elsewhere starts: only one thing plays at a time.
   deps.doc.addEventListener('play', (event) => event.target !== el && api.pause(), true)
 
-  if (session) bindSession(session, el, api)
+  if (session) bindSession(session, () => output.media.duration, api)
   return api
+}
+
+/** The decks of auto mix. Two decoded tracks are too much for a phone, so only the Mac has them. */
+function makeMix(): Mix {
+  const context = new AudioContext()
+  return { context, decks: [new Deck(context), new Deck(context)], beats: (path) => call<Beat[] | null>('track_beats', { path }) }
 }
 
 let shared: Player | undefined
@@ -235,7 +303,8 @@ let shared: Player | undefined
 /** The one player of the app, made when first needed. */
 export function getPlayer() {
   shared ??= createPlayer({
-    element: onMac ? new Audio() : phoneElement(),
+    // Not Sort's, on the phone either: Sort pauses the queue whenever its own element plays.
+    element: new Audio(),
     url: fileUrl,
     // The phone's list can be stale, so a 404 on the track itself means it left the library.
     gone: async (path) => !onMac && (await fetch(fileUrl(path), { headers: { Range: 'bytes=0-0' } })).status === 404,
@@ -246,6 +315,7 @@ export function getPlayer() {
     doc: document,
     session: 'mediaSession' in navigator ? navigator.mediaSession : undefined,
     metadata: (init) => new MediaMetadata(init),
+    mix: onMac ? makeMix : undefined,
   })
   return shared
 }

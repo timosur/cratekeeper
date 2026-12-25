@@ -23,22 +23,19 @@ export function usePhoneAudio(path: string | undefined) {
     if (!media) return
     recovery.reset()
     media.dataset.library = path?.split('/')[1] ?? ''
-    // While the queue plays on the element, Sort must not empty it.
-    if (path || media.dataset.queue) return
+    if (path) return
     media.removeAttribute('src')
     media.load()
   }, [media, path, recovery])
 
   useEffect(() => {
     if (!media) return
-    // The queue's own recovery handles the element while it plays there.
     const failed = () => {
-      if (!media.getAttribute('src') || media.dataset.queue) return
+      if (!media.getAttribute('src')) return
       const network = media.error?.code === MediaError.MEDIA_ERR_NETWORK
       void recovery.failed({ network, at: media.currentTime, playing: !media.paused })
     }
     const loaded = () => {
-      if (media.dataset.queue) return
       const from = recovery.loaded()
       if (!from) return
       media.currentTime = from.at

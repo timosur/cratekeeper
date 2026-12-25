@@ -12,7 +12,8 @@ import styles from './NowPlaying.module.css'
 /** The queue's track with its controls, under every screen while a queue exists. */
 export function NowPlaying({ library, setStatus }: { library: LibraryTrack[] | null; setStatus: SetStatus }) {
   const player = getPlayer()
-  const { queue, playing, shuffle, cover } = useSyncExternalStore(player.subscribe, player.getState)
+  const state = useSyncExternalStore(player.subscribe, player.getState)
+  const { queue, cover } = state
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const playedRef = useRef<HTMLDivElement | null>(null)
   const [bands, setBands] = useState<Uint8Array>(new Uint8Array())
@@ -57,7 +58,7 @@ export function NowPlaying({ library, setStatus }: { library: LibraryTrack[] | n
     return () => media.removeEventListener('timeupdate', update)
   }, [player, path])
 
-  if (!track || !showsBar({ queue, playing, shuffle, cover })) return null
+  if (!track || !showsBar(state)) return null
   return (
     <section className={styles.bar} aria-label="Now playing">
       <CoverImage src={cover} className={styles.cover} />
@@ -66,7 +67,7 @@ export function NowPlaying({ library, setStatus }: { library: LibraryTrack[] | n
         <span>{track.artist}</span>
       </div>
       <div className={styles.buttons}>
-        {barButtons(player, { queue, playing, shuffle, cover }).map((button) => (
+        {barButtons(player, state).map((button) => (
           <button key={button.name} type="button" className={button.primary ? 'primary' : 'ghost'} aria-pressed={button.pressed} onClick={button.click}>
             {button.name}
           </button>

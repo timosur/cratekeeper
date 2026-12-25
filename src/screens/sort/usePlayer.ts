@@ -95,6 +95,14 @@ export function usePlayer(selectedTrack: TrackInfo | undefined, pageRef: RefObje
     // oxlint-disable-next-line react/exhaustive-deps -- a rescan makes new track objects; only another file may restart playback
   }, [selectedTrack?.path])
 
+  // The other way round: the queue starting from its bar or the lock screen pauses Sort.
+  useEffect(() => {
+    const queue = getPlayer().media
+    const pause = () => wsRef.current?.pause()
+    queue.addEventListener('play', pause)
+    return () => queue.removeEventListener('play', pause)
+  }, [])
+
   useEffect(() => {
     setBands(null)
     if (playedRef.current) playedRef.current.style.width = '0'

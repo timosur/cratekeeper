@@ -25,6 +25,8 @@ macOS app (Tauri 2: Rust in `src-tauri/`, React in `src/`) that sorts a DJ's mus
 | Library folder, genres, incoming / what the screens list | `src-tauri/src/library.rs` / `src-tauri/src/scan.rs` |
 | Moves, trash, sorting, resolving a duplicate, undo / tags and ratings | `src-tauri/src/moves.rs` / `src-tauri/src/tags.rs` |
 | Release years from MusicBrainz / waveform overview | `src-tauri/src/release_year.rs` / `src-tauri/src/waveform.rs` |
+| Auto mix: rekordbox's beat grid of a track / finding a file's row in rekordbox's library (also for stickers) | `src-tauri/src/beats.rs` |
+| Auto mix: when, how long and how fast to blend / a decoded track that plays like an audio element / loading, scheduling and ending a blend / whether the queue plays on the element or on the decks, with tests (the player's in `player.test.ts`) | `src/library/autoMix.ts` / `deck.ts` / `blend.ts` / `output.ts` in the same folder (`fakeAudio.ts`: their tests' AudioContext) |
 | rekordbox: what is exported / XML / `master.db` | `src-tauri/src/export/mod.rs` / `xml.rs` / `db.rs` in the same folder |
 | Vinyl: Discogs, drafts and IDs, snippets, recording, finishing, records, stickers | one file each in `src-tauri/src/vinyl/` |
 | Get music: the Spotify playlist / Bandcamp lookup / vinyl offers on Discogs / Add files | `src-tauri/src/intake/spotify.rs` / `bandcamp.rs` / `vinyl_offers.rs` / `files.rs` in the same folder |

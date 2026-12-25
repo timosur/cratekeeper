@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { start, current, next } from '../../library/queue.ts'
-import { emptyText, genreCards, groupByGenre, queueFrom, recentlyAdded, shownEntries, withFolders, type LibraryTrack } from './libraryViews.ts'
+import { emptyText, genreCards, groupByGenre, queueFrom, recentlyAdded, shownEntries, toQueueItem, withFolders, type LibraryTrack } from './libraryViews.ts'
 
 const track = (name: string, location: string, created = 0, artist = ''): LibraryTrack => ({ location, track: { path: `/m/${location}/${name}.mp3`, file_name: `${name}.mp3`, artist, rating: 0, created_epoch: created } })
 const entries = (...list: LibraryTrack[]) => list.map((entry) => withFolders(entry, true))
@@ -60,4 +60,9 @@ void test('the playlists view shows no genre cards', () => {
   assert.equal(genreCards('genre', byGenre).length, 1)
   assert.equal(genreCards('playlists', byGenre).length, 0)
   assert.equal(genreCards('recent', byGenre).length, 0)
+})
+
+void test("a queued track carries its length, which auto mix needs to know before it is decoded", () => {
+  const entry = track('A', 'Techno/2024')
+  assert.equal(toQueueItem({ ...entry, track: { ...entry.track, duration_seconds: 312 } }).length, 312)
 })

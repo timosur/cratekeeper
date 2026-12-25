@@ -1243,6 +1243,7 @@ mod tests {
         "card_plan",
         "card_sync",
         "add_files",
+        "track_beats",
         "vinyl_set_token",
         "vinyl_clear_token",
         "vinyl_records",

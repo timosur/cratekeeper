@@ -1,4 +1,5 @@
 mod backup;
+mod beats;
 mod card;
 mod export;
 mod intake;
@@ -52,6 +53,7 @@ pub fn run() {
             scan::library_mp3s,
             tags::set_track_rating,
             waveform::track_waveform,
+            beats::track_beats,
             playlists::playlists_load,
             playlists::playlists_save,
             tags::track_cover,

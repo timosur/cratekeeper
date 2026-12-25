@@ -1,5 +1,6 @@
 //! The finished vinyls in the library.
 
+use crate::beats::{by_file, file_id, open_library};
 use crate::library::INCOMING_CANDIDATES;
 use crate::moves::{lock_files, unique_candidate};
 use crate::tags::file_stars;
@@ -9,7 +10,6 @@ use lofty::file::TaggedFileExt;
 use lofty::prelude::ItemKey;
 use serde::Serialize;
 use std::fs;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 #[derive(Serialize, Debug)]
@@ -184,9 +184,8 @@ pub(crate) fn fill_from_rekordbox(
     records: &mut [VinylRecord],
     location: rbl_db::LibraryLocation,
 ) -> Result<(), String> {
-    let library =
-        rbl_db::Library::open(location, rbl_db::OpenMode::ReadOnly).map_err(|e| e.to_string())?;
-    let analysed: std::collections::HashMap<String, (i64, String)> = library
+    let library = open_library(location)?;
+    let analysed: Vec<(String, (i64, String))> = library
         .connection()
         .prepare(
             "SELECT c.FolderPath, COALESCE(c.BPM, 0), COALESCE(k.ScaleName, '')
@@ -198,12 +197,7 @@ pub(crate) fn fill_from_rekordbox(
                 .collect::<Result<_, _>>()
         })
         .map_err(|e| e.to_string())?;
-    // Keyed by the file itself: rekordbox may spell the path differently (drive prefix, composed umlauts).
-    let file_id = |path: &str| fs::metadata(path).ok().map(|m| (m.dev(), m.ino()));
-    let analysed: std::collections::HashMap<_, _> = analysed
-        .into_iter()
-        .filter_map(|(path, found)| Some((file_id(&library.real_folder_path(&path))?, found)))
-        .collect();
+    let analysed: std::collections::HashMap<_, _> = by_file(&library, analysed).collect();
     for track in records.iter_mut().flat_map(|record| &mut record.tracks) {
         let Some((bpm_x100, key)) = file_id(&track.path).and_then(|id| analysed.get(&id)) else {
             continue;
