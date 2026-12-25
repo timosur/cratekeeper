@@ -54,7 +54,7 @@ Untrusted: Spotify, Bandcamp, Discogs and MusicBrainz responses, pasted URLs, au
 
 ## Making a change
 
-- New features, and anything that changes how files, tags or `master.db` are written: `/opsx:propose` → `/implement-change <name>` → try it in the app → `/complete-change <name>`.
+- New features, and anything that changes how files, tags or `master.db` are written: `/opsx:propose` → `/implement-change <name>` (runs on its own and opens the pull request) → try it in the app → merge.
 - Small bug fix: branch, regression test, `/code-review`, pull request.
 - Typo, styling, docs: commit directly.
 
