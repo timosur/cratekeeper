@@ -1,13 +1,22 @@
 # Cratekeeper
 
-Keyboard-first macOS app for DJs who play both digital and vinyl:
+Keyboard-first macOS app for DJs who play both digital and vinyl. It sorts new music into genre folders, keeps your records in the same library and writes everything to rekordbox. Your files stay ordinary files in ordinary folders, and nothing is deleted for good: removed tracks go to a trash folder.
 
-- **Sort** new tracks from `00 New` (or `00_NEW_IN`) into `Genre/Year` folders and file them into your rekordbox library as a Genre folder with one playlist per year. A second library, **Commercial**, does the same for wedding and party music with plain `Genre` folders.
-- **Add vinyl**: look up a record on Discogs and turn each track into a short MP3 snippet tagged with the record's ID (`[VINYL 000123-A1]`), so your vinyls are sorted the same way and you can find the record on the shelf straight from the CDJ.
+![A tour of Cratekeeper: Library, playlists, sorting a track with one key, duplicates, missing ratings, adding a vinyl, the vinyl collection, stickers, Get music, DJ sets, settings and the export to rekordbox](docs/tour.gif)
 
-Cratekeeper was called Genre Sorter up to v0.5.0.
+| | |
+|---|---|
+| **[Sort](#features)** | Listen to new tracks, rate them and file each into `Genre/Year` with one key. A second library, **Commercial**, does the same for wedding and party music with plain `Genre` folders. |
+| **[Library](#features)** | Browse, filter, rate and play what you have sorted, make playlists, and let **Auto mix** blend one track into the next. |
+| **[Clean up](#features)** | Find duplicates and tracks without a rating. |
+| **[Vinyl](#add-vinyl)** | Look up a record on Discogs and record a snippet of each track, tagged with the record's number (`[VINYL 000123-A1]`), so you find it on the shelf straight from the CDJ. [Print stickers](#print-stickers) for the sleeves. |
+| **[Get music](#get-music)** | See which tracks of a Spotify playlist you lack and where to buy them, as files or on vinyl. |
+| **[DJ sets](#dj-sets)** | File your recorded sets by date, with track lists you can click. |
+| **[Phone](#phone-access)** | Do most of this from your phone's browser while the files stay on the Mac. |
+| **[rekordbox](#write-to-rekordbox-db)** | Write a folder per genre with a playlist per year straight into rekordbox's library, or export XML. |
+| **[Copies](#back-up-to-a-nas)** | Back up to a NAS, and keep an [SD card](#sync-to-sd-card) for an offline player up to date. |
 
-![Cratekeeper: incoming tracks on the left, the loaded track with BPM, key, time and target year in the middle, colour-coded genre pads below, track info on the right](docs/screenshot.png)
+There is also a list of all [hotkeys](#hotkeys). Cratekeeper was called Genre Sorter up to v0.5.0.
 
 ## Install
 
@@ -292,7 +301,7 @@ How it works:
 
 Finished vinyls are just these MP3 files; there is no separate database. The **Vinyls** screen (`⌘5`) reads them from the library, groups them by record ID and shows where each track is sorted. **Delete record** moves all of a record's tracks to `_BACKUP_ORGANIZE/_TRASH`, like Delete in Sort. Trashed tracks no longer count as "already added", but their record ID is never handed out again, since it may already be on a sticker.
 
-**Delete draft** moves the draft with its audio to `_BACKUP_ORGANIZE/_TRASH/draft-000123` (with a number if that name is taken). A change is never saved over a newer one: if the draft was changed since you opened it, nothing is saved and the app says "This draft was changed on another device. Open it again." A draft that was finished or deleted meanwhile is not created again; the app says "This draft no longer exists." If that happens on another device while the draft is open, it stays open with what you typed until you close it. After a save that failed, **Finish** saves again first and finishes only if that save works; otherwise it says why. A snippet is saved only for the track it was cut for: if another device removed or moved that track meanwhile, so that another position is in its place, nothing is saved and the app says the draft was changed; two tracks with the same or an empty position can't be told apart. A title or artist corrected elsewhere doesn't stop it. When a whole recording or download can't be saved as a snippet, for whatever reason, the message says where its audio still is, unless the draft no longer exists. **Finish** moves such audio, every `source-…` file left in the draft's folder, to `_BACKUP_ORGANIZE/_TRASH/draft-000123` (with a number if that name is taken) before it removes the draft; if that fails, nothing is finished.
+**Delete draft** moves the draft with its audio to `_BACKUP_ORGANIZE/_TRASH/draft-000123` (with a number if that name is taken). A change is never saved over a newer one: if the draft was changed since you opened it, nothing is saved and the app says "This draft was changed on another device. Open it again." A draft that was finished or deleted meanwhile is not created again; the app says "This draft no longer exists." If that happens on another device while the draft is open, it stays open with what you typed until you close it. After a save that failed, **Finish** saves again first and finishes only if that save works; otherwise it says why. A snippet is saved only for the track it was cut for: if another device removed or moved that track meanwhile, so that another position is in its place, nothing is saved and the app says the draft was changed; two tracks with the same or an empty position can't be told apart. A title or artist corrected elsewhere doesn't stop it. When a whole recording can't be saved as a snippet, for whatever reason, the message says where its audio still is, unless the draft no longer exists. **Finish** moves such audio, every `source-…` file left in the draft's folder, to `_BACKUP_ORGANIZE/_TRASH/draft-000123` (with a number if that name is taken) before it removes the draft; if that fails, nothing is finished.
 
 Drafts survive restarts. The list is read again when you return to the window, so snippets another program put into a draft show up; close and open a draft that was open meanwhile. Each draft is a folder `<library root>/_VINYL/drafts/<id>/` with a `draft.json` and the cut snippets:
 
@@ -376,16 +385,19 @@ Build the app and install it into `/Applications`:
 npm run export:app
 ```
 
+### The tour above
+
+`npm run tour` makes `docs/tour.gif` again. It opens the app's real screens with a made-up library (`src/tour/`), so no picture shows your own music, and needs `ffmpeg` and Apple's command line tools. If a screen asks for something the made-up library doesn't have, it stops and says what to add.
+
 ## Releasing
 
-Push a version tag; the `release` workflow builds the app for Apple Silicon and Intel and publishes the `.dmg` files as a GitHub Release:
+On `main`, with everything committed and pushed:
 
 ```bash
-git tag v0.2.0
-git push origin v0.2.0
+npm run release 0.7.0
 ```
 
-Set the same version in `src-tauri/tauri.conf.json` first; it is used in the file names.
+It sets the version, makes the tour in this README again, commits both, pushes `main` (which runs all checks) and then pushes the tag `v0.7.0`. The `release` workflow builds the app for Apple Silicon and Intel and publishes the `.dmg` files as a GitHub Release.
 
 ## License
 

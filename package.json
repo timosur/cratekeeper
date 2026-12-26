@@ -13,6 +13,8 @@
     "check": "npm run build && npm run lint && npm test && npm run check:rust",
     "check:rust": "cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && RBXPORT_TEST=1 cargo test",
     "preview": "vite preview",
+    "tour": "node scripts/tour.ts",
+    "release": "sh scripts/release.sh",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
     "export:app": "tauri build --bundles app && rm -rf \"/Applications/Genre Sorter.app\" \"/Applications/Cratekeeper.app\" && ditto src-tauri/target/release/bundle/macos/Cratekeeper.app /Applications/Cratekeeper.app"

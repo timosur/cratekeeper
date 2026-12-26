@@ -44,6 +44,8 @@ macOS app (Tauri 2: Rust in `src-tauri/`, React in `src/`) that sorts a DJ's mus
 | How the screens reach the app: the one module / the window's version, the only Tauri imports | `src/shared/backend.ts` / `src/shared/tauriBackend.ts` |
 | Sort on the phone: list and tags behind buttons, the thumb's bar / one file action at a time | `src/screens/sort/PhoneSort.tsx` / `oneAtATime.ts` in the same folder |
 | The Sort screen's audio on the phone / what it does when the audio fails, with tests | `src/screens/sort/usePhoneAudio.ts`, `phoneElement.ts` / `audioRecovery.ts` in the same folder |
+| The tour in the README: its steps / the made-up library / taking the pictures and making the GIF | `src/tour/main.tsx` / `src/tour/demo.ts` / `scripts/tour.ts`, `scripts/tour.swift` |
+| Releasing a version | `scripts/release.sh` |
 | Phone card's state in the window / showing what a phone did | `src/library/phone.ts` / `showPhoneChange` in `src/library/libraryActions.ts` |
 | The lock around moves, ratings, undo, exports and finishing or deleting a vinyl; Add files and a phone's files take it only to pick a free name and rename (`add_copy`) | `lock_files` in `src-tauri/src/moves.rs`; changes to a draft take `lock_drafts` in `src-tauri/src/vinyl/drafts.rs`, after it |
 
@@ -71,6 +73,7 @@ Backend: `src-tauri/src/lib.rs` only registers the commands; each module holds i
 - Rust commands return `Result<_, String>` with a message the user can act on. No `unwrap`, `expect` or panic on input or I/O outside tests.
 - A bug fix gets a regression test that fails without the fix. Tests are named after the behavior they assert.
 - `README.md` is the user documentation: update it in the same change as the behavior. Describe only what is built.
+- A screen that calls a new command on opening, or a new screen: add it to the tour (`src/tour/`) and run `npm run tour`.
 - Prefer the simplest solution. No new dependency for a few lines of code.
 
 ## Threat model

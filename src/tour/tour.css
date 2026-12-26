@@ -1,0 +1,26 @@
+/* The caption gets a strip of its own above the app, so it covers nothing. */
+:root {
+  --caption: 64px;
+}
+
+#caption {
+  height: var(--caption);
+  margin: 0;
+  display: grid;
+  place-items: center;
+  background: var(--deck-blue);
+  color: #fff;
+  font-size: 24px;
+  font-weight: 600;
+}
+
+/* Not the message box beside it. */
+#root > :first-child {
+  height: calc(100vh - var(--caption));
+}
+
+/* A still can't show a transition halfway. */
+* {
+  transition: none !important;
+  animation: none !important;
+}
