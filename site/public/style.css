@@ -659,12 +659,6 @@ figcaption {
   color: var(--ink);
 }
 
-/* Still to be filled in. */
-mark {
-  background: #f4d23c;
-  color: #000;
-}
-
 @media (max-width: 900px) {
   :root {
     --section: 72px;
