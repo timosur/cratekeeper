@@ -15,11 +15,15 @@ export const TRACKS = [
 ]
 
 /** The pad a key press is for, or null when the press belongs to the browser or to a text field. */
-export function padOfKey({ key, metaKey, ctrlKey, altKey, shiftKey, repeat, target }) {
-  if (metaKey || ctrlKey || altKey || shiftKey || repeat) return null
+export function padOfKey({ key, metaKey, ctrlKey, altKey, repeat, target }) {
+  // Shift is let through: on a French keyboard it is how a digit is typed.
+  if (metaKey || ctrlKey || altKey || repeat) return null
   if (target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName)) return null
   return /^[1-6]$/.test(key) ? Number(key) - 1 : null
 }
+
+/** Whether any of an element with this place in the window can be seen. */
+export const onScreen = ({ top, bottom }, windowHeight) => bottom > 0 && top < windowHeight
 
 /** Some records are filed already, so that the crate looks used. */
 export const createCrates = () => ({ loaded: 0, filed: [3, 2, 5, 1, 4, 6] })
@@ -50,6 +54,7 @@ export function bands(title, columns = 400) {
 // rekordbox's colours for low, low with mid, and all three.
 const BAND_COLOURS = ['#0055e1', '#b4690a', '#f5ebd7']
 const SPINES_SHOWN = 14
+const SPINE_HEIGHTS = [44, 40, 36, 40, 42]
 
 function drawWave(canvas, columns) {
   const ratio = window.devicePixelRatio || 1
@@ -83,8 +88,11 @@ function start(root) {
     drawWave(canvas, bands(track.title))
   }
 
+  // Set once per spine: a full crate drops its oldest, and the others must not change.
+  let made = 0
   const addSpine = (pad) => {
     const spine = document.createElement('i')
+    spine.style.height = `${SPINE_HEIGHTS[made++ % SPINE_HEIGHTS.length]}px`
     stacks[pad].append(spine)
     if (stacks[pad].children.length > SPINES_SHOWN) stacks[pad].firstElementChild.remove()
     counts[pad].textContent = crates.filed[pad]
@@ -113,7 +121,8 @@ function start(root) {
   root.querySelector('.hint').hidden = false
   window.addEventListener('keydown', (event) => {
     const pad = padOfKey(event)
-    if (pad === null) return
+    // A number pressed while reading further down is not for the sorter.
+    if (pad === null || !onScreen(root.getBoundingClientRect(), window.innerHeight)) return
     event.preventDefault()
     file(pad)
   })

@@ -33,6 +33,7 @@ const click = async (name: string) =>
   ).click()
 const text = (part: string) => until(`"${part}"`, () => document.body.innerText.includes(part))
 
+// The web page's pictures are steps 02 and 06 by position (scripts/tour.ts): a step inserted before them moves them.
 const STEPS: [caption: string, act: () => Promise<unknown>][] = [
   [
     'Library: browse, play and rate everything you have sorted',

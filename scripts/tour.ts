@@ -9,12 +9,13 @@ import { createServer } from 'vite'
 const run = promisify(execFile)
 const SECONDS_PER_STEP = 3
 // The page's pictures are a step's screen without the caption above it, the top 64 of its 964 points.
-const screen = 'crop=iw:ih*900/964:0:ih-oh'
+const screen = (height = 900) => `crop=iw:ih*${height}/964:0:ih*64/964`
 const PAGE_PICTURES = [
-  ['02.png', `${screen},scale=1920:-1:flags=lanczos`, 'site/public/sort.webp'],
-  ['06.png', `${screen},scale=1920:-1:flags=lanczos`, 'site/public/vinyl.webp'],
+  ['02.png', `${screen()},scale=1920:-1:flags=lanczos`, 'site/public/sort.webp'],
+  // Ends below the draft's card: the rest of the window is empty.
+  ['06.png', `${screen(792)},scale=1920:-1:flags=lanczos`, 'site/public/vinyl.webp'],
   // What a link to the page shows when it is shared.
-  ['02.png', `${screen},scale=1200:-1:flags=lanczos,crop=1200:630:0:0`, 'site/public/og.png'],
+  ['02.png', `${screen()},scale=1200:-1:flags=lanczos,crop=1200:630:0:0`, 'site/public/og.png'],
 ] as const
 
 const pictures = await mkdtemp(join(tmpdir(), 'cratekeeper-tour-'))

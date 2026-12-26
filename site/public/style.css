@@ -16,6 +16,7 @@
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --radius-s: 4px;
   --radius-m: 6px;
+  --section: 96px; /* the air above a section */
   color-scheme: dark;
 
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "Helvetica Neue", sans-serif;
@@ -180,12 +181,6 @@ footer nav {
   align-items: center;
   gap: 56px;
   padding-top: 48px;
-}
-
-.lead {
-  margin-top: 24px;
-  max-width: 34em;
-  color: var(--ink-dim);
 }
 
 .buttons {
@@ -357,28 +352,22 @@ footer nav {
 }
 
 /* rekordbox's hot-cue colours, as on the app's genre pads: they name the slot, on a pad and on its divider. */
-.pads > :nth-child(1),
-.crate > :nth-child(1) {
+:is(.pads, .crate) > :nth-child(1) {
   --cue: #f870b6;
 }
-.pads > :nth-child(2),
-.crate > :nth-child(2) {
+:is(.pads, .crate) > :nth-child(2) {
   --cue: #ff4d5e;
 }
-.pads > :nth-child(3),
-.crate > :nth-child(3) {
+:is(.pads, .crate) > :nth-child(3) {
   --cue: #ff9a3c;
 }
-.pads > :nth-child(4),
-.crate > :nth-child(4) {
+:is(.pads, .crate) > :nth-child(4) {
   --cue: #f4d23c;
 }
-.pads > :nth-child(5),
-.crate > :nth-child(5) {
+:is(.pads, .crate) > :nth-child(5) {
   --cue: #45d483;
 }
-.pads > :nth-child(6),
-.crate > :nth-child(6) {
+:is(.pads, .crate) > :nth-child(6) {
   --cue: #2fd2d6;
 }
 
@@ -427,7 +416,6 @@ footer nav {
 
 .crate {
   margin-top: 16px;
-  padding: 0;
   list-style: none;
 }
 
@@ -501,7 +489,7 @@ footer nav {
 .rest,
 .files,
 .install {
-  margin-top: 128px;
+  margin-top: var(--section);
 }
 
 .shot {
@@ -524,11 +512,16 @@ footer nav {
   margin-top: 32px;
 }
 
+.lead,
 .beside p,
 .files p,
 .vinyl-text p {
   max-width: 34em;
   color: var(--ink-dim);
+}
+
+.lead {
+  margin-top: 24px;
 }
 
 .beside code {
@@ -539,7 +532,8 @@ footer nav {
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
   align-items: center;
-  gap: 48px 56px;
+  align-content: center;
+  gap: 32px 56px;
 }
 
 .vinyl-text p {
@@ -547,13 +541,13 @@ footer nav {
 }
 
 .vinyl .shot {
-  grid-column: 1 / -1;
+  grid-area: 1 / 2 / span 2;
 }
 
-/* The sticker at its real shape, 97 × 42.3 mm, set as the app prints it: 9 pt on 97 mm. */
+/* The sticker at its real shape, 97 × 42.3 mm. As the app does, the type is small enough that no line
+   wraps: 8 pt on 97 mm. */
 .sticker-figure {
   container-type: inline-size;
-  justify-self: end;
   width: 100%;
   max-width: 520px;
 }
@@ -566,12 +560,8 @@ footer nav {
   background: var(--sleeve);
   color: #000;
   font-family: "Helvetica Neue", Helvetica, sans-serif;
-  font-size: 3.27cqw;
+  font-size: 2.9cqw;
   line-height: 1.25;
-}
-
-.sticker p {
-  text-wrap: wrap;
 }
 
 .sticker p:first-child {
@@ -594,7 +584,7 @@ figcaption {
 }
 
 .rest dl div {
-  padding: 16px 0 24px;
+  padding: 16px 0;
   border-top: 1px solid var(--hairline-strong);
 }
 
@@ -608,15 +598,9 @@ figcaption {
   color: var(--ink-dim);
 }
 
-.files {
-  padding: 48px 0;
-  border-top: 1px solid var(--hairline);
-  border-bottom: 1px solid var(--hairline);
-}
-
 .install {
   max-width: 680px;
-  margin-bottom: 128px;
+  margin-bottom: var(--section);
 }
 
 .install h2 {
@@ -639,6 +623,10 @@ figcaption {
 }
 
 @media (max-width: 900px) {
+  :root {
+    --section: 72px;
+  }
+
   .hero,
   .beside,
   .files,
@@ -651,24 +639,21 @@ figcaption {
     padding-top: 40px;
   }
 
-  .sorting,
-  .vinyl,
-  .rest,
-  .files,
-  .install {
-    margin-top: 96px;
-  }
-
-  .install {
-    margin-bottom: 96px;
-  }
-
-  .sticker-figure {
-    justify-self: start;
+  .vinyl .shot {
+    grid-area: auto;
   }
 }
 
 @media (max-width: 600px) {
+  :root {
+    --section: 56px;
+  }
+
+  /* A filed message takes two lines here: reserved, so that nothing moves. */
+  .said {
+    min-height: 3.1em;
+  }
+
   .wrap {
     padding: 0 16px;
   }
@@ -694,7 +679,7 @@ figcaption {
 
   .vinyl .shot {
     aspect-ratio: 1;
-    object-position: 18% 0;
+    object-position: 14% 0;
   }
 
   .sorter {
@@ -703,18 +688,6 @@ figcaption {
 
   .rest dl {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .sorting,
-  .vinyl,
-  .rest,
-  .files,
-  .install {
-    margin-top: 80px;
-  }
-
-  .install {
-    margin-bottom: 80px;
   }
 }
 

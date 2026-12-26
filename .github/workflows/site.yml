@@ -13,6 +13,11 @@ on:
 permissions:
   contents: read
 
+# One run at a time per branch. A newer push replaces a pull request's run; a run on main finishes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   IMAGE: ghcr.io/${{ github.repository }}/site
   # A pull request from a fork gets no write access, so it only builds.
