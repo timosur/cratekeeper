@@ -33,6 +33,7 @@ macOS app (Tauri 2: Rust in `src-tauri/`, React in `src/`) that sorts a DJ's mus
 | rekordbox: what is exported / XML / `master.db` | `src-tauri/src/export/mod.rs` / `xml.rs` / `db.rs` in the same folder |
 | Vinyl: Discogs, drafts and IDs, snippets, recording, finishing, records, stickers | one file each in `src-tauri/src/vinyl/` |
 | Get music: the Spotify playlist / Bandcamp lookup / vinyl offers on Discogs / Add files | `src-tauri/src/intake/spotify.rs` / `bandcamp.rs` / `vinyl_offers.rs` / `files.rs` in the same folder |
+| The page at cratekeeper.eu: hand-written, no build step; its sorter demo, with tests / image / pictures made by `npm run tour` | `site/public/`, `site/sorter.test.js` / `site/Dockerfile`, `site/nginx.conf`, `.github/workflows/site.yml` / `scripts/tour.ts` |
 | NAS backup | `src-tauri/src/backup.rs` |
 | Phone access: server, limits, commands and who gets in / pairing / a code for the shell / serving the page | `src-tauri/src/phone/mod.rs` / `pairing.rs` / `shell.rs` / `page.rs` in the same folder |
 | Phone access: what a phone may ask for / each call runs once, and its result | `src-tauri/src/phone/calls.rs` / `results.rs` in the same folder |
@@ -44,7 +45,7 @@ macOS app (Tauri 2: Rust in `src-tauri/`, React in `src/`) that sorts a DJ's mus
 | How the screens reach the app: the one module / the window's version, the only Tauri imports | `src/shared/backend.ts` / `src/shared/tauriBackend.ts` |
 | Sort on the phone: list and tags behind buttons, the thumb's bar / one file action at a time | `src/screens/sort/PhoneSort.tsx` / `oneAtATime.ts` in the same folder |
 | The Sort screen's audio on the phone / what it does when the audio fails, with tests | `src/screens/sort/usePhoneAudio.ts`, `phoneElement.ts` / `audioRecovery.ts` in the same folder |
-| The tour in the README: its steps / the made-up library / taking the pictures and making the GIF | `src/tour/main.tsx` / `src/tour/demo.ts` / `scripts/tour.ts`, `scripts/tour.swift` |
+| The tour in the README: its steps / the made-up library / taking the pictures, the GIF and the web page's pictures | `src/tour/main.tsx` / `src/tour/demo.ts` / `scripts/tour.ts`, `scripts/tour.swift` |
 | Releasing a version | `scripts/release.sh` |
 | Phone card's state in the window / showing what a phone did | `src/library/phone.ts` / `showPhoneChange` in `src/library/libraryActions.ts` |
 | The lock around moves, ratings, undo, exports and finishing or deleting a vinyl; Add files and a phone's files take it only to pick a free name and rename (`add_copy`) | `lock_files` in `src-tauri/src/moves.rs`; changes to a draft take `lock_drafts` in `src-tauri/src/vinyl/drafts.rs`, after it |
@@ -64,7 +65,7 @@ Backend: `src-tauri/src/lib.rs` only registers the commands; each module holds i
 - Always run Rust tests with `RBXPORT_TEST=1` (`cd src-tauri && RBXPORT_TEST=1 cargo test <name>`). Without it they can write to the real rekordbox library.
 - Snippet tests return early and still pass when `ffmpeg` is missing. Check `command -v ffmpeg` before you count them as run.
 - In `npm run tauri:dev` the phone's page comes from `dist/`: run `npm run build` first, and again after changing it.
-- `npm run tour` makes the README's `docs/tour.gif` again, from the app's screens with a made-up library. It needs `ffmpeg` and Apple's command line tools. `npm run release <version>` on a pushed `main` runs it too, then pushes `main` and the tag, which has GitHub build the app.
+- `npm run tour` makes the README's `docs/tour.gif` and the pictures in `site/public/` again, from the app's screens with a made-up library. It needs `ffmpeg` and Apple's command line tools. `npm run release <version>` on a pushed `main` runs it too, then pushes `main` and the tag, which has GitHub build the app.
 - Never point a test or a trial run at `~/Music` or the real `master.db`: use a temp folder and `rbl_db::fixture`.
 
 ## Rules
@@ -75,6 +76,7 @@ Backend: `src-tauri/src/lib.rs` only registers the commands; each module holds i
 - Rust commands return `Result<_, String>` with a message the user can act on. No `unwrap`, `expect` or panic on input or I/O outside tests.
 - A bug fix gets a regression test that fails without the fix. Tests are named after the behavior they assert.
 - `docs/guide.md` is the user documentation: update it in the same change as the behavior. Describe only what is built, and only what a user has to know to use it or to avoid losing something; edge cases and exact messages belong in `openspec/specs/`. `README.md` stays short: what the app is, installing, starting. Details never go there.
+- The page in `site/` only claims what the app does, and loads nothing from other servers.
 - A screen that calls a new command on opening, or a new screen: add it to the tour (`src/tour/`) and run `npm run tour`.
 - Prefer the simplest solution. No new dependency for a few lines of code.
 

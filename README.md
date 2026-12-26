@@ -2,6 +2,8 @@
 
 A macOS app for DJs who play both digital and vinyl. It sorts new music into genre folders with a few keys, keeps your records in the same library, and writes it all to rekordbox.
 
+**[cratekeeper.eu](https://cratekeeper.eu)**
+
 ![A tour of Cratekeeper: Library, playlists, sorting a track with one key, duplicates, missing ratings, adding a vinyl, the vinyl collection, stickers, Get music, DJ sets, settings and the export to rekordbox](docs/tour.gif)
 
 - **Sort** new tracks: listen, rate, press a number, and the file is in its `Genre/Year` folder.
