@@ -20,6 +20,10 @@ test('a digit typed with Shift, as on a French keyboard, picks its pad', () => {
   assert.equal(press('1', { shiftKey: true }), 0)
 })
 
+test('a number still picks its pad after a track was chosen in the list below, which has no text field', () => {
+  assert.equal(press('3', { target: { tagName: 'INPUT', type: 'radio' } }), 2)
+})
+
 test('the sorter is on screen while any of it is inside the window', () => {
   assert.equal(onScreen({ top: 100, bottom: 700 }, 800), true)
   assert.equal(onScreen({ top: -500, bottom: 100 }, 800), true)
@@ -32,7 +36,7 @@ test('filing puts the loaded track into the crate, tells which it was and loads 
   const before = crates.filed[2]
   assert.deepEqual(fileNext(crates, 2), { title: 'Copper Sky', genre: 'Deep House', year: 2024 })
   assert.equal(crates.filed[2], before + 1)
-  assert.equal(TRACKS[crates.loaded].title, 'Night Ferry (Dub)')
+  assert.equal(TRACKS[crates.loaded].title, '[VINYL 000014-A1] Low Water')
 })
 
 test('after the last track the first one is loaded again', () => {

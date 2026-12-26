@@ -3,15 +3,15 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Cratekeeper: sort your crate with one key</title>
-    <meta name="description" content="Cratekeeper is a free Mac app for DJs. It files new music by genre and year, keeps your vinyl in the same library, and writes it all to rekordbox." />
+    <title>Cratekeeper: files and vinyl in one crate</title>
+    <meta name="description" content="Cratekeeper is a free Mac app for DJs. Sort new music with one key, and find your records on the CDJ, right next to your files." />
     <link rel="canonical" href="https://cratekeeper.eu/en/" />
     <link rel="alternate" hreflang="de" href="https://cratekeeper.eu/de/" />
     <link rel="alternate" hreflang="en" href="https://cratekeeper.eu/en/" />
     <link rel="alternate" hreflang="x-default" href="https://cratekeeper.eu/" />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://cratekeeper.eu/en/" />
-    <meta property="og:title" content="Cratekeeper: sort your crate with one key" />
+    <meta property="og:title" content="Cratekeeper: files and vinyl in one crate" />
     <meta property="og:description" content="A free Mac app for DJs who play files and vinyl." />
     <meta property="og:image" content="https://cratekeeper.eu/og.png" />
     <meta property="og:image:width" content="1200" />
@@ -51,8 +51,8 @@
     <main class="wrap">
       <div class="hero">
         <div class="pitch">
-          <h1>Sort your crate with one key.</h1>
-          <p class="lead">Cratekeeper is a free Mac app for DJs. It files new music by genre and year, keeps your vinyl in the same library, and writes it all to rekordbox.</p>
+          <h1>Files and vinyl. One crate.</h1>
+          <p class="lead">Cratekeeper is a free Mac app for DJs. It files new music with one key and puts your records in the same library, so you find both on the CDJ.</p>
           <p class="buttons">
             <a class="button primary" href="https://github.com/timosur/cratekeeper/releases/latest">Download for Mac</a>
             <a class="button" href="https://github.com/timosur/cratekeeper">Source on GitHub</a>
@@ -94,28 +94,50 @@
         </section>
       </div>
 
+      <section class="booth">
+        <div class="beside">
+          <h2>See it on the CDJ. Pull the sleeve.</h2>
+          <p>Your records are in rekordbox next to your files, and go on your USB stick with them. While you mix, you browse one list.</p>
+        </div>
+        <div class="mix">
+          <fieldset class="player" aria-label="Track list of a player with made-up tracks, files and records mixed">
+            <legend>Try it: pick a track</legend>
+            <div class="list">
+              <label><input type="radio" name="track" value="file" /><span class="name">Slow Orbit<small>Ina Falk</small></span><span>128</span><span>8A</span></label>
+              <label><input type="radio" name="track" value="v14" checked /><span class="name">[VINYL 000014-A1] Low Water<small>Dockside Trio</small></span><span>120</span><span>5A</span></label>
+              <label><input type="radio" name="track" value="file" /><span class="name">Glasshouse<small>Mira Sand</small></span><span>126</span><span>7A</span></label>
+              <label><input type="radio" name="track" value="v15" /><span class="name">[VINYL 000015-A] Late Checkout<small>Paloma Reyes</small></span><span>122</span><span>3B</span></label>
+              <label><input type="radio" name="track" value="v16" /><span class="name">[VINYL 000016-A1] Signal Fires<small>North Pier</small></span><span>126</span><span>9A</span></label>
+            </div>
+            <div class="listen"><span>Pre-listen</span><i aria-hidden="true"></i></div>
+          </fieldset>
+          <div class="shelf">
+            <div class="sleeve v14"><div class="sticker"><p>000014 - Quayside - Low Water EP</p><p><b>A1 - 5✳ - 5A - 120 - Dub Techno - Dockside Trio - Low Water</b></p><p>A2 - 4✳ - 2B - 125 - Dub Techno - Dockside Trio - Silt</p></div></div>
+            <div class="sleeve v15"><div class="sticker"><p>000015 - Paper Moon - Late Checkout</p><p><b>A - 5✳ - 3B - 122 - House - Paloma Reyes - Late Checkout</b></p><p>B - 3✳ - 6B - 118 - Disco - Paloma Reyes - Room Service</p></div></div>
+            <div class="sleeve v16"><div class="sticker"><p>000016 - Breakwater - Signal Fires EP</p><p><b>A1 - 4✳ - 9A - 126 - Techno - North Pier - Signal Fires</b></p><p>A2 - 3✳ - 4A - 128 - Techno - North Pier - Leeward</p></div></div>
+            <p class="pull"><span class="file">A file. Just play it.</span><span class="v14">Pull <b>000014</b></span><span class="v15">Pull <b>000015</b></span><span class="v16">Pull <b>000016</b></span></p>
+          </div>
+        </div>
+        <ol class="steps">
+          <li><h3>Find</h3><p>Files and records in one list. A record shows its number in the title.</p></li>
+          <li><h3>Pre-listen</h3><p>Every record track has a snippet. Load it and hear in your headphones whether it fits.</p></li>
+          <li><h3>Pull</h3><p>The same number is on the sleeve. No digging, no guessing.</p></li>
+        </ol>
+      </section>
+
       <section class="sorting">
         <img class="shot" src="/sort.webp" width="1920" height="1200" loading="lazy" alt="The Sort screen: the list of new tracks, the loaded track with BPM, key, year, waveform and star rating, and nine genre pads" />
         <div class="beside">
-          <h2>Listen, rate, file.</h2>
-          <p>New tracks wait in one folder. Hear them, give them stars, press a number. The file moves into <code>Genre/Year</code>, and one click turns the folders into rekordbox playlists.</p>
+          <h2>Press a number. Filed.</h2>
+          <p>New tracks wait in one folder. Hear them, give them stars, press a number. The file moves into <code>Genre/Year</code>, and one click turns the folders into rekordbox playlists. Record or download, it works the same.</p>
         </div>
       </section>
 
       <section class="vinyl">
         <div class="vinyl-text">
-          <h2>Your records, on the CDJ.</h2>
-          <p>Look a record up on Discogs and record a snippet of each track. It gets a number, on a sticker for the sleeve and in the title on the CDJ. See the number, pull the record.</p>
+          <h2>How a record gets in.</h2>
+          <p>Look it up on Discogs, record a snippet of each track and print the sticker for the sleeve. From then on it is sorted, rated and played like the rest of your library.</p>
         </div>
-        <figure class="sticker-figure">
-          <div class="sticker">
-            <p>000014 - Quayside - Low Water EP</p>
-            <p>A1 - 5✳ - 5A - 120 - Dub Techno - Dockside Trio - Low Water</p>
-            <p>A2 - 4✳ - 2B - 125 - Dub Techno - Dockside Trio - Silt</p>
-            <p>B1 - 4✳ - 12A - 127 - Deep House - Dockside Trio - Breakwater</p>
-          </div>
-          <figcaption>The sleeve sticker, 97 × 42.3 mm.</figcaption>
-        </figure>
         <img class="shot" src="/vinyl.webp" width="1920" height="1056" loading="lazy" alt="The Add vinyl screen: a draft of a record numbered 000016 with a recorded snippet and its waveform for two of its three tracks" />
       </section>
 
