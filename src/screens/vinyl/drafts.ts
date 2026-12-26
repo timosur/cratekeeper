@@ -39,6 +39,10 @@ export const clock = (seconds?: number | null) => {
 
 export const missingCount = (draft: Draft) => draft.tracks.filter((track) => !track.snippet).length
 
+export const stillNeedSnippet = (missing: number) => (missing === 1 ? '1 track still needs a snippet' : `${missing} tracks still need a snippet`)
+
+export const ofNeedSnippet = (missing: number, total: number) => `${missing} of ${total} ${missing === 1 ? 'needs' : 'need'} a snippet`
+
 /** Whether the filter text is in the draft's ID, release or tracks. */
 export function draftMatches(draft: Draft, filter: string) {
   const query = filter.trim().toLowerCase()
