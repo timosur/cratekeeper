@@ -753,9 +753,15 @@ mod tests {
             .is_none_or(|url| url.ends_with(&format!(":{port}"))));
         assert!(TcpStream::connect(address(port)).is_ok());
 
-        assert!(!configure(&phone, false, "/a").unwrap().on);
-        let refused = TcpStream::connect(address(port)).unwrap_err();
-        assert_eq!(refused.kind(), ErrorKind::ConnectionRefused);
+        // Another test's server can get the freed port at once, so one of a few has to be refused.
+        let refused = (0..5).any(|_| {
+            assert!(configure(&phone, true, "/a").unwrap().on);
+            let port = self::port(&phone);
+            assert!(!configure(&phone, false, "/a").unwrap().on);
+            TcpStream::connect(address(port))
+                .is_err_and(|error| error.kind() == ErrorKind::ConnectionRefused)
+        });
+        assert!(refused, "still listens after it was turned off");
     }
 
     #[test]
