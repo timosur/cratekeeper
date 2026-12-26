@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { clock, draftMatches, missingCount, releaseIdFromUrl, type Draft } from './drafts.ts'
+import { clock, draftMatches, missingCount, ofNeedSnippet, releaseIdFromUrl, stillNeedSnippet, type Draft } from './drafts.ts'
 
 const draft: Draft = {
   id: '000016',
@@ -40,4 +40,11 @@ void test('times are shown to a tenth of a second', () => {
   assert.equal(clock(65.25), '1:05.3')
   assert.equal(clock(-1), '0:00.0')
   assert.equal(clock(null), '')
+})
+
+void test('the count of tracks without a snippet takes the verb of one or several', () => {
+  assert.equal(stillNeedSnippet(1), '1 track still needs a snippet')
+  assert.equal(stillNeedSnippet(2), '2 tracks still need a snippet')
+  assert.equal(ofNeedSnippet(1, 3), '1 of 3 needs a snippet')
+  assert.equal(ofNeedSnippet(2, 3), '2 of 3 need a snippet')
 })

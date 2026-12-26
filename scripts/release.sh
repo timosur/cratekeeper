@@ -1,6 +1,6 @@
 #!/bin/sh
 # Releases a version: npm run release 0.7.0
-# Sets the version, makes the README's tour again, pushes main (which runs all checks) and then the tag,
+# Sets the version, makes the README's tour and the web page's pictures again, pushes main (which runs all checks) and then the tag,
 # which has GitHub build and publish the app.
 set -eu
 version=${1:-}

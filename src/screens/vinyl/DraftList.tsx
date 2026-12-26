@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { missingCount, type Draft } from './drafts'
+import { missingCount, ofNeedSnippet, type Draft } from './drafts'
 import { listedDrafts } from './remote'
 import styles from './DraftList.module.css'
 
@@ -33,7 +33,7 @@ export function DraftList({ drafts, open, onOpen, renderEditor }: Props) {
               <span>
                 {draft.artist} - {draft.title}
               </span>
-              <em>{missingCount(draft) ? `${missingCount(draft)} of ${draft.tracks.length} need a snippet` : 'ready to finish'}</em>
+              <em>{missingCount(draft) ? ofNeedSnippet(missingCount(draft), draft.tracks.length) : 'ready to finish'}</em>
             </button>
             {/* Opens right under its row: with many drafts, an editor below the list is off screen. */}
             {draft.id === openId && renderEditor(draft)}

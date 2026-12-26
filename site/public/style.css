@@ -1,0 +1,759 @@
+/* The booth: the tokens of the app (src/styles/theme.css), dark only. */
+:root {
+  --booth: #0a0b0d;
+  --chassis: #111317;
+  --chassis-raised: #16191e;
+  --lcd: #07080a;
+  --hairline: rgb(255 255 255 / 0.07);
+  --hairline-strong: rgb(255 255 255 / 0.13);
+  --ink: #e6e9ee;
+  --ink-dim: #a4abb6;
+  --ink-ghost: #464c55;
+  --deck-blue: #2f9bff;
+  --sleeve: #f4f1ea; /* the paper of the sleeve sticker */
+  --mono: "SF Mono", ui-monospace, Menlo, monospace;
+  --display: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --radius-s: 4px;
+  --radius-m: 6px;
+  --section: 96px; /* the air above a section */
+  color-scheme: dark;
+
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "Helvetica Neue", sans-serif;
+  font-size: 17px;
+  line-height: 1.55;
+  color: var(--ink);
+  background: var(--booth);
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+}
+
+@font-face {
+  font-family: "Barlow Condensed";
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/barlow-condensed-latin-600-normal.woff2") format("woff2");
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* The footer stays at the bottom of a short page. */
+body {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 100vh;
+  margin: 0;
+}
+
+h1,
+h2,
+p,
+ul,
+dl,
+dd,
+figure,
+pre {
+  margin: 0;
+  padding: 0;
+}
+
+h1,
+h2,
+.divider {
+  font-family: var(--display);
+  font-weight: 600;
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: clamp(44px, 7vw, 84px);
+  line-height: 0.95;
+  letter-spacing: -0.01em;
+}
+
+h2 {
+  font-size: clamp(32px, 4.4vw, 40px);
+  line-height: 1.05;
+}
+
+p,
+dd {
+  text-wrap: pretty;
+}
+
+code,
+kbd {
+  font-family: var(--mono);
+  font-size: 0.88em;
+}
+
+a {
+  color: var(--deck-blue);
+  text-underline-offset: 3px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--deck-blue);
+  outline-offset: 3px;
+}
+
+.wrap {
+  width: 100%;
+  max-width: 1168px; /* 1120 and the padding */
+  margin: 0 auto;
+  padding-inline: 24px;
+}
+
+/* Header and footer */
+
+.topbar {
+  border-bottom: 1px solid var(--hairline);
+  background: var(--chassis);
+}
+
+.topbar .wrap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 56px;
+}
+
+.brand,
+nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.brand {
+  gap: 10px;
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  text-decoration: none;
+}
+
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 8px;
+}
+
+nav a {
+  justify-content: center;
+  min-width: 44px;
+  padding: 0 8px;
+  color: var(--ink-dim);
+  font-size: 15px;
+  text-decoration: none;
+}
+
+nav a:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+nav a:active {
+  color: var(--deck-blue);
+}
+
+footer {
+  border-top: 1px solid var(--hairline);
+  background: var(--chassis);
+  color: var(--ink-dim);
+  font-size: 13px;
+}
+
+footer .wrap {
+  padding-top: 24px;
+  padding-bottom: 48px;
+}
+
+footer nav {
+  margin: 0 -8px 8px;
+}
+
+/* Hero */
+
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  align-items: center;
+  gap: 56px;
+  padding-top: 48px;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 32px;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0 20px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-m);
+  background: var(--chassis-raised);
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+  transition:
+    background-color 120ms var(--ease-out),
+    border-color 120ms var(--ease-out),
+    transform 120ms var(--ease-out);
+}
+
+.button:hover {
+  border-color: var(--ink-ghost);
+  background: #1c2026;
+}
+
+.button.primary {
+  border-color: var(--deck-blue);
+  background: var(--deck-blue);
+  color: var(--booth); /* white on deck blue is below AA */
+}
+
+.button.primary:hover {
+  border-color: #5cb0ff;
+  background: #5cb0ff;
+}
+
+.button:active {
+  transform: scale(0.97);
+}
+
+.small {
+  margin-top: 16px;
+  color: var(--ink-dim);
+  font-size: 13px;
+}
+
+/* The sorter */
+
+.sorter {
+  padding: 16px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-m);
+  background: var(--chassis);
+}
+
+.title {
+  overflow: hidden;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.artist {
+  color: var(--ink-dim);
+  font-size: 15px;
+}
+
+.readouts {
+  display: flex;
+  margin-top: 8px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-s);
+  background: var(--lcd);
+}
+
+.readouts div {
+  flex: 1;
+  padding: 8px 12px;
+}
+
+.readouts div + div {
+  border-left: 1px solid var(--hairline);
+}
+
+.readouts dt {
+  color: var(--ink-dim);
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.readouts dd {
+  font-family: var(--mono);
+  font-size: 22px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+
+.wave {
+  display: block;
+  width: 100%;
+  height: 72px;
+  margin-top: 8px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-s);
+  background: var(--lcd) url("/wave.svg") center / 100% 100% no-repeat;
+}
+
+.wave.drawn {
+  background-image: none;
+}
+
+.hint {
+  margin-top: 16px;
+  color: var(--ink-dim);
+  font-size: 13px;
+}
+
+.hint kbd {
+  display: inline-block;
+  min-width: 22px;
+  padding: 0 4px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-s);
+  background: var(--chassis-raised);
+  color: var(--ink);
+  text-align: center;
+}
+
+.touch {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .keys {
+    display: none;
+  }
+
+  .touch {
+    display: inline;
+  }
+}
+
+.pads,
+.crate {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.pads {
+  margin-top: 8px;
+}
+
+.hint[hidden] + .pads {
+  margin-top: 16px;
+}
+
+/* rekordbox's hot-cue colours, as on the app's genre pads: they name the slot, on a pad and on its divider. */
+:is(.pads, .crate) > :nth-child(1) {
+  --cue: #f870b6;
+}
+:is(.pads, .crate) > :nth-child(2) {
+  --cue: #ff4d5e;
+}
+:is(.pads, .crate) > :nth-child(3) {
+  --cue: #ff9a3c;
+}
+:is(.pads, .crate) > :nth-child(4) {
+  --cue: #f4d23c;
+}
+:is(.pads, .crate) > :nth-child(5) {
+  --cue: #45d483;
+}
+:is(.pads, .crate) > :nth-child(6) {
+  --cue: #2fd2d6;
+}
+
+.pad {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 4px 8px 4px 10px;
+  border: 1px solid var(--hairline);
+  border-left: 4px solid var(--cue);
+  border-radius: var(--radius-m);
+  background: var(--chassis-raised);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.2;
+  text-align: left;
+  touch-action: manipulation;
+}
+
+.pad b {
+  color: var(--cue);
+  font-family: var(--mono);
+  font-size: 18px;
+}
+
+.pad:enabled {
+  cursor: pointer;
+  transition:
+    background-color 120ms var(--ease-out),
+    transform 120ms var(--ease-out);
+}
+
+.pad:enabled:hover {
+  border-color: color-mix(in srgb, var(--cue) 55%, transparent);
+  border-left-color: var(--cue);
+  background: color-mix(in srgb, var(--cue) 10%, var(--chassis-raised));
+}
+
+.pad:enabled:active {
+  background: color-mix(in srgb, var(--cue) 22%, var(--chassis-raised));
+  transform: scale(0.97);
+}
+
+.crate {
+  margin-top: 16px;
+  list-style: none;
+}
+
+/* A divider: its tab stands up from the edge in the slot's colour. */
+.divider {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px;
+  padding: 2px 6px;
+  border-bottom: 2px solid var(--cue);
+  font-size: 15px;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.count {
+  color: var(--ink-dim);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The records filed there: their spines, standing in the crate. */
+.spines {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 56px;
+  padding: 0 6px;
+  overflow: hidden;
+  border: solid var(--hairline);
+  border-width: 0 1px 1px;
+  border-radius: 0 0 var(--radius-s) var(--radius-s);
+  background: var(--lcd);
+}
+
+.spines i {
+  flex: 0 1 7px;
+  height: 40px;
+  border-radius: 1px 1px 0 0;
+  background: var(--ink-ghost);
+}
+
+.spines i:nth-child(3n) {
+  height: 36px;
+}
+
+.spines i:nth-child(4n + 1) {
+  height: 44px;
+}
+
+.spines i.latest {
+  background: var(--ink);
+}
+
+.said {
+  min-height: 1.55em;
+  margin-top: 8px;
+  color: var(--ink-dim);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+/* The sections below */
+
+.sorting,
+.vinyl,
+.rest,
+.files,
+.install {
+  margin-top: var(--section);
+}
+
+.shot {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-m);
+}
+
+.beside,
+.files {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  align-items: start;
+  gap: 16px 56px;
+}
+
+.beside {
+  margin-top: 32px;
+}
+
+.lead,
+.beside p,
+.files p,
+.vinyl-text p {
+  max-width: 34em;
+  color: var(--ink-dim);
+}
+
+.lead {
+  margin-top: 24px;
+}
+
+.beside code {
+  color: var(--ink);
+}
+
+.vinyl {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  align-items: center;
+  align-content: center;
+  gap: 32px 56px;
+}
+
+.vinyl-text p {
+  margin-top: 16px;
+}
+
+.vinyl .shot {
+  grid-area: 1 / 2 / span 2;
+}
+
+/* The sticker at its real shape, 97 × 42.3 mm. As the app does, the type is small enough that no line
+   wraps: 8 pt on 97 mm. */
+.sticker-figure {
+  container-type: inline-size;
+  width: 100%;
+  max-width: 520px;
+}
+
+.sticker {
+  aspect-ratio: 97 / 42.3;
+  padding: 3.1cqw 4.1cqw;
+  overflow: hidden;
+  border-radius: var(--radius-s);
+  background: var(--sleeve);
+  color: #000;
+  font-family: "Helvetica Neue", Helvetica, sans-serif;
+  font-size: 2.9cqw;
+  line-height: 1.25;
+}
+
+.sticker p:first-child {
+  margin-bottom: 0.4em;
+  font-weight: 700;
+}
+
+figcaption {
+  margin-top: 8px;
+  color: var(--ink-dim);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.rest dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 56px;
+  margin-top: 32px;
+}
+
+.rest dl div {
+  padding: 16px 0;
+  border-top: 1px solid var(--hairline-strong);
+}
+
+.rest dt {
+  font-family: var(--display);
+  font-size: 23px;
+  font-weight: 600;
+}
+
+.rest dd {
+  color: var(--ink-dim);
+}
+
+.install {
+  max-width: 680px;
+  margin-bottom: var(--section);
+}
+
+.install h2 {
+  font-size: 30px;
+}
+
+.install p {
+  margin-top: 16px;
+  color: var(--ink-dim);
+}
+
+.install pre {
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-s);
+  background: var(--lcd);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Legal notice, privacy and coffee */
+
+.page {
+  max-width: 768px;
+  padding-top: 64px;
+  padding-bottom: var(--section);
+}
+
+.page h1 {
+  font-size: clamp(40px, 6vw, 60px);
+}
+
+.page h1 + p {
+  margin-top: 24px;
+}
+
+.page h2 {
+  margin-top: 40px;
+  font-size: 26px;
+}
+
+.page h2 ~ :is(p, address) {
+  margin-top: 12px;
+  color: var(--ink-dim);
+  font-style: normal;
+}
+
+.page strong {
+  color: var(--ink);
+}
+
+/* Still to be filled in. */
+mark {
+  background: #f4d23c;
+  color: #000;
+}
+
+@media (max-width: 900px) {
+  :root {
+    --section: 72px;
+  }
+
+  .hero,
+  .beside,
+  .files,
+  .vinyl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hero {
+    gap: 48px;
+    padding-top: 40px;
+  }
+
+  .vinyl .shot {
+    grid-area: auto;
+  }
+}
+
+@media (max-width: 600px) {
+  :root {
+    --section: 56px;
+  }
+
+  /* A filed message takes two lines here: reserved, so that nothing moves. */
+  .said {
+    min-height: 3.1em;
+  }
+
+  .wrap {
+    padding-inline: 16px;
+  }
+
+  /* Three in a row, as the crate below, so that a pad sits in line with its divider. */
+  .pad {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 2px;
+    min-height: 60px;
+  }
+
+  /* The whole window is unreadable this small: show the part the text is about. */
+  .shot {
+    object-fit: cover;
+    object-position: 52% 0;
+  }
+
+  .sorting .shot {
+    aspect-ratio: 4 / 5;
+  }
+
+  .vinyl .shot {
+    aspect-ratio: 1;
+    object-position: 14% 0;
+  }
+
+  .sorter {
+    padding: 12px;
+  }
+
+  .rest dl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 374px) {
+  /* No room for three links; the guide is in the footer too. */
+  .topbar nav a:first-child {
+    display: none;
+  }
+
+  .divider {
+    font-size: 13px;
+    padding: 2px 4px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button,
+  .pad {
+    transition: none;
+  }
+
+  .button:active,
+  .pad:enabled:active {
+    transform: none;
+  }
+}
