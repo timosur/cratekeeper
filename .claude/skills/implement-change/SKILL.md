@@ -33,7 +33,7 @@ Spawn one `implementer` per numbered section of `tasks.md` with open tasks, one 
 - the change name, the iteration number, the section, the repository root as its worktree, and the context files from `openspec instructions apply --change <name> --json`
 - "Tick a task in `tasks.md` once its verification passed; edit no other artifact."
 - "End your report with one row per scenario of the ticked tasks: task | scenario | test name, or none."
-- "Run `npm run check` before you report. Update `README.md` for what you built."
+- "Run `npm run check` before you report. Update `docs/guide.md` for what you built."
 
 Handle the report:
 
@@ -46,7 +46,7 @@ Handle the report:
 Range: `BASE...HEAD` in round 1, afterwards only what the last fix round changed. Spawn in parallel, each with the diff command, the commit list and all ledger rows:
 
 - `standards-reviewer`: standards file `AGENTS.md`.
-- `spec-reviewer`: the change's context files; `README.md` is the documentation to check.
+- `spec-reviewer`: the change's context files; `docs/guide.md` is the documentation to check.
 - `security-reviewer`: `mode: find`; the threat model is in `AGENTS.md`. From round 2 on, skip it if only tests or docs changed, and note that in the ledger.
 
 For each security finding, spawn a `security-reviewer` with `mode: verify`; drop findings below confidence 8 and record them as rejected.
@@ -57,7 +57,7 @@ A fix round under 20 changed lines, all in tests or docs, needs no reviewer: che
 
 Open the cited code for every critical, major or doubtful finding and for every fix that would change what is written, moved or deleted. Merge findings that describe the same defect. Then:
 
-- **Blocking**: a requirement missing or wrong; a scenario without a test or manual check; an open task other than a manual check; a correctness bug, race or path to data loss; a verified security finding; a broken rule from `AGENTS.md`; `README.md` missing or wrong about what was built.
+- **Blocking**: a requirement missing or wrong; a scenario without a test or manual check; an open task other than a manual check; a correctness bug, race or path to data loss; a verified security finding; a broken rule from `AGENTS.md`; `docs/guide.md` missing or wrong about what was built.
 - **P1**: cheap to fix, in code this change touches.
 - **P2**: real, but can wait. Say when it matters.
 - **P3**: cosmetic.

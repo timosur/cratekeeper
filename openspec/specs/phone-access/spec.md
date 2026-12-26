@@ -56,7 +56,7 @@ A phone SHALL get access only by entering a six-digit code that the Mac shows af
 While phone access is on, the Mac user who runs the app SHALL be able to get a new pairing code in the shell. Other users and the network SHALL NOT. The code SHALL follow the same rules as one from "Pair a phone" and replace the one before.
 
 #### Scenario: Code asked for
-- **WHEN** the user runs the command from `README.md`
+- **WHEN** the user runs the command from `docs/guide.md`
 - **THEN** it prints a six-digit code that pairs a phone, and the Phone card shows the same code
 
 #### Scenario: Phone access off

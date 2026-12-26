@@ -36,4 +36,4 @@ Electronic (`Genre/Year`) and Commercial (`Genre`) behave the same: both are bac
 - **Frontend**: a third page `listen.html` with `src/listen/`, next to `index.html` and `phone.html`; a read-only mode for the Library screen; a backup timer and a Settings row; `vite.config.ts`.
 - **Homelab repo** (`~/code/homelab`, a separate repository): one nginx deployment with a read-only mount of the share, and a route `cratekeeper.home.timosur.com`.
 - **Disk**: the first backup in the new layout copies about 20 GB for Electronic once more. The old copy stays until the user deletes it.
-- **Docs**: `README.md` (backup, a new section on listening without the Mac), `AGENTS.md` (file map, threat model).
+- **Docs**: `docs/guide.md` (backup, a new section on listening without the Mac), `AGENTS.md` (file map, threat model).

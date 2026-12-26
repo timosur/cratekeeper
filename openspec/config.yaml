@@ -17,4 +17,4 @@ rules:
   tasks:
     - Group tasks into numbered sections that each leave the app building and `npm run check` passing.
     - Every spec scenario has a task with an automated test that fails when the behavior breaks. Only what no test can show (audio, recording, look and feel, rekordbox itself, printing) is a manual check; put those in a last section "Manual checks", each starting with "Manual:".
-    - A change to what the user sees or does has a task that updates `README.md`.
+    - A change to what the user sees or does has a task that updates `docs/guide.md`.

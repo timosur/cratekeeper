@@ -1,6 +1,6 @@
 # Cratekeeper
 
-macOS app (Tauri 2: Rust in `src-tauri/`, React in `src/`) that sorts a DJ's music library, adds vinyl and writes to rekordbox. People run it on their only copy of their music. What it does: `README.md`; requirements per capability: `openspec/specs/`.
+macOS app (Tauri 2: Rust in `src-tauri/`, React in `src/`) that sorts a DJ's music library, adds vinyl and writes to rekordbox. People run it on their only copy of their music. What it does: `README.md` in short, `docs/guide.md` in detail; requirements per capability: `openspec/specs/`.
 
 ## Where things are
 
@@ -63,6 +63,8 @@ Backend: `src-tauri/src/lib.rs` only registers the commands; each module holds i
 - Fix a lint finding rather than suppressing it. A suppression that is really needed gives its reason in the comment. A function that hits the size limit is split, not exempted.
 - Always run Rust tests with `RBXPORT_TEST=1` (`cd src-tauri && RBXPORT_TEST=1 cargo test <name>`). Without it they can write to the real rekordbox library.
 - Snippet tests return early and still pass when `ffmpeg` is missing. Check `command -v ffmpeg` before you count them as run.
+- In `npm run tauri:dev` the phone's page comes from `dist/`: run `npm run build` first, and again after changing it.
+- `npm run tour` makes the README's `docs/tour.gif` again, from the app's screens with a made-up library. It needs `ffmpeg` and Apple's command line tools. `npm run release <version>` on a pushed `main` runs it too, then pushes `main` and the tag, which has GitHub build the app.
 - Never point a test or a trial run at `~/Music` or the real `master.db`: use a temp folder and `rbl_db::fixture`.
 
 ## Rules
@@ -72,7 +74,7 @@ Backend: `src-tauri/src/lib.rs` only registers the commands; each module holds i
 - Both libraries (Electronic: `Genre/Year`, Commercial: `Genre`) are considered in every change to scanning, moving, exporting or vinyl.
 - Rust commands return `Result<_, String>` with a message the user can act on. No `unwrap`, `expect` or panic on input or I/O outside tests.
 - A bug fix gets a regression test that fails without the fix. Tests are named after the behavior they assert.
-- `README.md` is the user documentation: update it in the same change as the behavior. Describe only what is built.
+- `docs/guide.md` is the user documentation: update it in the same change as the behavior. Describe only what is built. `README.md` stays short: what the app is, installing, starting. Details never go there.
 - A screen that calls a new command on opening, or a new screen: add it to the tour (`src/tour/`) and run `npm run tour`.
 - Prefer the simplest solution. No new dependency for a few lines of code.
 

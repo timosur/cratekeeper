@@ -9,7 +9,7 @@
 ## 2. Backup layout
 
 - [ ] 2.1 `backup.rs`: mirror to `<backup>/<Library>`, with `Removed` and `.partial` under `_Cratekeeper/<Library>/`, and the marker check with the spec's message. Tests: both libraries get the Mac's structure and don't touch each other's; a moved and a changed track end up under `Removed/<date>`; a foreign `Electronic` folder is refused and unchanged; an old `Cratekeeper Backup` is unchanged; a backup interrupted before its index is accepted again; a leftover `.partial` doesn't matter. Keep the existing mirror tests, adapted to the paths.
-- [ ] 2.2 `README.md` "Back up to a NAS": new layout, choosing `Music/Library`, the old folder is no longer used and can be deleted, `Removed` and how to restore. Verify the paths against the tests of 2.1.
+- [ ] 2.2 `docs/guide.md` "Back up to a NAS": new layout, choosing `Music/Library`, the old folder is no longer used and can be deleted, `Removed` and how to restore. Verify the paths against the tests of 2.1.
 
 ## 3. Index and page files
 
@@ -23,7 +23,7 @@
 - [ ] 4.2 `backup_library` takes an optional limit for removals, checked before anything changes. Tests: over a quarter gone changes no file and no index and gives the spec's message with both numbers; exactly a quarter runs; without the limit it runs; an empty backup runs.
 - [ ] 4.3 The run over both libraries as a module without React (`src/library/autoBackup.ts`), and its timer in `App.tsx`. Tests with a fake `call`: both libraries in turn; nothing when off, without a folder or when not available; a library that isn't ready is skipped silently; the run passes the limit and the button doesn't; Commercial is backed up although Electronic was stopped; no second run while one is running; a failed file gives "Backup of Electronic incomplete: …"; off by default when a folder was already chosen.
 - [ ] 4.4 `SettingsPage`: "Back up automatically" and the dates of the last complete backups. Tests for the text with a date, with "never", unchanged after a failed or incomplete backup, and "never" after choosing another folder.
-- [ ] 4.5 `README.md`: automatic backup, when it stops and asks for a click, that it needs the app open and the share connected, and that `Removed` grows with every rating. Verify the labels against the screen.
+- [ ] 4.5 `docs/guide.md`: automatic backup, when it stops and asks for a click, that it needs the app open and the share connected, and that `Removed` grows with every rating. Verify the labels against the screen.
 
 ## 5. Listening page, streaming
 
@@ -32,7 +32,7 @@
 - [ ] 5.3 `src/listen/backend.ts` with the calls of design section 7. Tests with a fake fetch: the index as `library_mp3s` in Electronic and Commercial; Recently added follows the date added; playlists in their order and none for 404; `fileUrl` encodes `#`, `?`, `%` and umlauts; a name in NFD in the index and NFC in a playlist, and the other way round, is one track with one address; no backup gives "Commercial has no backup yet. Back it up on the Mac."; an unknown command is refused; an index of an unknown version says "Update the page: close it and open it again."
 - [ ] 5.4 `ListenApp.tsx`: library switch, "As of …", `LibraryPage`, `NowPlaying`, home-screen name "Crates". Tests: the date text; a 404 while playing gives "Skipped <file>: not in the library any more." and goes on; the bar shows progress and seeks without a waveform.
 - [ ] 5.5 `deploy/listen/nginx.conf` and `deploy/listen/check.sh`, which starts it on a temp folder and checks with `curl`: page, index (compressed), playlists, an MP3 with a range (206) and one with an accent in its name are served; `rekordbox.xml`, `_BACKUP_ORGANIZE`, `_VINYL`, `Removed`, `..` and `%2e%2e` give 404; PUT, POST and DELETE are refused. Done when the script passes; it says so and fails when nginx is missing.
-- [ ] 5.6 `README.md`: new section "Listen without the Mac" with what it needs, the nginx configuration and who can reach it. `AGENTS.md`: file map, and in the threat model the listening page, its server and tags read in the browser. Verify by following the section with the server of 5.5.
+- [ ] 5.6 `docs/guide.md`: new section "Listen without the Mac" with what it needs, the nginx configuration and who can reach it. `AGENTS.md`: file map, and in the threat model the listening page, its server and tags read in the browser. Verify by following the section with the server of 5.5.
 
 ## 6. Keep on this phone
 
@@ -41,7 +41,7 @@
 - [ ] 6.3 Offline answers in `src/listen/backend.ts`: 5 seconds for the start of an answer, last index and playlists reduced to kept tracks, object URLs in `fileUrl`, covers from the Blob. Tests: only kept tracks in all three views; a partly kept playlist has no missing entries; a server error counts as no connection; an index that starts in time and arrives slowly doesn't; everything is back after "Try again"; the two connection texts of the spec.
 - [ ] 6.4 The buttons in the card headers and the counts. Tests: "Keep on this phone (96 MB)", "5 of 12 on this phone", "Remove from this phone"; a filtered card keeps all its tracks and shows their size; not rendered on the Mac or the paired phone.
 - [ ] 6.5 `public/listen-sw.js`, registered by `src/listen/main.tsx`. Tests with fake caches: the page comes from the cache without a network and from the network with one; assets of an earlier version are dropped; requests for `/music/` and `/api/` are not touched.
-- [ ] 6.6 `README.md`: keeping lists, that the page must stay open while loading, and that iOS can clear storage. Verify the texts against the screen. `npm run check` passes.
+- [ ] 6.6 `docs/guide.md`: keeping lists, that the page must stay open while loading, and that iOS can clear storage. Verify the texts against the screen. `npm run check` passes.
 
 ## 7. Homelab
 
