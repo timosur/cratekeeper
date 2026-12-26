@@ -1,4 +1,4 @@
-// The open question about a name conflict. Outside React, like `downloading` in libraryActions.
+// The open question about a name conflict. Outside React, like `sending` in libraryActions.
 
 export type ConflictChoice = 'rename' | 'overwrite' | null
 

@@ -34,15 +34,6 @@ static NEW_ID: Mutex<()> = Mutex::new(());
 
 #[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq)]
 #[serde(default)]
-pub(crate) struct Video {
-    pub(crate) url: String,
-    pub(crate) title: String,
-    pub(crate) channel: String,
-    pub(crate) duration_seconds: Option<u64>,
-}
-
-#[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq)]
-#[serde(default)]
 pub(crate) struct DraftTrack {
     pub(crate) position: String,
     pub(crate) artist: String,
@@ -71,7 +62,6 @@ pub(crate) struct Draft {
     pub(crate) styles: String,
     pub(crate) notes: String,
     pub(crate) cover_url: String,
-    pub(crate) videos: Vec<Video>,
     pub(crate) tracks: Vec<DraftTrack>,
     /// Goes up with every change; a save from an older one is refused.
     pub(crate) revision: u64,
@@ -207,7 +197,7 @@ pub(crate) fn vinyl_list_drafts(root: String) -> Result<Vec<Draft>, String> {
     let root = PathBuf::from(root);
     draft_ids(&root)
         .iter()
-        // A folder without its draft is none, for example one a download created after deleting.
+        // A folder without its draft is none, for example one another program created.
         .filter(|id| existing_draft_dir(&root, id).is_ok())
         .map(|id| load_draft(&root, id))
         .collect()
@@ -535,7 +525,7 @@ mod tests {
         assert_eq!(vinyl_save_draft(text.clone(), draft).map(|_| ()), gone);
         assert_eq!(existing_draft_dir(&root, "000001").map(|_| ()), gone);
         assert!(!dir.exists());
-        // A folder left without its draft, for example by a download that ran on.
+        // A folder left without its draft, for example by another program.
         fs::create_dir_all(&dir).unwrap();
         assert_eq!(vinyl_list_drafts(text), Ok(vec![]));
         fs::remove_dir_all(root).unwrap();

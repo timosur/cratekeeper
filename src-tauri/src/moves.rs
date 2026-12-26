@@ -111,8 +111,7 @@ pub(crate) struct Resolved {
 }
 
 /// Held for the changes that move, rename, rate or export library files and for finishing and
-/// deleting a vinyl record. Add files and downloads don't take it: they only add files under free
-/// names. Not reentrant: take it in commands only.
+/// deleting a vinyl record. Add files doesn't take it: it only adds files under free names. Not reentrant: take it in commands only.
 pub(crate) fn lock_files() -> MutexGuard<'static, ()> {
     static FILES: Mutex<()> = Mutex::new(());
     wait_for_lock(&FILES)

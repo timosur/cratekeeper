@@ -6,7 +6,7 @@ import { MusicPage } from './screens/music/MusicPage'
 import { currentConflict, subscribeConflict } from './library/conflict'
 import { ConflictDialog } from './library/ConflictDialog'
 import { configurePhone, pairingEnded, showCode } from './library/phone'
-import { undoFromPhone, addFiles, deleteLibraryTrack, downloadTrack, showsLibrary, showPhoneChange, showPhoneDrafts, type PhoneChange, exportDb, exportXml, rateUnrated, undoLast, moveBackToSorting, rateLibraryTrack } from './library/libraryActions'
+import { undoFromPhone, addFiles, deleteLibraryTrack, showsLibrary, showPhoneChange, showPhoneDrafts, type PhoneChange, exportDb, exportXml, rateUnrated, undoLast, moveBackToSorting, rateLibraryTrack } from './library/libraryActions'
 import type { LibraryContext, SetStatus, UndoStack } from './library/libraryContext'
 import { getPlayer } from './library/player'
 import { PrintStickers } from './screens/vinyl/PrintStickers'
@@ -319,7 +319,7 @@ function LibraryScreens({ libraryId, onSwitch, page, setPage, undoStack, setUndo
       )}
       {shownPage === 'stickers' && <PrintStickers root={root} setStatus={setStickersStatus} askPrinted={askPrinted} setAskPrinted={setAskPrinted} />}
       {shownPage === 'vinyl' && <VinylPage libraryId={libraryId} otherRootKey={LIBRARIES[other].rootKey} root={root} setStatus={setVinylStatus} onDraftCount={data.setDraftCount} onFinished={onVinylChanged} onFinishFailed={(message) => !mountedRef.current && onToast(`Finishing the vinyl in ${label} failed: ${message}`)} />}
-      <MusicPage shown={shownPage === 'music'} library={data.library} incoming={data.tracks} incomingName={incomingName} setStatus={setStatus} canAdd={!!root} onAddFiles={() => addFiles(ctx, incomingName)} onDownload={(track, url) => void downloadTrack(ctx, track, url, incomingName)} />
+      <MusicPage shown={shownPage === 'music'} library={data.library} incoming={data.tracks} incomingName={incomingName} setStatus={setStatus} canAdd={!!root} onAddFiles={() => addFiles(ctx, incomingName)} />
       {page === 'settings' && (
         <SettingsPage
           libraryId={libraryId}

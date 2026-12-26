@@ -23,16 +23,15 @@ type Props = {
   /** Some track's snippet is being saved. */
   locked: boolean
   panelOpen: boolean
-  panelHasAudio: boolean
   setStatus: SetStatus
   onEdit: (field: 'position' | 'artist' | 'title', value: string) => void
   onSave: () => void
-  onOpen: (mode: 'find' | 'record' | 'cut', source?: string) => void
+  onOpen: (mode: 'record' | 'cut', source?: string) => void
   onRemove: () => void
 }
 
 /** One track of a draft: its editable fields, how to get a snippet, and the snippet's player. */
-export function DraftTrackRow({ track, index, dir, tools, saving, locked, panelOpen, panelHasAudio, setStatus, onEdit, onSave, onOpen, onRemove }: Props) {
+export function DraftTrackRow({ track, index, dir, tools, saving, locked, panelOpen, setStatus, onEdit, onSave, onOpen, onRemove }: Props) {
   const canSnippet = !!tools?.ffmpeg
   return (
     <>
@@ -59,8 +58,6 @@ export function DraftTrackRow({ track, index, dir, tools, saving, locked, panelO
           />
         </td>
         <td className={vinyl.trackActions}>
-            Find
-          </button>
           <button type="button" disabled={!canSnippet || locked} onClick={() => onOpen('record')}>
             Record
           </button>
@@ -80,7 +77,7 @@ export function DraftTrackRow({ track, index, dir, tools, saving, locked, panelO
         <tr key={track.snippet}>
           <td colSpan={6}>
             {/* Recording and cutting have their own audio; nothing else may play over it. */}
-            <ul className={vinyl.player} inert={panelHasAudio}>
+            <ul className={vinyl.player} inert={panelOpen}>
               <TrackRow path={`${dir}/${track.snippet}`} label={`${track.artist} - ${track.title}`} setStatus={setStatus} />
             </ul>
           </td>

@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { filterTracks, type DuplicateCopy, type TrackInfo, type UndoEntry } from '../shared/tracks.ts'
 import { invoke } from '@tauri-apps/api/core'
 import { libraryFolders } from '../screens/music/match.ts'
-import { createGenre, readWithPhoneChanges, addFiles, currentDownload, downloadTrack, showsLibrary, showPhoneChange, showPhoneDrafts, subscribeDownload, deleteIncomingTrack, deleteLibraryTrack, moveIncomingTrack, moveToOtherLibrary, rateIncomingTrack, rateUnrated, undoLast, exportDb, exportXml, isExporting, subscribeExport, keepDuplicate, moveBackToSorting, rateLibraryTrack, addSets, currentSetAdd, subscribeSetAdd, saveSet, currentSetSave, subscribeSetSave } from './libraryActions.ts'
+import { createGenre, readWithPhoneChanges, addFiles, showsLibrary, showPhoneChange, showPhoneDrafts, deleteIncomingTrack, deleteLibraryTrack, moveIncomingTrack, moveToOtherLibrary, rateIncomingTrack, rateUnrated, undoLast, exportDb, exportXml, isExporting, subscribeExport, keepDuplicate, moveBackToSorting, rateLibraryTrack, addSets, currentSetAdd, subscribeSetAdd, saveSet, currentSetSave, subscribeSetSave } from './libraryActions.ts'
 import type { LibraryContext, UndoStack } from './libraryContext.ts'
 import { currentConflict, subscribeConflict } from './conflict.ts'
 import { getPlayer } from './player.ts'
@@ -462,71 +462,6 @@ void test('an added track with matching tags is marked without loading the playl
   }
   await addFiles(ctx, '00 New')
   assert.equal(libraryFolders([], incoming, '00 New')({ artists: 'Oxia', title: 'Domino' }), '00 New')
-})
-
-const portal = { artists: 'Charlotte de Witte,\u00a0Avalon', title: 'The Portal' }
-
-void test('a download lists the file with the selection kept and says where it is', async () => {
-  const { ctx, status, toasts, asked, ends, listed, selected } = downloadContext()
-  const seen: unknown[] = []
-  const unsubscribe = subscribeDownload(() => seen.push(currentDownload()))
-
-  const download = downloadTrack(ctx, portal, video, '00 New')
-  assert.deepEqual(currentDownload(), portal)
-  ends[0]!.done(arrived('Charlotte de Witte, Avalon - The Portal.mp3'))
-  await download
-  unsubscribe()
-
-  assert.deepEqual(listed(), ['x.mp3', 'y.mp3', 'Charlotte de Witte, Avalon - The Portal.mp3'])
-  assert.equal(selected(), 2)
-  assert.equal(status.at(-1), 'Added to 00 New: Charlotte de Witte, Avalon - The Portal.mp3')
-  assert.equal(toasts.at(-1), status.at(-1))
-  assert.deepEqual(seen, [portal, null])
-})
-
-void test('a second download is refused while one runs', async () => {
-  const { ctx, asked, ends } = downloadContext()
-  const first = downloadTrack(ctx, portal, video, '00 New')
-  await downloadTrack(ctx, { artists: 'A', title: 'B' }, video, '00 New')
-  assert.equal(asked.length, 1)
-  assert.deepEqual(currentDownload(), portal)
-  ends[0]!.done(arrived('a.mp3'))
-  await first
-  assert.equal(currentDownload(), null)
-})
-
-void test('after a library switch a failed or finished download is told by the app, and lists nothing', async () => {
-  for (const [end, message] of [
-    ['fail', 'Electronic: Download failed: offline'],
-    ['done', 'Electronic: Added to 00 New: a.mp3'],
-  ] as const) {
-    const { ctx, status, appToasts, ends, listed } = downloadContext()
-    const download = downloadTrack(ctx, portal, video, '00 New')
-    ctx.mountedRef.current = false
-    if (end === 'fail') ends[0]!.fail('Download failed: offline')
-    else ends[0]!.done(arrived('a.mp3'))
-    await download
-    assert.deepEqual(appToasts, [message])
-    assert.deepEqual(status, [])
-    assert.deepEqual(listed(), ['x.mp3', 'y.mp3'])
-  }
-})
-
-void test('after switching away and back the download shows up in the library it was started in', async () => {
-  const started = downloadContext()
-  const download = downloadTrack(started.ctx, portal, video, '00 New')
-  started.ctx.mountedRef.current = false
-  const back = sortContext()
-  back.ctx.data.setSelectedIndex = () => {}
-  back.ctx.listViewRef = { current: { root: '/m', search: '', sortMode: 'name' } }
-  showsLibrary(back.ctx)
-  started.ends[0]!.done(arrived('a.mp3'))
-  await download
-  showsLibrary(null)
-
-  assert.deepEqual(back.listed(), ['x.mp3', 'y.mp3', 'a.mp3'])
-  assert.deepEqual(started.listed(), ['x.mp3', 'y.mp3'])
-  assert.deepEqual(started.appToasts, ['Electronic: Added to 00 New: a.mp3'])
 })
 
 /** One track in House and Techno; `found` is what the next duplicate check answers. */

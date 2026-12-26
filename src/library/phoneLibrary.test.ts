@@ -7,7 +7,7 @@ import { installBackend } from '../shared/backend.ts'
 import type { TrackInfo } from '../shared/tracks.ts'
 import { currentConflict } from './conflict.ts'
 import { ConflictDialog } from './ConflictDialog.ts'
-import { addFiles, currentSending, downloadTrack, rateLibraryTrack, reread, showsLibrary, subscribeSending, trashFromSort, undoFromPhone } from './libraryActions.ts'
+import { addFiles, currentSending, rateLibraryTrack, reread, showsLibrary, subscribeSending, trashFromSort, undoFromPhone } from './libraryActions.ts'
 import type { LibraryContext } from './libraryContext.ts'
 import { configurePhone } from './phone.ts'
 

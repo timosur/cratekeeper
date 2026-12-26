@@ -1,7 +1,7 @@
 import { call, onMac, pickAudio, uploadFile } from '../shared/backend.ts'
 import { askAboutConflict, type ConflictChoice } from './conflict.ts'
 import type { LibraryContext, UndoStack } from './libraryContext'
-import { inSets, artistNames, byName, fileNameFromPath, filterTracks, folderOf, indexWith, indexWithout, LIBRARIES, restoreUnrated, stillShown, type DuplicateCopy, type LibraryId, type TrackInfo } from '../shared/tracks.ts'
+import { inSets, byName, fileNameFromPath, filterTracks, folderOf, indexWith, indexWithout, LIBRARIES, restoreUnrated, stillShown, type DuplicateCopy, type LibraryId, type TrackInfo } from '../shared/tracks.ts'
 
 import type { SetDetails } from '../screens/sets/setViews'
 import { movePosition } from './sets.ts'
@@ -417,7 +417,7 @@ const reportOrToast = (ctx: LibraryContext, message: string) =>
 
 type Added = { added: TrackInfo[]; present: string[]; failed: string[] }
 
-// The file on its way from a phone. Outside React, like `downloading`.
+// The file on its way from a phone. Outside React: it goes on when the library is switched.
 let sending: { number: number; total: number; name: string; part: number } | null = null
 const sendingListeners = new Set<() => void>()
 const setSending = (file: typeof sending) => {
@@ -547,11 +547,6 @@ export async function addFiles(ctx: LibraryContext, incomingName: string) {
     say(`Adding files failed: ${String(error)}`)
   }
 }
-
-// The track being downloaded, one at a time. Outside React: it goes on when the panel closes or the library is switched.
-let downloading: { artists: string; title: string } | null = null
-const downloadListeners = new Set<() => void>()
-export const currentDownload = () => downloading
 
 /** Sort screen: moves the selected incoming track into the other library's incoming folder. */
 export async function moveToOtherLibrary(ctx: LibraryContext, track: TrackInfo) {
@@ -707,7 +702,7 @@ const sayExport = (ctx: LibraryContext, message: string, afterSwitch = message) 
 const sayExportFailed = (ctx: LibraryContext, error: unknown) =>
   sayExport(ctx, String(error), `${LIBRARIES[ctx.libraryId].label}: ${String(error)}`)
 
-// The window stays usable during an export, so a second one has to be refused. Outside React, like `downloading`.
+// The window stays usable during an export, so a second one has to be refused. Outside React, like `sending`.
 let exporting = false
 const exportListeners = new Set<() => void>()
 const setExporting = (running: boolean) => {

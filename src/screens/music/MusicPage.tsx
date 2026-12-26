@@ -1,10 +1,9 @@
 import { call, onMac, openLink } from '../../shared/backend.ts'
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import { currentDownload, currentSending, subscribeDownload, subscribeSending } from '../../library/libraryActions'
+import { currentSending, subscribeSending } from '../../library/libraryActions'
 import type { SetStatus } from '../../library/libraryContext'
-import { formatDuration, missingToolsNote, type TrackInfo } from '../../shared/tracks'
+import { formatDuration, type TrackInfo } from '../../shared/tracks'
 import type { LibraryTrack } from '../LibraryPage'
-import type { Tools } from '../vinyl/drafts'
 import { libraryFolders, missingNote } from './match'
 import { createSession } from './session'
 import { bandcampPriceLine, bandcampSearch, beatportSearch, checkingLine, discogsButton, googleSearch, stoppedLine, tokenNote, vinylLine, type Price, type Vinyl } from './shops'
@@ -22,7 +21,6 @@ type Props = {
   /** A library folder is open. */
   canAdd: boolean
   onAddFiles: () => Promise<void>
-  onDownload: (track: { artists: string; title: string }, url: string) => void
 }
 
 /** Whether a Discogs token is saved; null until that is known. */
@@ -81,15 +79,10 @@ type RowProps = {
   bandcampPage?: string
   bandcampPrice?: Price
   vinyl?: Vinyl
-  isDownloading: boolean
-  isOpen: boolean
-  onOpen: (track: object | null) => void
-  canDownload: boolean
   openPage: (address: string) => void
-  onDownload: Props['onDownload']
-  onError: (message: string) => void
 }
 
+function PlaylistRow({ track, folder, bandcampPage, bandcampPrice, vinyl, openPage }: RowProps) {
   const discogs = discogsButton(vinyl, track.artists, track.title)
   return (
     <li>
@@ -100,13 +93,7 @@ type RowProps = {
         {vinyl && <VinylLine vinyl={vinyl} />}
       </div>
       <span>{formatDuration(track.duration_seconds)}</span>
-      {isDownloading ? (
-        <span className={styles.folder} role="status">
-          Downloading…
-        </span>
-      ) : (
-        <span className={styles.folder}>{folder && `In library: ${folder}`}</span>
-      )}
+      <span className={styles.folder}>{folder && `In library: ${folder}`}</span>
       <div className={styles.shops}>
         <button type="button" onClick={() => openPage(bandcampPage ?? bandcampSearch(track.artists, track.title))}>
           {bandcampPage ? 'Buy on Bandcamp' : 'Search Bandcamp'}
@@ -120,27 +107,13 @@ type RowProps = {
         <button type="button" className={styles.discogs} onClick={() => openPage(discogs.address)}>
           {discogs.label}
         </button>
-        </button>
       </div>
-      {isOpen && (
-          track={track}
-          canDownload={canDownload}
-          onListen={openPage}
-          onDownload={(url) => onDownload(track, url)}
-          onClose={() => onOpen(null)}
-          onError={onError}
-        />
-      )}
     </li>
   )
 }
 
 /** Get music: the tracks of a Spotify playlist and which of them the library already has. Stays mounted, so the list survives a change of screen. */
-export function MusicPage({ shown, library, incoming, incomingName, setStatus, canAdd, onAddFiles, onDownload }: Props) {
-  const missingTools = useMissingTools(shown)
-  // The playlist's own object, so another playlist closes the panel.
-  const [openTrack, setOpenTrack] = useState<object | null>(null)
-  const downloading = useSyncExternalStore(subscribeDownload, currentDownload)
+export function MusicPage({ shown, library, incoming, incomingName, setStatus, canAdd, onAddFiles }: Props) {
   const [adding, setAdding] = useState(false)
   const sending = useSyncExternalStore(subscribeSending, currentSending)
   const [link, setLink] = useState(() => localStorage.getItem(LINK_KEY) ?? '')
@@ -170,7 +143,6 @@ export function MusicPage({ shown, library, incoming, incomingName, setStatus, c
 
   const rows = playlist?.tracks.map((track) => ({ ...track, folder: folderOfTrack?.(track) })) ?? []
   const note = playlist && missingNote(playlist.capped, playlist.total)
-  const [toolsLead, installCommand, toolsEnd] = missingToolsNote(missingTools, onMac)
 
   return (
     <section className={`page ${styles.music}`} hidden={!shown}>
@@ -194,14 +166,6 @@ export function MusicPage({ shown, library, incoming, incomingName, setStatus, c
             Sending {sending.number} of {sending.total}: {sending.name}
           </span>
           <progress value={sending.part} aria-label={`Sent of ${sending.name}`} />
-        </p>
-      )}
-
-      {missingTools.length > 0 && (
-        <p className={styles.notice} role="alert">
-          {toolsLead}
-          <code>{installCommand}</code>
-          {toolsEnd}
         </p>
       )}
 
@@ -244,13 +208,7 @@ export function MusicPage({ shown, library, incoming, incomingName, setStatus, c
                   bandcampPage={links[index]}
                   bandcampPrice={prices[index]}
                   vinyl={vinyls[index]}
-                  isDownloading={downloading?.artists === track.artists && downloading.title === track.title}
-                  isOpen={openTrack === track}
-                  onOpen={setOpenTrack}
-                  canDownload={canAdd && !downloading}
                   openPage={openPage}
-                  onDownload={onDownload}
-                  onError={(error) => setStatus(error, 'music')}
                 />
               )
             })}

@@ -10,7 +10,7 @@ import { useDraft, type DraftOptions } from './useDraft'
 import { useSpaceToggle } from './useSpaceToggle'
 import vinyl from './vinyl.module.css'
 
-type Panel = { track: number; mode: 'find' | 'record' | 'cut'; source?: string }
+type Panel = { track: number; mode: 'record' | 'cut'; source?: string }
 
 /** An open draft: its tracks, the panel that gets a track's audio, and finishing it. */
 export function DraftEditor({ tools, recording, ...options }: DraftOptions & { tools: Tools | null; recording?: Recording }) {
@@ -25,14 +25,13 @@ export function DraftEditor({ tools, recording, ...options }: DraftOptions & { t
   const tableRef = useRef<HTMLTableElement>(null)
   const lastPlayedRef = useRef<HTMLAudioElement | null>(null)
   const dir = `${root}/_VINYL/drafts/${draft.id}`
-  const panelHasAudio = panel?.mode === 'record' || panel?.mode === 'cut' || !!panel?.source
 
   // Space continues the snippet played last, or starts the first one.
   useSpaceToggle(() => {
     const last = lastPlayedRef.current
     const audio = last?.isConnected ? last : tableRef.current?.querySelector('audio')
     if (audio) void (audio.paused ? audio.play() : audio.pause())
-  }, !panelHasAudio)
+  }, !panel)
 
   const openPanel = (next: Panel) => {
     lastPlayedRef.current?.pause()
@@ -82,7 +81,6 @@ export function DraftEditor({ tools, recording, ...options }: DraftOptions & { t
               saving={saving === index}
               locked={saving !== null}
               panelOpen={!!panel}
-              panelHasAudio={panelHasAudio}
               setStatus={setStatus}
               onEdit={(field, value) => editTrack(index, field, value)}
               onSave={() => void persist()}
@@ -100,21 +98,6 @@ export function DraftEditor({ tools, recording, ...options }: DraftOptions & { t
         + Add track
       </button>
 
-      {panel?.mode === 'find' && (
-          key={panel.track}
-          root={root}
-          draft={draft}
-          track={panel.track}
-          fail={fail}
-          source={panel.source}
-          saving={saving !== null}
-          onLoaded={(source) => openPanel({ ...panel, source })}
-          onSave={(source, start, end) => void save(panel.track, source, start, end)}
-          onBack={() => setPanel({ ...panel, source: undefined })}
-          onRecord={() => openPanel({ ...panel, mode: 'record' })}
-          onClose={() => setPanel(null)}
-        />
-      )}
       {panel?.mode === 'record' && (
         <RecordPanel
           // A phone's panel looks after one track; the Mac's stays, with what it records.

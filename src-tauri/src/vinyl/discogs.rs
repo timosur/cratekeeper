@@ -1,6 +1,6 @@
 //! The Discogs token, search and releases.
 
-use crate::vinyl::drafts::{Draft, DraftTrack, Video};
+use crate::vinyl::drafts::{Draft, DraftTrack};
 use serde::Serialize;
 use serde_json::Value;
 use std::thread;
@@ -200,18 +200,6 @@ pub(crate) fn draft_from_release(id: String, release: &Value) -> Draft {
             ..Default::default()
         })
         .collect();
-    let videos = release["videos"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|v| Video {
-            url: text(&v["uri"]),
-            title: text(&v["title"]),
-            channel: "Discogs".to_string(),
-            duration_seconds: v["duration"].as_u64(),
-        })
-        .filter(|v| !v.url.is_empty())
-        .collect();
     let format = release["formats"]
         .as_array()
         .into_iter()
@@ -252,7 +240,6 @@ pub(crate) fn draft_from_release(id: String, release: &Value) -> Draft {
         styles: texts(&release["styles"], ", "),
         notes: String::new(),
         cover_url: cover,
-        videos,
         tracks,
     }
 }
@@ -338,4 +325,41 @@ mod tests {
         assert_eq!(response.status(), reqwest::StatusCode::OK);
     }
 
+    #[test]
+    fn discogs_release_becomes_a_draft() {
+        let release = serde_json::json!({
+            "id": 123, "uri": "https://www.discogs.com/release/123-Lux-EP", "title": "Lux EP", "year": 2019,
+            "artists": [{"name": "Definition (3)", "anv": "", "join": "&"}, {"name": "Raven", "anv": "", "join": ""}],
+            "labels": [{"name": "Definition:Music (2)", "catno": "DEF016"}],
+            "formats": [{"name": "Vinyl", "descriptions": ["12\"", "EP"]}],
+            "styles": ["Deep House", "Melodic Techno"],
+            "images": [{"type": "secondary", "uri": "b.jpg"}, {"type": "primary", "uri": "a.jpg"}],
+            "tracklist": [
+                {"position": "", "type_": "heading", "title": "Side A"},
+                {"position": "A1", "type_": "track", "title": "Raven"},
+                {"position": "B1", "type_": "track", "title": "Odyssee", "artists": [{"name": "Lux", "join": ""}]}
+            ]
+        });
+        let draft = draft_from_release("000016".into(), &release);
+        assert_eq!(draft.artist, "Definition & Raven");
+        assert_eq!(draft.label, "Definition:Music");
+        assert_eq!(
+            (draft.catno.as_str(), draft.year.as_str()),
+            ("DEF016", "2019")
+        );
+        assert_eq!(draft.format, "Vinyl, 12\", EP");
+        assert_eq!(draft.cover_url, "a.jpg");
+        let tracks: Vec<_> = draft
+            .tracks
+            .iter()
+            .map(|t| (t.position.as_str(), t.artist.as_str(), t.title.as_str()))
+            .collect();
+        assert_eq!(
+            tracks,
+            vec![
+                ("A1", "Definition & Raven", "Raven"),
+                ("B1", "Lux", "Odyssee")
+            ]
+        );
+    }
 }

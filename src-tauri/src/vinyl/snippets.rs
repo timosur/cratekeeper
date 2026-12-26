@@ -1,14 +1,12 @@
+//! Cutting a snippet.
 
-use crate::vinyl::discogs::text;
 use crate::vinyl::drafts::{
-    draft_dir, existing_draft_dir, file_in_draft, load_this_draft, lock_drafts, millis, save_draft,
-    Draft, Video,
+    draft_dir, file_in_draft, load_this_draft, lock_drafts, millis, save_draft, Draft,
 };
 use crate::vinyl::tools::{last_error_line, tool};
 use serde::Deserialize;
-use serde_json::Value;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
 /// A part of a file in the draft folder that becomes a track's snippet.
@@ -94,6 +92,7 @@ mod tests {
     use crate::vinyl::drafts::{load_draft, lock_drafts, DraftTrack};
     use crate::vinyl::recording::{parse_audio_inputs, AudioInput};
     use crate::vinyl::tools::find_tool;
+    use std::path::Path;
 
     /// All of `source` for the first track of draft 000001, made at 0.
     fn whole(root: &Path, source: &Path, position: &str) -> Cut {
@@ -182,4 +181,21 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    #[test]
+    fn audio_inputs_are_parsed() {
+        let log = "[AVFoundation indev @ 0x1] AVFoundation video devices:\n[AVFoundation indev @ 0x1] [0] FaceTime HD Camera\n[AVFoundation indev @ 0x1] AVFoundation audio devices:\n[AVFoundation indev @ 0x1] [0] MacBook Pro Microphone\n[AVFoundation indev @ 0x1] [1] Audio Interface\n";
+        assert_eq!(
+            parse_audio_inputs(log),
+            vec![
+                AudioInput {
+                    index: 0,
+                    name: "MacBook Pro Microphone".into()
+                },
+                AudioInput {
+                    index: 1,
+                    name: "Audio Interface".into()
+                }
+            ]
+        );
+    }
 }

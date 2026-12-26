@@ -51,4 +51,16 @@ mod tests {
     use std::fs;
     use std::path::PathBuf;
 
+    #[test]
+    fn tools_are_found_in_given_dirs() {
+        let bin = std::env::temp_dir().join(format!("cratekeeper-bin-{}", std::process::id()));
+        fs::create_dir_all(&bin).unwrap();
+        assert_eq!(find_tool_in("ffmpeg", [bin.clone()]), None);
+        fs::write(bin.join("ffmpeg"), b"").unwrap();
+        assert_eq!(
+            find_tool_in("ffmpeg", [PathBuf::from("/nonexistent"), bin.clone()]),
+            Some(bin.join("ffmpeg"))
+        );
+        fs::remove_dir_all(bin).unwrap();
+    }
 }

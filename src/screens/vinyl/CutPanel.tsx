@@ -15,12 +15,10 @@ type Props = {
   busy: string
   onSave: (start: number, end: number) => void
   onClose: () => void
-  // Audio that is not the snippet yet: it can be saved whole, or rejected.
-  preview?: { onSaveWhole: () => void; onBack: () => void }
 }
 
-/** Keeps the selected part of a track's audio, or all of a previewed one. */
-export function CutPanel({ source, label, busy, onSave, onClose, preview }: Props) {
+/** Keeps the selected part of a track's audio. */
+export function CutPanel({ source, label, busy, onSave, onClose }: Props) {
   const waveRef = useRef<HTMLDivElement>(null)
   const wsRef = useRef<WaveSurfer | null>(null)
   const regionRef = useRef<Region | null>(null)
@@ -99,8 +97,7 @@ export function CutPanel({ source, label, busy, onSave, onClose, preview }: Prop
 
   useSpaceToggle(toggle)
 
-  const title = `${preview ? 'Preview' : 'Cut'} ${label}`
-  const saveLabel = !preview ? 'Save snippet' : selection ? 'Save selection' : 'Save whole track'
+  const title = `Cut ${label}`
 
   return (
     <section className={vinyl.panel} aria-label={title}>
@@ -126,18 +123,13 @@ export function CutPanel({ source, label, busy, onSave, onClose, preview }: Prop
           </button>
         )}
         <span className={vinyl.spacer} />
-        {preview && (
-          <button type="button" className="ghost" disabled={!!busy} onClick={preview.onBack}>
-            Back to results
-          </button>
-        )}
         <button
           type="button"
           className="primary"
-          disabled={(!selection && !preview) || !!busy}
-          onClick={() => (selection ? onSave(selection.start, selection.end) : preview?.onSaveWhole())}
+          disabled={!selection || !!busy}
+          onClick={() => selection && onSave(selection.start, selection.end)}
         >
-          {busy || saveLabel}
+          {busy || 'Save snippet'}
         </button>
       </div>
     </section>

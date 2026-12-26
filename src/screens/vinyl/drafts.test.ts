@@ -14,7 +14,6 @@ const draft: Draft = {
   styles: '',
   notes: '',
   cover_url: '',
-  videos: [],
   tracks: [
     { position: 'A1', artist: 'Definition', title: 'Raven', snippet: 'a1.wav' },
     { position: 'B1', artist: 'Definition', title: 'Lux', snippet: null },

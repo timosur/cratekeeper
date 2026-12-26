@@ -76,10 +76,10 @@ export function VinylPage({ libraryId, otherRootKey, root, setStatus, onDraftCou
         <p>Find the release on Discogs, give every track a snippet, then finish it into the incoming folder.</p>
       </div>
 
-      {missingTools.length > 0 && (
+      {tools && !tools.ffmpeg && (
         <p className={vinyl.notice} role="alert">
-          {missingTools.join(' and ')} {missingTools.length > 1 ? 'are' : 'is'} missing{onMac ? '' : ' on the Mac'}. Snippets need it: run{' '}
-          <code>brew install {missingTools.join(' ')}</code> in Terminal{onMac ? '' : ' there'}, then reopen this screen.
+          ffmpeg is missing{onMac ? '' : ' on the Mac'}. Snippets need it: run{' '}
+          <code>brew install ffmpeg</code> in Terminal{onMac ? '' : ' there'}, then reopen this screen.
         </p>
       )}
 

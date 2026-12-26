@@ -25,7 +25,7 @@ use crate::scan::{
     find_duplicates, find_unrated, library_mp3s, scan_library, ScanRequest, SortedRequest,
 };
 use crate::sets::list_sets;
-use crate::tags::{file_stars, save_rating, track_cover, RatingRequest, TrackInfo};
+use crate::tags::{file_stars, save_rating, track_cover, RatingRequest};
 use crate::vinyl::{
     discogs::{vinyl_has_token, vinyl_search},
     drafts::vinyl_list_drafts,
@@ -147,7 +147,7 @@ struct ReleaseArgs {
 }
 
 #[derive(Deserialize)]
-struct VideoArgs {
+struct NameArgs {
     artist: String,
     title: String,
 }
@@ -492,13 +492,11 @@ fn look_up(shared: &Shared, command: &str, args: Value) -> Result<Value, Failure
         }
         "bandcamp_price" => answer(bandcamp_price(parse::<UrlArgs>(args)?.url).map_err(refused)?),
         "vinyl_candidates" => {
-            let args: VideoArgs = parse(args)?;
+            let args: NameArgs = parse(args)?;
             answer(vinyl_candidates(args.artist, args.title).map_err(refused)?)
         }
         "vinyl_offer" => answer(vinyl_offer(parse::<ReleaseArgs>(args)?.id).map_err(refused)?),
         "vinyl_price" => answer(vinyl_price(parse::<ReleaseArgs>(args)?.id).map_err(refused)?),
-            let args: VideoArgs = parse(args)?;
-        }
         "vinyl_search" => answer(vinyl_search(parse::<QueryArgs>(args)?.query).map_err(refused)?),
         "vinyl_list_drafts" => {
             let open = open_at(shared, &parse::<RootArgs>(args)?.root)?;
@@ -580,7 +578,8 @@ fn run(shared: &Shared, command: &str, args: Value) -> Result<Value, String> {
         | "create_genre"
         | "resolve_duplicate"
         | "undo" => change_files(shared, command, args),
-        | "vinyl_cut" | "vinyl_record_start" | "vinyl_record_stop" | "vinyl_finish" => {
+        "vinyl_create_draft" | "vinyl_save_draft" | "vinyl_delete_draft" | "vinyl_cut"
+        | "vinyl_record_start" | "vinyl_record_stop" | "vinyl_finish" => {
             vinyl::change(shared, command, args)
         }
         _ => look_up(shared, command, args),
@@ -692,7 +691,7 @@ mod tests {
     };
     use super::*;
     use crate::moves::lock_files;
-    use crate::tags::{file_stars, track_info_from_path, TrackInfo};
+    use crate::tags::file_stars;
     use crate::test_support::{temp_library, text, write_tagged_mp3};
     use std::fs;
     use std::os::unix::fs::{symlink, PermissionsExt};
@@ -1448,20 +1447,6 @@ mod tests {
         }
         assert_eq!(fs::read(&track).unwrap(), before);
         assert_eq!(file_stars(&phone.commercial.join(FILED)), 0);
-    }
-
-    #[test]
-    fn the_window_is_told_of_a_download_a_phone_asked_for() {
-        let phone = library("download-told");
-        for (name, ..) in BOTH {
-            let args = parse(download_args(name, "x")).unwrap();
-            let added = download(&phone.phone.shared, args, fetched).unwrap();
-            let file = root(&phone, name).join("00 New/A - B.mp3");
-            assert_eq!(added["path"], json!(text(&file)));
-            let told = phone.told();
-            assert_eq!(told.len(), 1, "{told:?}");
-            assert_eq!(told[0]["arrived"]["path"], json!(text(&file)));
-        }
     }
 
     #[test]

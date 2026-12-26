@@ -18,14 +18,6 @@
   font-size: 13px;
 }
 
-.notice {
-  margin: 0;
-  padding: 10px 14px;
-  border: 1px solid var(--warn-amber);
-  border-radius: var(--radius-m);
-  font-size: 13px;
-}
-
 .link {
   display: flex;
   gap: 8px;
@@ -124,43 +116,6 @@
 }
 
 /* Under the row, over its whole width. */
-.panel {
-  grid-column: 1 / -1;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.panel ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.panel li,
-.panel header,
-.panel form {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.panel li {
-  padding: 4px 0;
-}
-
-.panel li > div,
-.panel form input,
-.panel header span {
-  flex: 1;
-  min-width: 0;
-}
-
-.panel li > div {
-  display: flex;
-  flex-direction: column;
-}
-
 /* A phone: what a track is above, what to do with it below. */
 @media (max-width: 700px), (pointer: coarse) {
   /* `overflow-wrap: anywhere` of the page would let the heading's button squeeze it. */
@@ -202,18 +157,5 @@
   .shops button:first-child,
   .shops .discogs {
     width: auto;
-  }
-
-  .panel li {
-    flex-wrap: wrap;
-    padding: 8px 10px;
-  }
-
-  .panel li > div {
-    flex-basis: 100%;
-  }
-
-  .panel li button {
-    flex: 1;
   }
 }

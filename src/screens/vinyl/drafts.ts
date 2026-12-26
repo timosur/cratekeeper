@@ -1,6 +1,5 @@
 // Types and rules of vinyl drafts. No React or Tauri in here, so it can be tested on its own.
 
-export type Video = { url: string; title: string; channel: string; duration_seconds?: number | null }
 // rating/bpm/key come from the vinyl-manager import and are written at Finish.
 export type DraftTrack = { position: string; artist: string; title: string; snippet?: string | null; rating?: number | null; bpm?: number | null; key?: string | null }
 export type Draft = {
@@ -16,13 +15,13 @@ export type Draft = {
   styles: string
   notes: string
   cover_url: string
-  videos: Video[]
   tracks: DraftTrack[]
   /** Goes up with every change on any device; absent in drafts written before it. */
   revision?: number
   /** When it was made, tells it from a deleted draft whose ID it got; absent in drafts written before it. */
   created?: number
 }
+export type Tools = { ffmpeg: boolean }
 
 const DISCOGS_RELEASE_URL = /discogs\.com\/(?:[a-z]{2}\/)?release\/(\d+)/i
 

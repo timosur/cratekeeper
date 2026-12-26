@@ -191,9 +191,6 @@ pub(super) fn change(shared: &Shared, command: &str, args: Value) -> Result<Valu
             let args: DraftArgs = parse(args)?;
             finish(shared, &open_at(shared, &args.root)?, args.id, args.created)
         }
-            let args: DownloadArgs = parse(args)?;
-            let root = text(&open_at(shared, &args.root)?.root);
-        }
         "vinyl_cut" => cut(shared, parse(args)?),
         "vinyl_record_start" => {
             end_strays(shared);
@@ -293,7 +290,6 @@ mod tests {
             sent["cover_url"] = json!(foreign);
             sent["discogs_id"] = json!(99);
             sent["discogs_url"] = json!("http://elsewhere");
-            sent["videos"] = json!([{ "url": "http://elsewhere" }]);
             sent["title"] = json!("Lux");
             sent["tracks"][0]["title"] = json!("Crow");
             sent["tracks"][0]["rating"] = json!(1);
@@ -309,7 +305,7 @@ mod tests {
             assert_eq!((kept.title.as_str(), kept.revision), ("Lux", 1));
             assert_eq!(kept.discogs_id, stored.discogs_id);
             assert_eq!(kept.discogs_url, stored.discogs_url);
-            assert_eq!((kept.cover_url.as_str(), kept.videos.len()), ("", 0));
+            assert_eq!(kept.cover_url, "");
             assert_eq!(kept.tracks[0].title, "Crow");
             // A rating the stored draft doesn't have is not taken, with the values that go with it.
             assert_eq!(kept.tracks[0].rating, None);
@@ -741,6 +737,35 @@ mod tests {
             }
             assert_eq!(load_draft(root, "000001").unwrap(), stored);
             assert_eq!(delete(&new, "vinyl_delete_draft"), Ok(Value::Null));
+        }
+    }
+
+    #[test]
+    fn a_phone_cuts_audio_of_the_draft_only() {
+        for library in LIBRARIES {
+            let phone = phone(&format!("cut-{library}"));
+            let root = root(&phone, library);
+            draft(root, false);
+            write_tagged_mp3(&root.join("00 New/x.mp3"), "A", "T", 1);
+            for source in [
+                format!("/{library}/00 New/x.mp3"),
+                format!("/{library}/_VINYL/drafts/000001/../../../00 New/x.mp3"),
+                text(&root.join("00 New/x.mp3")),
+            ] {
+                let opened = listed(&phone, library);
+                assert_eq!(
+                    cut_from(&phone, library, &source, &opened, 0),
+                    refused(paths::OUTSIDE)
+                );
+            }
+            if tone(root, "source-1.wav", 3).is_none() {
+                return;
+            }
+            phone.told();
+            let opened = listed(&phone, library);
+            let saved = cut(&phone, library, &opened, 0).unwrap();
+            assert!(saved["tracks"][0]["snippet"].is_string());
+            assert_eq!(drafts_told(&phone), [library]);
         }
     }
 

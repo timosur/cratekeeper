@@ -127,7 +127,7 @@ void test('a cut names its draft and its track by its position as last saved, so
   assert.deepEqual([id, track, position], [1766650000000, 0, 'A1'])
 })
 
-void test('a whole recording or download whose save is refused says where its audio still is, unless the draft is gone', async () => {
+void test('a whole recording whose save is refused says where its audio still is, unless the draft is gone', async () => {
   for (const reason of ['This draft was changed on another device. Open it again.', 'No space left on device', 'This draft no longer exists.']) {
     Object.assign(globalThis, {
       window: {
