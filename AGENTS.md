@@ -74,7 +74,7 @@ Backend: `src-tauri/src/lib.rs` only registers the commands; each module holds i
 - Both libraries (Electronic: `Genre/Year`, Commercial: `Genre`) are considered in every change to scanning, moving, exporting or vinyl.
 - Rust commands return `Result<_, String>` with a message the user can act on. No `unwrap`, `expect` or panic on input or I/O outside tests.
 - A bug fix gets a regression test that fails without the fix. Tests are named after the behavior they assert.
-- `docs/guide.md` is the user documentation: update it in the same change as the behavior. Describe only what is built. `README.md` stays short: what the app is, installing, starting. Details never go there.
+- `docs/guide.md` is the user documentation: update it in the same change as the behavior. Describe only what is built, and only what a user has to know to use it or to avoid losing something; edge cases and exact messages belong in `openspec/specs/`. `README.md` stays short: what the app is, installing, starting. Details never go there.
 - A screen that calls a new command on opening, or a new screen: add it to the tour (`src/tour/`) and run `npm run tour`.
 - Prefer the simplest solution. No new dependency for a few lines of code.
 
