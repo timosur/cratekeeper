@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Cratekeeper: Sortier deine Musik mit einer Taste</title>
+    <meta name="description" content="Cratekeeper ist eine kostenlose Mac-App für DJs. Sie sortiert neue Musik nach Genre und Jahr, führt dein Vinyl in derselben Bibliothek und schreibt alles in rekordbox." />
+    <link rel="canonical" href="https://cratekeeper.eu/de/" />
+    <link rel="alternate" hreflang="de" href="https://cratekeeper.eu/de/" />
+    <link rel="alternate" hreflang="de" href="https://cratekeeper.eu/en/" />
+    <link rel="alternate" hreflang="x-default" href="https://cratekeeper.eu/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://cratekeeper.eu/de/" />
+    <meta property="og:title" content="Cratekeeper: Sortier deine Musik mit einer Taste" />
+    <meta property="og:description" content="Eine kostenlose Mac-App für DJs, die Dateien und Vinyl spielen." />
+    <meta property="og:image" content="https://cratekeeper.eu/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Cratekeepers Sort-Ansicht mit einem neuen Track, seiner Wellenform und den Genre-Pads" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#111317" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preload" href="/fonts/barlow-condensed-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/sorter.js"></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="wrap">
+        <a class="brand" href="/de/">
+          <svg viewBox="0 0 64 64" width="26" height="26" aria-hidden="true">
+            <circle cx="32" cy="32" r="27" fill="none" stroke="#2a2f37" stroke-width="5" />
+            <path d="M32 5 A27 27 0 0 1 59 32" fill="none" stroke="#2f9bff" stroke-width="5" stroke-linecap="round" />
+            <g fill="#2f9bff">
+              <rect x="19" y="31" width="5" height="14" rx="1.5" />
+              <rect x="26" y="25" width="5" height="20" rx="1.5" />
+              <rect x="33" y="19" width="5" height="26" rx="1.5" />
+              <rect x="40" y="13" width="5" height="32" rx="1.5" />
+            </g>
+          </svg>
+          <span>Cratekeeper</span>
+        </a>
+        <nav aria-label="Projekt">
+          <a href="https://github.com/timosur/cratekeeper/blob/main/docs/guide.md">Anleitung</a>
+          <a href="https://github.com/timosur/cratekeeper">GitHub</a>
+          <a href="/en/" hreflang="en" lang="en" aria-label="English">EN</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <div class="hero">
+        <div class="pitch">
+          <h1>Sortier deine Musik mit einer Taste.</h1>
+          <p class="lead">Cratekeeper ist eine kostenlose Mac-App für DJs. Sie sortiert neue Musik nach Genre und Jahr, führt dein Vinyl in derselben Bibliothek und schreibt alles in rekordbox.</p>
+          <p class="buttons">
+            <a class="button primary" href="https://github.com/timosur/cratekeeper/releases/latest">Für Mac laden</a>
+            <a class="button" href="https://github.com/timosur/cratekeeper">Code auf GitHub</a>
+          </p>
+          <p class="small">Apple Silicon und Intel. Open Source. Die App ist auf Englisch.</p>
+        </div>
+
+        <section class="sorter" aria-label="Sortieren zum Ausprobieren, mit erfundenen Tracks">
+          <div class="deck">
+            <p class="title" data-field="title">Copper Sky</p>
+            <p class="artist" data-field="artist">Alba Norte</p>
+            <dl class="readouts">
+              <div><dt>BPM</dt><dd data-field="bpm">123</dd></div>
+              <div><dt>Tonart</dt><dd data-field="key">2B</dd></div>
+              <div><dt>Jahr</dt><dd data-field="year">2024</dd></div>
+            </dl>
+            <canvas class="wave" aria-hidden="true"></canvas>
+          </div>
+
+          <p class="hint" hidden><span class="keys">Probier es: Drück <kbd>1</kbd>–<kbd>6</kbd></span><span class="touch">Probier es: Tipp auf ein Genre</span></p>
+          <div class="pads">
+            <button class="pad" type="button" disabled><b>1</b> <span>Afro House</span></button>
+            <button class="pad" type="button" disabled><b>2</b> <span>Breaks</span></button>
+            <button class="pad" type="button" disabled><b>3</b> <span>Deep House</span></button>
+            <button class="pad" type="button" disabled><b>4</b> <span>Disco</span></button>
+            <button class="pad" type="button" disabled><b>5</b> <span>Dub Techno</span></button>
+            <button class="pad" type="button" disabled><b>6</b> <span>House</span></button>
+          </div>
+
+          <ul class="crate" aria-label="Platten in der Kiste">
+            <li><p class="divider">Afro House <span class="count">3</span></p><div class="spines" aria-hidden="true"><i></i><i></i><i></i></div></li>
+            <li><p class="divider">Breaks <span class="count">2</span></p><div class="spines" aria-hidden="true"><i></i><i></i></div></li>
+            <li><p class="divider">Deep House <span class="count">5</span></p><div class="spines" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div></li>
+            <li><p class="divider">Disco <span class="count">1</span></p><div class="spines" aria-hidden="true"><i></i></div></li>
+            <li><p class="divider">Dub Techno <span class="count">4</span></p><div class="spines" aria-hidden="true"><i></i><i></i><i></i><i></i></div></li>
+            <li><p class="divider">House <span class="count">6</span></p><div class="spines" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div></li>
+          </ul>
+          <p class="said" role="status" data-filed="{title} liegt jetzt in {genre} / {year}">Noch nichts einsortiert.</p>
+        </section>
+      </div>
+
+      <section class="sorting">
+        <img class="shot" src="/sort.webp" width="1920" height="1200" loading="lazy" alt="Die Sort-Ansicht: die Liste neuer Tracks, der geladene Track mit BPM, Tonart, Jahr, Wellenform und Sternen, und neun Genre-Pads" />
+        <div class="beside">
+          <h2>Hören, bewerten, ablegen.</h2>
+          <p>Neue Tracks warten in einem Ordner. Hör sie an, vergib Sterne, drück eine Zahl. Die Datei wandert nach <code>Genre/Jahr</code>, und ein Klick macht aus den Ordnern rekordbox-Playlists.</p>
+        </div>
+      </section>
+
+      <section class="vinyl">
+        <div class="vinyl-text">
+          <h2>Deine Platten auf dem CDJ.</h2>
+          <p>Such eine Platte auf Discogs und nimm von jedem Track einen Ausschnitt auf. Sie bekommt eine Nummer, auf einem Sticker für die Hülle und im Titel auf dem CDJ. Nummer sehen, Platte ziehen.</p>
+        </div>
+        <figure class="sticker-figure">
+          <div class="sticker">
+            <p>000014 - Quayside - Low Water EP</p>
+            <p>A1 - 5✳ - 5A - 120 - Dub Techno - Dockside Trio - Low Water</p>
+            <p>A2 - 4✳ - 2B - 125 - Dub Techno - Dockside Trio - Silt</p>
+            <p>B1 - 4✳ - 12A - 127 - Deep House - Dockside Trio - Breakwater</p>
+          </div>
+          <figcaption>Der Sticker für die Hülle, 97 × 42,3 mm.</figcaption>
+        </figure>
+        <img class="shot" src="/vinyl.webp" width="1920" height="1056" loading="lazy" alt="Die Ansicht Add vinyl: der Entwurf einer Platte mit der Nummer 000016, mit aufgenommenem Ausschnitt und Wellenform für zwei ihrer drei Tracks" />
+      </section>
+
+      <section class="rest">
+        <h2>Und der Rest der Arbeit.</h2>
+        <dl>
+          <div><dt>Musik finden</dt><dd>Sieh, welche Tracks einer Spotify-Playlist dir fehlen und wo du sie kaufen kannst.</dd></div>
+          <div><dt>DJ-Sets</dt><dd>Deine Mitschnitte nach Datum, mit Tracklisten zum Anklicken.</dd></div>
+          <div><dt>Handy</dt><dd>Sortier und hör vom Handy aus, die Dateien bleiben auf dem Mac.</dd></div>
+          <div><dt>Kopien</dt><dd>Sichere auf ein NAS oder füll eine SD-Karte für einen Offline-Player.</dd></div>
+        </dl>
+      </section>
+
+      <section class="files">
+        <h2>Deine Dateien bleiben Dateien.</h2>
+        <p>Keine eigene Datenbank, die dich festhält: nur Ordner, die du im Finder öffnen kannst. Gelöschte Tracks landen in einem Papierkorb-Ordner, und die Bibliothek von rekordbox wird vor jedem Export gesichert.</p>
+      </section>
+
+      <section class="install">
+        <h2>Installieren</h2>
+        <p>Cratekeeper ist nicht von Apple signiert. Zieh die App in den Ordner „Programme“ und erlaub sie einmal im Terminal:</p>
+        <pre><code>xattr -dr com.apple.quarantine "/Applications/Cratekeeper.app"</code></pre>
+        <p>Für Vinyl brauchst du außerdem ffmpeg und einen kostenlosen Discogs-Token: siehe <a href="https://github.com/timosur/cratekeeper/blob/main/docs/guide.md#add-vinyl">Anleitung</a>.</p>
+        <p class="buttons">
+          <a class="button primary" href="https://github.com/timosur/cratekeeper/releases/latest">Für Mac laden</a>
+          <a class="button" href="/de/coffee">Kaffee spendieren</a>
+        </p>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <nav aria-label="Fußzeile">
+          <a href="https://github.com/timosur/cratekeeper/blob/main/docs/guide.md">Anleitung</a>
+          <a href="https://github.com/timosur/cratekeeper">GitHub</a>
+          <a href="https://github.com/timosur/cratekeeper/blob/main/LICENSE">Lizenz GPL-3.0</a>
+          <a href="/de/coffee">Kaffee spendieren</a>
+          <a href="/de/legal">Impressum</a>
+          <a href="/de/privacy">Datenschutz</a>
+        </nav>
+        <p>rekordbox ist eine Marke von AlphaTheta. Cratekeeper steht in keiner Verbindung zu AlphaTheta, Discogs oder Spotify.</p>
+      </div>
+    </footer>
+  </body>
+</html>

@@ -27,10 +27,10 @@ test('the sorter is on screen while any of it is inside the window', () => {
   assert.equal(onScreen({ top: 800, bottom: 1500 }, 800), false)
 })
 
-test('filing puts the loaded track into the crate, says so and loads the next one', () => {
+test('filing puts the loaded track into the crate, tells which it was and loads the next one', () => {
   const crates = createCrates()
   const before = crates.filed[2]
-  assert.equal(fileNext(crates, 2), 'Copper Sky filed under Deep House / 2024')
+  assert.deepEqual(fileNext(crates, 2), { title: 'Copper Sky', genre: 'Deep House', year: 2024 })
   assert.equal(crates.filed[2], before + 1)
   assert.equal(TRACKS[crates.loaded].title, 'Night Ferry (Dub)')
 })
@@ -51,16 +51,17 @@ test('a title always gives the same waveform, another title another one', () => 
 const read = (file) => readFileSync(new URL(`public/${file}`, import.meta.url), 'utf8')
 const all = (text, pattern) => [...text.matchAll(pattern)].map((match) => match[1])
 
-test('the page without scripts shows what the sorter starts with', () => {
-  const html = read('index.html')
-  const first = TRACKS[0]
-  for (const [field, value] of Object.entries(first)) assert.match(html, new RegExp(`data-field="${field}">${value}<`))
-  assert.deepEqual(all(html, /<button class="pad"[^>]*><b>\d<\/b> <span>([^<]+)</g), GENRES)
-  assert.deepEqual(all(html, /<p class="divider">([^<]+?) </g), GENRES)
-  const { filed } = createCrates()
-  assert.deepEqual(all(html, /class="count">(\d+)</g).map(Number), filed)
-  assert.deepEqual(all(html, /class="spines" aria-hidden="true">((?:<i><\/i>)*)</g).map((spines) => spines.length / '<i></i>'.length), filed)
-})
+for (const language of ['de', 'en'])
+  test(`the page in ${language} shows without scripts what the sorter starts with`, () => {
+    const html = read(`${language}/index.html`)
+    const first = TRACKS[0]
+    for (const [field, value] of Object.entries(first)) assert.match(html, new RegExp(`data-field="${field}">${value}<`))
+    assert.deepEqual(all(html, /<button class="pad"[^>]*><b>\d<\/b> <span>([^<]+)</g), GENRES)
+    assert.deepEqual(all(html, /<p class="divider">([^<]+?) </g), GENRES)
+    const { filed } = createCrates()
+    assert.deepEqual(all(html, /class="count">(\d+)</g).map(Number), filed)
+    assert.deepEqual(all(html, /class="spines" aria-hidden="true">((?:<i><\/i>)*)</g).map((spines) => spines.length / '<i></i>'.length), filed)
+  })
 
 test('the waveform picture is the one of the first track', () => {
   const columns = bands(TRACKS[0].title)

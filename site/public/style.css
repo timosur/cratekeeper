@@ -39,7 +39,12 @@
   box-sizing: border-box;
 }
 
+/* The footer stays at the bottom of a short page. */
 body {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 100vh;
   margin: 0;
 }
 
@@ -96,9 +101,10 @@ a {
 }
 
 .wrap {
+  width: 100%;
   max-width: 1168px; /* 1120 and the padding */
   margin: 0 auto;
-  padding: 0 24px;
+  padding-inline: 24px;
 }
 
 /* Header and footer */
@@ -622,6 +628,43 @@ figcaption {
   overflow-wrap: anywhere;
 }
 
+/* Legal notice, privacy and coffee */
+
+.page {
+  max-width: 768px;
+  padding-top: 64px;
+  padding-bottom: var(--section);
+}
+
+.page h1 {
+  font-size: clamp(40px, 6vw, 60px);
+}
+
+.page h1 + p {
+  margin-top: 24px;
+}
+
+.page h2 {
+  margin-top: 40px;
+  font-size: 26px;
+}
+
+.page h2 ~ :is(p, address) {
+  margin-top: 12px;
+  color: var(--ink-dim);
+  font-style: normal;
+}
+
+.page strong {
+  color: var(--ink);
+}
+
+/* Still to be filled in. */
+mark {
+  background: #f4d23c;
+  color: #000;
+}
+
 @media (max-width: 900px) {
   :root {
     --section: 72px;
@@ -655,7 +698,7 @@ figcaption {
   }
 
   .wrap {
-    padding: 0 16px;
+    padding-inline: 16px;
   }
 
   /* Three in a row, as the crate below, so that a pad sits in line with its divider. */
@@ -692,6 +735,11 @@ figcaption {
 }
 
 @media (max-width: 374px) {
+  /* No room for three links; the guide is in the footer too. */
+  .topbar nav a:first-child {
+    display: none;
+  }
+
   .divider {
     font-size: 13px;
     padding: 2px 4px;

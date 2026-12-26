@@ -33,7 +33,7 @@ macOS app (Tauri 2: Rust in `src-tauri/`, React in `src/`) that sorts a DJ's mus
 | rekordbox: what is exported / XML / `master.db` | `src-tauri/src/export/mod.rs` / `xml.rs` / `db.rs` in the same folder |
 | Vinyl: Discogs, drafts and IDs, snippets, recording, finishing, records, stickers | one file each in `src-tauri/src/vinyl/` |
 | Get music: the Spotify playlist / Bandcamp lookup / vinyl offers on Discogs / Add files | `src-tauri/src/intake/spotify.rs` / `bandcamp.rs` / `vinyl_offers.rs` / `files.rs` in the same folder |
-| The page at cratekeeper.eu: hand-written, no build step; its sorter demo, with tests / image / pictures made by `npm run tour` | `site/public/`, `site/sorter.test.js` / `site/Dockerfile`, `site/nginx.conf`, `.github/workflows/site.yml` / `scripts/tour.ts` |
+| The page at cratekeeper.eu in German and English: hand-written, no build step; its sorter demo and links, with tests / image and the choice of language / pictures made by `npm run tour` | `site/public/de/`, `site/public/en/`, `site/sorter.test.js`, `site/pages.test.js` / `site/Dockerfile`, `site/nginx.conf`, `.github/workflows/site.yml` / `scripts/tour.ts` |
 | NAS backup | `src-tauri/src/backup.rs` |
 | Phone access: server, limits, commands and who gets in / pairing / a code for the shell / serving the page | `src-tauri/src/phone/mod.rs` / `pairing.rs` / `shell.rs` / `page.rs` in the same folder |
 | Phone access: what a phone may ask for / each call runs once, and its result | `src-tauri/src/phone/calls.rs` / `results.rs` in the same folder |
@@ -76,7 +76,7 @@ Backend: `src-tauri/src/lib.rs` only registers the commands; each module holds i
 - Rust commands return `Result<_, String>` with a message the user can act on. No `unwrap`, `expect` or panic on input or I/O outside tests.
 - A bug fix gets a regression test that fails without the fix. Tests are named after the behavior they assert.
 - `docs/guide.md` is the user documentation: update it in the same change as the behavior. Describe only what is built, and only what a user has to know to use it or to avoid losing something; edge cases and exact messages belong in `openspec/specs/`. `README.md` stays short: what the app is, installing, starting. Details never go there.
-- The page in `site/` only claims what the app does, and loads nothing from other servers.
+- The page in `site/` only claims what the app does, and loads nothing from other servers. A change to it goes into both languages; one to what is stored about visitors goes into `privacy.html` too.
 - A screen that calls a new command on opening, or a new screen: add it to the tour (`src/tour/`) and run `npm run tour`.
 - Prefer the simplest solution. No new dependency for a few lines of code.
 

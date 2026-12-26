@@ -2,7 +2,7 @@
 
 export const GENRES = ['Afro House', 'Breaks', 'Deep House', 'Disco', 'Dub Techno', 'House']
 
-// From the made-up library of the app's tour (src/tour/demo.ts). The first one is also written into index.html.
+// From the made-up library of the app's tour (src/tour/demo.ts). The first one is also written into the index.html of both languages.
 export const TRACKS = [
   { title: 'Copper Sky', artist: 'Alba Norte', bpm: 123, key: '2B', year: 2024 },
   { title: 'Night Ferry (Dub)', artist: 'Dockside Trio', bpm: 133, key: '12A', year: 2023 },
@@ -33,7 +33,7 @@ export function fileNext(crates, pad) {
   const { title, year } = TRACKS[crates.loaded]
   crates.filed[pad] += 1
   crates.loaded = (crates.loaded + 1) % TRACKS.length
-  return `${title} filed under ${GENRES[pad]} / ${year}`
+  return { title, genre: GENRES[pad], year }
 }
 
 /** A waveform made from the title: per column how far low, mid and high reach (0 to 1), with intro, break and outro. */
@@ -80,6 +80,7 @@ function start(root) {
   const stacks = [...root.querySelectorAll('.spines')]
   const counts = [...root.querySelectorAll('.count')]
   const canvas = root.querySelector('canvas')
+  const said = root.querySelector('.said') // its data-filed is the message in the page's language
   const still = window.matchMedia('(prefers-reduced-motion: reduce)')
 
   const load = () => {
@@ -100,7 +101,8 @@ function start(root) {
   }
 
   const file = (pad) => {
-    root.querySelector('[role="status"]').textContent = fileNext(crates, pad)
+    const filed = fileNext(crates, pad)
+    said.textContent = said.dataset.filed.replace(/\{(\w+)\}/g, (_, field) => filed[field])
     root.querySelector('.latest')?.classList.remove('latest')
     const spine = addSpine(pad)
     spine.className = 'latest'

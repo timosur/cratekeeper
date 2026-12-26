@@ -5,9 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Cratekeeper: sort your crate with one key</title>
     <meta name="description" content="Cratekeeper is a free Mac app for DJs. It files new music by genre and year, keeps your vinyl in the same library, and writes it all to rekordbox." />
-    <link rel="canonical" href="https://cratekeeper.eu/" />
+    <link rel="canonical" href="https://cratekeeper.eu/en/" />
+    <link rel="alternate" hreflang="de" href="https://cratekeeper.eu/de/" />
+    <link rel="alternate" hreflang="en" href="https://cratekeeper.eu/en/" />
+    <link rel="alternate" hreflang="x-default" href="https://cratekeeper.eu/" />
     <meta property="og:type" content="website" />
-    <meta property="og:url" content="https://cratekeeper.eu/" />
+    <meta property="og:url" content="https://cratekeeper.eu/en/" />
     <meta property="og:title" content="Cratekeeper: sort your crate with one key" />
     <meta property="og:description" content="A free Mac app for DJs who play files and vinyl." />
     <meta property="og:image" content="https://cratekeeper.eu/og.png" />
@@ -24,7 +27,7 @@
   <body>
     <header class="topbar">
       <div class="wrap">
-        <a class="brand" href="/">
+        <a class="brand" href="/en/">
           <svg viewBox="0 0 64 64" width="26" height="26" aria-hidden="true">
             <circle cx="32" cy="32" r="27" fill="none" stroke="#2a2f37" stroke-width="5" />
             <path d="M32 5 A27 27 0 0 1 59 32" fill="none" stroke="#2f9bff" stroke-width="5" stroke-linecap="round" />
@@ -40,6 +43,7 @@
         <nav aria-label="Project">
           <a href="https://github.com/timosur/cratekeeper/blob/main/docs/guide.md">Guide</a>
           <a href="https://github.com/timosur/cratekeeper">GitHub</a>
+          <a href="/de/" hreflang="de" lang="de" aria-label="Deutsch">DE</a>
         </nav>
       </div>
     </header>
@@ -86,7 +90,7 @@
             <li><p class="divider">Dub Techno <span class="count">4</span></p><div class="spines" aria-hidden="true"><i></i><i></i><i></i><i></i></div></li>
             <li><p class="divider">House <span class="count">6</span></p><div class="spines" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div></li>
           </ul>
-          <p class="said" role="status">Nothing filed yet.</p>
+          <p class="said" role="status" data-filed="{title} filed under {genre} / {year}">Nothing filed yet.</p>
         </section>
       </div>
 
@@ -135,7 +139,10 @@
         <p>Cratekeeper is not signed by Apple. After dragging it into Applications, allow it once in Terminal:</p>
         <pre><code>xattr -dr com.apple.quarantine "/Applications/Cratekeeper.app"</code></pre>
         <p>Adding vinyl also needs ffmpeg and a free Discogs token: see <a href="https://github.com/timosur/cratekeeper/blob/main/docs/guide.md#add-vinyl">the guide</a>.</p>
-        <p><a class="button primary" href="https://github.com/timosur/cratekeeper/releases/latest">Download for Mac</a></p>
+        <p class="buttons">
+          <a class="button primary" href="https://github.com/timosur/cratekeeper/releases/latest">Download for Mac</a>
+          <a class="button" href="/en/coffee">Buy me a coffee</a>
+        </p>
       </section>
     </main>
 
@@ -145,6 +152,9 @@
           <a href="https://github.com/timosur/cratekeeper/blob/main/docs/guide.md">Guide</a>
           <a href="https://github.com/timosur/cratekeeper">GitHub</a>
           <a href="https://github.com/timosur/cratekeeper/blob/main/LICENSE">Licence GPL-3.0</a>
+          <a href="/en/coffee">Buy me a coffee</a>
+          <a href="/en/legal">Legal notice</a>
+          <a href="/en/privacy">Privacy</a>
         </nav>
         <p>rekordbox is a trademark of AlphaTheta. Cratekeeper is not affiliated with AlphaTheta, Discogs or Spotify.</p>
       </div>
