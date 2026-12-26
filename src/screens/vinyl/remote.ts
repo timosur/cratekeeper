@@ -59,7 +59,7 @@ export function TokenPrompt({ field }: { field: ReactNode }) {
   return onMac ? field : createElement('p', { className: 'empty-note' }, 'Enter the Discogs token on the Mac under Add vinyl.')
 }
 
-/** Calls `reload` when a phone changed a draft of this library, and when a phone's page comes back. */
+/** Calls `reload` when a phone changed a draft of this library, when a phone's page comes back, and at a return to the window: another program may have changed one. */
 export function followDrafts(libraryId: string, reload: () => void) {
   const listening = [
     onEvent<string>('phone-drafts', (changed) => {
@@ -67,7 +67,11 @@ export function followDrafts(libraryId: string, reload: () => void) {
     }),
     onEvent('phone-reread', () => reload()),
   ]
-  return () => listening.forEach((started) => void started.then((stop) => stop()))
+  if (onMac) window.addEventListener('focus', reload)
+  return () => {
+    if (onMac) window.removeEventListener('focus', reload)
+    listening.forEach((started) => void started.then((stop) => stop()))
+  }
 }
 
 /**

@@ -65,9 +65,8 @@ export function VinylPage({ libraryId, otherRootKey, root, setStatus, onDraftCou
     if (root) void loadDrafts()
   }, [root, loadDrafts])
 
-  // Read again when a phone changed a draft; an open editor keeps what is being typed.
+  // Read again when a phone or another program changed a draft; an open editor keeps what is being typed.
   useEffect(() => followDrafts(libraryId, () => void loadDrafts()), [libraryId, loadDrafts])
-
 
   return (
     <section className="page">

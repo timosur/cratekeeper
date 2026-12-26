@@ -101,8 +101,10 @@ void test('without a token the phone says where to enter it and offers no field'
   assert.equal(TokenPrompt({ field: 'the field' }), 'the field')
 })
 
-void test('the list of drafts is read again when a phone changed one in the shown library, and at a return to the page', async () => {
+void test('the list of drafts is read again when a phone changed one in the shown library, and at a return to the page or the window', async () => {
   const { emit, handlers } = install(true)
+  const window = new EventTarget()
+  Object.assign(globalThis, { window })
   let reads = 0
   const stop = followDrafts('electronic', () => reads++)
 
@@ -111,10 +113,14 @@ void test('the list of drafts is read again when a phone changed one in the show
   emit('phone-drafts', 'electronic')
   emit('phone-reread')
   assert.equal(reads, 2)
+  window.dispatchEvent(new Event('focus'))
+  assert.equal(reads, 3)
 
   stop()
   await settled()
   assert.equal(handlers.size, 0)
+  window.dispatchEvent(new Event('focus'))
+  assert.equal(reads, 3)
 })
 
 void test('the open draft stays listed after it was changed, finished or deleted elsewhere, and under a filter that hides it, until it is closed', () => {

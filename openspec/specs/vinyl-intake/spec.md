@@ -126,6 +126,10 @@ Saving a draft SHALL NOT discard what was saved to it elsewhere since it was ope
 - **WHEN** a draft is open on the Mac, the phone cuts a snippet for it, and the user then edits a title on the Mac
 - **THEN** the title is not saved, the snippet stays, and the Mac says "This draft was changed on another device. Open it again."
 
+#### Scenario: Changed by another program
+- **WHEN** another program puts a snippet into a draft and the user returns to the window
+- **THEN** the list of drafts counts that snippet
+
 #### Scenario: One device
 - **WHEN** the user edits a title while a snippet of the same draft is being saved on the same device
 - **THEN** both are kept
