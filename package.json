@@ -18,15 +18,15 @@
     "export:app": "tauri build --bundles app && rm -rf \"/Applications/Genre Sorter.app\" \"/Applications/Cratekeeper.app\" && ditto src-tauri/target/release/bundle/macos/Cratekeeper.app /Applications/Cratekeeper.app"
   },
   "dependencies": {
-    "@tauri-apps/api": "2.11.1",
-    "@tauri-apps/plugin-dialog": "2.7.3",
-    "@tauri-apps/plugin-opener": "2.5.5",
+    "@tauri-apps/api": "2.13.0",
+    "@tauri-apps/plugin-dialog": "2.9.0",
+    "@tauri-apps/plugin-opener": "2.7.3",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "wavesurfer.js": "^7.12.11"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.11.4",
+    "@tauri-apps/cli": "^2.13.1",
     "@types/node": "^24.13.3",
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
