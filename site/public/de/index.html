@@ -3,15 +3,15 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Cratekeeper: Sortier deine Musik mit einer Taste</title>
-    <meta name="description" content="Cratekeeper ist eine kostenlose Mac-App für DJs. Sie sortiert neue Musik nach Genre und Jahr, führt dein Vinyl in derselben Bibliothek und schreibt alles in rekordbox." />
+    <title>Cratekeeper: Dateien und Vinyl in einer Kiste</title>
+    <meta name="description" content="Cratekeeper ist eine kostenlose Mac-App für DJs. Sortier neue Musik mit einer Taste und finde deine Platten auf dem CDJ, direkt neben deinen Dateien." />
     <link rel="canonical" href="https://cratekeeper.eu/de/" />
     <link rel="alternate" hreflang="de" href="https://cratekeeper.eu/de/" />
     <link rel="alternate" hreflang="de" href="https://cratekeeper.eu/en/" />
     <link rel="alternate" hreflang="x-default" href="https://cratekeeper.eu/" />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://cratekeeper.eu/de/" />
-    <meta property="og:title" content="Cratekeeper: Sortier deine Musik mit einer Taste" />
+    <meta property="og:title" content="Cratekeeper: Dateien und Vinyl in einer Kiste" />
     <meta property="og:description" content="Eine kostenlose Mac-App für DJs, die Dateien und Vinyl spielen." />
     <meta property="og:image" content="https://cratekeeper.eu/og.png" />
     <meta property="og:image:width" content="1200" />
@@ -51,8 +51,8 @@
     <main class="wrap">
       <div class="hero">
         <div class="pitch">
-          <h1>Sortier deine Musik mit einer Taste.</h1>
-          <p class="lead">Cratekeeper ist eine kostenlose Mac-App für DJs. Sie sortiert neue Musik nach Genre und Jahr, führt dein Vinyl in derselben Bibliothek und schreibt alles in rekordbox.</p>
+          <h1>Dateien und Vinyl. Eine Kiste.</h1>
+          <p class="lead">Cratekeeper ist eine kostenlose Mac-App für DJs. Sie sortiert neue Musik mit einer Taste und führt deine Platten in derselben Bibliothek. So findest du beides auf dem CDJ.</p>
           <p class="buttons">
             <a class="button primary" href="https://github.com/timosur/cratekeeper/releases/latest">Für Mac laden</a>
             <a class="button" href="https://github.com/timosur/cratekeeper">Code auf GitHub</a>
@@ -94,28 +94,50 @@
         </section>
       </div>
 
+      <section class="booth">
+        <div class="beside">
+          <h2>Auf dem CDJ sehen. Hülle ziehen.</h2>
+          <p>Deine Platten stehen in rekordbox neben deinen Dateien und kommen mit ihnen auf den USB-Stick. Beim Mixen suchst du in einer einzigen Liste.</p>
+        </div>
+        <div class="mix">
+          <fieldset class="player" aria-label="Trackliste eines Players mit erfundenen Tracks, Dateien und Platten gemischt">
+            <legend>Probier es: Wähl einen Track</legend>
+            <div class="list">
+              <label><input type="radio" name="track" value="file" /><span class="name">Slow Orbit<small>Ina Falk</small></span><span>128</span><span>8A</span></label>
+              <label><input type="radio" name="track" value="v14" checked /><span class="name">[VINYL 000014-A1] Low Water<small>Dockside Trio</small></span><span>120</span><span>5A</span></label>
+              <label><input type="radio" name="track" value="file" /><span class="name">Glasshouse<small>Mira Sand</small></span><span>126</span><span>7A</span></label>
+              <label><input type="radio" name="track" value="v15" /><span class="name">[VINYL 000015-A] Late Checkout<small>Paloma Reyes</small></span><span>122</span><span>3B</span></label>
+              <label><input type="radio" name="track" value="v16" /><span class="name">[VINYL 000016-A1] Signal Fires<small>North Pier</small></span><span>126</span><span>9A</span></label>
+            </div>
+            <div class="listen"><span>Vorhören</span><i aria-hidden="true"></i></div>
+          </fieldset>
+          <div class="shelf">
+            <div class="sleeve v14"><div class="sticker"><p>000014 - Quayside - Low Water EP</p><p><b>A1 - 5✳ - 5A - 120 - Dub Techno - Dockside Trio - Low Water</b></p><p>A2 - 4✳ - 2B - 125 - Dub Techno - Dockside Trio - Silt</p></div></div>
+            <div class="sleeve v15"><div class="sticker"><p>000015 - Paper Moon - Late Checkout</p><p><b>A - 5✳ - 3B - 122 - House - Paloma Reyes - Late Checkout</b></p><p>B - 3✳ - 6B - 118 - Disco - Paloma Reyes - Room Service</p></div></div>
+            <div class="sleeve v16"><div class="sticker"><p>000016 - Breakwater - Signal Fires EP</p><p><b>A1 - 4✳ - 9A - 126 - Techno - North Pier - Signal Fires</b></p><p>A2 - 3✳ - 4A - 128 - Techno - North Pier - Leeward</p></div></div>
+            <p class="pull"><span class="file">Eine Datei. Einfach spielen.</span><span class="v14">Zieh <b>000014</b></span><span class="v15">Zieh <b>000015</b></span><span class="v16">Zieh <b>000016</b></span></p>
+          </div>
+        </div>
+        <ol class="steps">
+          <li><h3>Finden</h3><p>Dateien und Platten in einer Liste. Bei einer Platte steht ihre Nummer im Titel.</p></li>
+          <li><h3>Vorhören</h3><p>Zu jedem Track einer Platte gibt es einen Ausschnitt. Lade ihn und hör im Kopfhörer, ob er passt.</p></li>
+          <li><h3>Ziehen</h3><p>Dieselbe Nummer klebt auf der Hülle. Kein Wühlen, kein Raten.</p></li>
+        </ol>
+      </section>
+
       <section class="sorting">
         <img class="shot" src="/sort.webp" width="1920" height="1200" loading="lazy" alt="Die Sort-Ansicht: die Liste neuer Tracks, der geladene Track mit BPM, Tonart, Jahr, Wellenform und Sternen, und neun Genre-Pads" />
         <div class="beside">
-          <h2>Hören, bewerten, ablegen.</h2>
-          <p>Neue Tracks warten in einem Ordner. Hör sie an, vergib Sterne, drück eine Zahl. Die Datei wandert nach <code>Genre/Jahr</code>, und ein Klick macht aus den Ordnern rekordbox-Playlists.</p>
+          <h2>Zahl drücken. Einsortiert.</h2>
+          <p>Neue Tracks warten in einem Ordner. Hör sie an, vergib Sterne, drück eine Zahl. Die Datei wandert nach <code>Genre/Jahr</code>, und ein Klick macht aus den Ordnern rekordbox-Playlists. Ob Platte oder Download, es geht genauso.</p>
         </div>
       </section>
 
       <section class="vinyl">
         <div class="vinyl-text">
-          <h2>Deine Platten auf dem CDJ.</h2>
-          <p>Such eine Platte auf Discogs und nimm von jedem Track einen Ausschnitt auf. Sie bekommt eine Nummer, auf einem Sticker für die Hülle und im Titel auf dem CDJ. Nummer sehen, Platte ziehen.</p>
+          <h2>So kommt eine Platte rein.</h2>
+          <p>Such sie auf Discogs, nimm von jedem Track einen Ausschnitt auf und druck den Sticker für die Hülle. Danach sortierst, bewertest und spielst du sie wie den Rest deiner Bibliothek.</p>
         </div>
-        <figure class="sticker-figure">
-          <div class="sticker">
-            <p>000014 - Quayside - Low Water EP</p>
-            <p>A1 - 5✳ - 5A - 120 - Dub Techno - Dockside Trio - Low Water</p>
-            <p>A2 - 4✳ - 2B - 125 - Dub Techno - Dockside Trio - Silt</p>
-            <p>B1 - 4✳ - 12A - 127 - Deep House - Dockside Trio - Breakwater</p>
-          </div>
-          <figcaption>Der Sticker für die Hülle, 97 × 42,3 mm.</figcaption>
-        </figure>
         <img class="shot" src="/vinyl.webp" width="1920" height="1056" loading="lazy" alt="Die Ansicht Add vinyl: der Entwurf einer Platte mit der Nummer 000016, mit aufgenommenem Ausschnitt und Wellenform für zwei ihrer drei Tracks" />
       </section>
 
