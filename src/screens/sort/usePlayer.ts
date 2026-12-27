@@ -40,7 +40,7 @@ export function usePlayer(selectedTrack: TrackInfo | undefined, pageRef: RefObje
       // The 3-band canvas underneath draws the waveform; wavesurfer only plays, seeks and shows the cursor.
       waveColor: 'transparent',
       progressColor: 'transparent',
-      cursorColor: '#ffffff',
+      cursorColor: 'var(--ink)',
       cursorWidth: 2,
       url: src,
       // The phone streams the file: with peaks of its own, wavesurfer doesn't fetch all of it.

@@ -42,7 +42,7 @@ export function CutPanel({ source, label, busy, onSave, onClose }: Props) {
         height: 120,
         waveColor: '#6c7480',
         progressColor: '#2f9bff',
-        cursorColor: '#ffffff',
+        cursorColor: 'var(--ink)',
         ...audio,
         plugins: [regions],
       })

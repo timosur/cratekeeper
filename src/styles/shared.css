@@ -128,10 +128,8 @@
   overflow-wrap: anywhere;
 }
 
-/* Waveform screen with a faint beat grid behind it. Always dark, like a CDJ: rekordbox's 3-band colours need it. */
+/* Waveform screen with a faint beat grid behind it. */
 .wave {
-  --lcd: #07080a;
-  --tint: 255 255 255;
   position: relative;
   height: 140px;
   flex-shrink: 0; /* children are absolute, so nothing else keeps it open in the flex column */
@@ -152,11 +150,17 @@
   height: 100%;
 }
 
-/* Dims what has already played, like rekordbox's overview. */
+/* rekordbox's 3-band colours are made for black: on light, flip their lightness and keep their hue. */
+:root[data-theme="light"] .wave > canvas {
+  filter: invert(1) hue-rotate(180deg) brightness(0.8);
+}
+
+/* Fades what has already played into the background, like rekordbox's overview. */
 .wave-played {
   right: auto;
   width: 0;
-  background: rgb(0 0 0 / 0.45);
+  background: var(--lcd);
+  opacity: 0.45;
   pointer-events: none;
 }
 

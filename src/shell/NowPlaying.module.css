@@ -42,9 +42,6 @@
 }
 
 .wave {
-  /* The dark theme's colours: the waveform is always dark. */
-  --tally-green: #45d483;
-  --warn-amber: #ffb547;
   flex: 1;
   min-width: 0;
   height: 48px;
