@@ -65,7 +65,7 @@ void test('the status bar sums up the library', () => {
   const state = { page: 'library', label: 'Electronic', notOpen: false, isLoading: false, incomingName: '00 New', trackCount: 1, duplicateCount: null, duplicatesError: null, unratedCount: null } as const
   const library = [
     { track: { file_name: 'a.mp3' }, location: '00 NEW' },
-    { track: { file_name: '[VINYL 000001-A1] x.mp3' }, location: 'House/2020' },
+    { track: { file_name: '[000001-A1] x.mp3' }, location: 'House/2020' },
     { track: { file_name: '[VINYL 000001-A2] y.mp3' }, location: 'House/2020' },
   ]
   assert.equal(statusSummary({ ...state, library }), 'Electronic: 3 MP3s, 2 sorted, 1 in 00 New')

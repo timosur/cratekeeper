@@ -77,7 +77,7 @@ A playlist track SHALL be marked "In library" with its folder when the active li
 - **THEN** it is marked with the incoming folder's name without loading the playlist again
 
 #### Scenario: Vinyl snippet
-- **WHEN** the library has the track only as a vinyl MP3 (`[VINYL 000123-A1] …`)
+- **WHEN** the library has the track only as a vinyl MP3 (`[000123-A1] …`)
 - **THEN** the track is not marked
 
 ### Requirement: Look up missing tracks on Bandcamp

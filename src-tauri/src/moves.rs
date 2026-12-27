@@ -1253,13 +1253,13 @@ mod tests {
     fn a_name_freed_by_emptying_the_trash_is_not_used_again() {
         for (_, folder) in BOTH {
             let root = temp_library("trash-emptied", &[]);
-            let path = root.join(folder).join("[VINYL 000001-A1] x.mp3");
+            let path = root.join(folder).join("[000001-A1] x.mp3");
             write_mp3(&path, 1);
             let first = trash_track(text(&root), text(&path))
                 .unwrap()
                 .moved_to
                 .unwrap();
-            assert!(is_stamped(Path::new(&first), "[VINYL 000001-A1] x", ".mp3"));
+            assert!(is_stamped(Path::new(&first), "[000001-A1] x", ".mp3"));
             fs::remove_file(&first).unwrap();
             std::thread::sleep(std::time::Duration::from_millis(2));
             write_mp3(&path, 2);

@@ -77,28 +77,28 @@ A draft SHALL be finishable only when every track has a cut snippet. Finishing S
 
 #### Scenario: Finish
 - **WHEN** the user finishes a complete draft for record `000123`
-- **THEN** each track appears in the incoming queue as `[VINYL 000123-<position>] <Artist> - <Title>.mp3` and the draft is gone
+- **THEN** each track appears in the incoming queue as `[000123-<position>] <Artist> - <Title>.mp3` and the draft is gone
 
 #### Scenario: Name conflict
 - **WHEN** a file with the same name already exists in the incoming folder
 - **THEN** nothing is written, the draft stays, and the conflicting file is named
 
 ### Requirement: Vinyl MP3 tags
-Each vinyl MP3 SHALL carry: title `[VINYL <id>-<position>] <Title>`, track artist, album (release title), label, catalog number, year, the Discogs cover as artwork, and a comment with the Discogs release URL, format and styles. Genre and rating SHALL be left empty for the user to set while sorting.
+Each vinyl MP3 SHALL carry: title `[<id>-<position>] <Title>`, track artist, album (release title), label, catalog number, year, the Discogs cover as artwork, and a comment with the Discogs release URL, format and styles. Genre and rating SHALL be left empty for the user to set while sorting. Files and titles starting with `[VINYL <id>-<position>]`, as earlier versions wrote them, SHALL still be recognised everywhere as vinyl tracks of that record.
 
 #### Scenario: CDJ shows the record ID
 - **WHEN** a vinyl track is browsed on a CDJ or in rekordbox
-- **THEN** its title starts with `[VINYL 000123-A1]`
+- **THEN** its title starts with `[000123-A1]`
 
 #### Scenario: Ready to sort
 - **WHEN** a vinyl MP3 is selected in the incoming queue
 - **THEN** it shows the release year as the target year and needs a rating and a genre like any other MP3
 
 ### Requirement: Year lookup ignores the vinyl prefix
-The year Find (MusicBrainz) SHALL search with the title stripped of a leading `[VINYL …]` prefix.
+The year Find (MusicBrainz) SHALL search with the title stripped of a leading `[<id>-<position>]` prefix.
 
 #### Scenario: Find for a vinyl track
-- **WHEN** the user clicks Find on `[VINYL 000123-A1] Raven`
+- **WHEN** the user clicks Find on `[000123-A1] Raven`
 - **THEN** MusicBrainz is searched for the title "Raven"
 
 ### Requirement: Vinyl collection view

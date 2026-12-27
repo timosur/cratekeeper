@@ -51,9 +51,11 @@ void test('an empty title or artist never matches', () => {
 })
 
 void test('a vinyl snippet is not marked', () => {
-  const name = '[VINYL 000123-A1] Y - Shanghai.mp3'
-  assert.equal(folderIn([entry('House/2020', 'Y', '[VINYL 000123-A1] Shanghai', name)], spotify('Shanghai', 'Y')), undefined)
-  assert.equal(folderIn([entry('House/2020', 'Y', 'Shanghai', name)], spotify('Shanghai', 'Y')), undefined)
+  for (const prefix of ['[000123-A1]', '[VINYL 000123-A1]']) {
+    const name = `${prefix} Y - Shanghai.mp3`
+    assert.equal(folderIn([entry('House/2020', 'Y', `${prefix} Shanghai`, name)], spotify('Shanghai', 'Y')), undefined)
+    assert.equal(folderIn([entry('House/2020', 'Y', 'Shanghai', name)], spotify('Shanghai', 'Y')), undefined)
+  }
 })
 
 void test('incoming files of any format are marked with the incoming folder, a sorted copy wins', () => {

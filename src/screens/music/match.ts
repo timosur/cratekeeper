@@ -1,7 +1,7 @@
 // Which playlist tracks the library already has. No React or Tauri in here, so it can be tested on its own.
 // A wrong "In library" makes the user skip a track, so nothing is fuzzy.
 
-import { artistNames, isIncoming } from '../../shared/tracks.ts'
+import { artistNames, isIncoming, vinylId } from '../../shared/tracks.ts'
 
 type Tags = { file_name: string; title?: string; artist?: string; path?: string }
 
@@ -55,7 +55,7 @@ export function libraryIndex(library: { location: string; track: Tags }[], incom
   const byTitle = new Map<string, { artist: string; folder: string; path?: string }[]>()
   for (const { location, track } of files) {
     const key = titleKey(track.title ?? '')
-    if (!key || track.file_name.startsWith('[VINYL ')) continue
+    if (!key || vinylId(track.file_name)) continue
     const found = byTitle.get(key) ?? []
     found.push({ artist: track.artist ?? '', folder: location, path: track.path })
     byTitle.set(key, found)

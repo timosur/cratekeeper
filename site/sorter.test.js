@@ -36,7 +36,7 @@ test('filing puts the loaded track into the crate, tells which it was and loads 
   const before = crates.filed[2]
   assert.deepEqual(fileNext(crates, 2), { title: 'Copper Sky', genre: 'Deep House', year: 2024 })
   assert.equal(crates.filed[2], before + 1)
-  assert.equal(TRACKS[crates.loaded].title, '[VINYL 000014-A1] Low Water')
+  assert.equal(TRACKS[crates.loaded].title, '[000014-A1] Low Water')
 })
 
 test('after the last track the first one is loaded again', () => {

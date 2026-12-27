@@ -31,7 +31,7 @@ interface VinylRecord extends StickerRecord {
 
 type CollectionProps = { root: string; setStatus: SetStatus; onAdd: () => void; onPrint: () => void; onChanged: () => void }
 
-/** Finished vinyls: the [VINYL …] MP3s in the library, grouped by record ID. */
+/** Finished vinyls: the [000123-A1] MP3s in the library, grouped by record ID. */
 export function VinylCollection({ root, setStatus, onAdd, onPrint, onChanged }: CollectionProps) {
   const [records, setRecords] = useState<VinylRecord[] | null>(null)
   const [filter, setFilter] = useState('')
@@ -83,7 +83,7 @@ export function VinylCollection({ root, setStatus, onAdd, onPrint, onChanged }: 
           <p>
             {records === null
               ? 'Reading the library…'
-              : `${records.length} record${records.length === 1 ? '' : 's'}, ${trackCount} track${trackCount === 1 ? '' : 's'}. Each record is its [VINYL …] MP3s in the library.`}
+              : `${records.length} record${records.length === 1 ? '' : 's'}, ${trackCount} track${trackCount === 1 ? '' : 's'}. Each record is its [000123-A1] MP3s in the library.`}
           </p>
         </div>
         <div className={vinyl.actions}>

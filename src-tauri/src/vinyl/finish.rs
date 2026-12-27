@@ -1,4 +1,4 @@
-//! Finished releases as tagged `[VINYL <id>-<position>] …` MP3s in the incoming folder.
+//! Finished releases as tagged `[<id>-<position>] …` MP3s in the incoming folder.
 
 use crate::library::find_incoming_dir;
 use crate::moves::lock_files;
@@ -17,12 +17,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 fn vinyl_title(draft: &Draft, track: &DraftTrack) -> String {
-    format!("[VINYL {}-{}] {}", draft.id, track.position, track.title)
+    format!("[{}-{}] {}", draft.id, track.position, track.title)
 }
 
 fn vinyl_file_name(draft: &Draft, track: &DraftTrack) -> String {
     let name = format!(
-        "[VINYL {}-{}] {} - {}.mp3",
+        "[{}-{}] {} - {}.mp3",
         draft.id, track.position, track.artist, track.title
     );
     safe_file_name(&name)
@@ -222,7 +222,7 @@ mod tests {
         let finished = run_after_lock(|| vinyl_finish(root_s.clone(), "000001".into(), 0));
         assert_eq!(finished, Err("The draft has no tracks.".to_string()));
 
-        crate::test_support::write_mp3(&root.join("Pop/[VINYL 000002-A1] A - B.mp3"), 0);
+        crate::test_support::write_mp3(&root.join("Pop/[000002-A1] A - B.mp3"), 0);
         let deleted = run_after_lock(|| vinyl_delete_record(root_s.clone(), "000002".into()));
         assert_eq!(deleted, Ok(1));
         fs::remove_dir_all(root).unwrap();
@@ -308,13 +308,13 @@ mod tests {
         assert!((2.9..=3.1).contains(&seconds), "whole is {seconds}s");
 
         // A taken name writes nothing and keeps the draft.
-        let taken = root.join("00 New/[VINYL 000016-B1] Definition - Odyssee.mp3");
+        let taken = root.join("00 New/[000016-B1] Definition - Odyssee.mp3");
         fs::write(&taken, b"x").unwrap();
         assert!(finish_draft(&root, &draft, None)
             .unwrap_err()
             .contains("already exists"));
         assert!(!root
-            .join("00 New/[VINYL 000016-A1] Definition - Raven.mp3")
+            .join("00 New/[000016-A1] Definition - Raven.mp3")
             .exists());
         fs::remove_file(&taken).unwrap();
 
@@ -322,7 +322,7 @@ mod tests {
         assert_eq!(written.len(), 2);
         assert!(!dir.exists());
         let info = crate::tags::track_info_from_path(Path::new(&written[0]));
-        assert_eq!(info.title.as_deref(), Some("[VINYL 000016-A1] Raven"));
+        assert_eq!(info.title.as_deref(), Some("[000016-A1] Raven"));
         assert_eq!(info.artist.as_deref(), Some("Definition"));
         assert_eq!(info.album.as_deref(), Some("Lux EP"));
         assert_eq!(info.year.as_deref(), Some("2019"));
@@ -367,7 +367,7 @@ mod tests {
             2
         );
         assert!(root
-            .join("_BACKUP_ORGANIZE/_TRASH/[VINYL 000016-A1] Definition - Raven.mp3")
+            .join("_BACKUP_ORGANIZE/_TRASH/[000016-A1] Definition - Raven.mp3")
             .is_file());
         assert!(collect_records(&root).is_empty());
         assert_eq!(existing_release(&root, "Definition:Music", "DEF016"), None);

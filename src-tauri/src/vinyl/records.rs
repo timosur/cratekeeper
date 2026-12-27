@@ -5,7 +5,7 @@ use crate::library::INCOMING_CANDIDATES;
 use crate::moves::{lock_files, unique_candidate};
 use crate::tags::file_stars;
 use crate::vinyl::drafts::valid_id;
-use crate::vinyl::{library_vinyl_files, strip_vinyl_prefix};
+use crate::vinyl::{library_vinyl_files, strip_vinyl_prefix, vinyl_position_of};
 use lofty::file::TaggedFileExt;
 use lofty::prelude::ItemKey;
 use serde::Serialize;
@@ -36,14 +36,6 @@ pub(crate) struct VinylRecord {
     pub(crate) catno: String,
     pub(crate) year: String,
     pub(crate) tracks: Vec<VinylTrack>,
-}
-
-/// `A1` from `[VINYL 000123-A1] …`.
-fn position_of(name: &str) -> String {
-    name.get(14..)
-        .and_then(|rest| rest.split_once(']'))
-        .map(|(pos, _)| pos.to_string())
-        .unwrap_or_default()
 }
 
 /// `Ebm` as `2A`, the notation on the stickers. Anything that is not a key stays as it is.
@@ -154,7 +146,7 @@ pub(crate) fn collect_records(root: &Path) -> Vec<VinylRecord> {
             .filter(|v| !v.is_empty())
             .unwrap_or_else(|| get(ItemKey::Bpm));
         record.tracks.push(VinylTrack {
-            position: position_of(&name),
+            position: vinyl_position_of(&name).to_string(),
             artist: get(ItemKey::TrackArtist),
             title: strip_vinyl_prefix(&get(ItemKey::TrackTitle)).to_string(),
             path: path.to_string_lossy().to_string(),
@@ -190,7 +182,7 @@ pub(crate) fn fill_from_rekordbox(
         .prepare(
             "SELECT c.FolderPath, COALESCE(c.BPM, 0), COALESCE(k.ScaleName, '')
              FROM djmdContent c LEFT JOIN djmdKey k ON k.ID = c.KeyID
-             WHERE c.rb_local_deleted = 0 AND c.FolderPath LIKE '%[VINYL %'",
+             WHERE c.rb_local_deleted = 0 AND c.FolderPath LIKE '%/[%'",
         )
         .and_then(|mut stmt| {
             stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, (r.get(1)?, r.get(2)?))))?
@@ -280,7 +272,7 @@ mod tests {
             ..Default::default()
         };
         write_track(
-            &root.join("Melodic Techno/2019/[VINYL 000017-A1] Definition - Raven.mp3"),
+            &root.join("Melodic Techno/2019/[000017-A1] Definition - Raven.mp3"),
             "000017",
             DraftTrack {
                 rating: Some(3),
@@ -289,11 +281,11 @@ mod tests {
                 ..track("A1", "Raven")
             },
         );
-        // "ü" decomposed on disk; rekordbox stores it composed.
+        // Named by an earlier version. "ü" decomposed on disk; rekordbox stores it composed.
         let a2 = root.join("Deep House/2019/[VINYL 000017-A2] Definition - Lu\u{308}x.mp3");
         write_track(&a2, "000017", track("A2", "Lux"));
         write_track(
-            &root.join("00 New/[VINYL 000017-B1] Definition - Odyssee.mp3"),
+            &root.join("00 New/[000017-B1] Definition - Odyssee.mp3"),
             "000017",
             track("B1", "Odyssee"),
         );

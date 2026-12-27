@@ -12,23 +12,29 @@ pub(crate) mod tools;
 use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
 
-/// `000123` from a file name starting with `[VINYL 000123-`.
-pub(crate) fn vinyl_id_of(name: &str) -> Option<u32> {
-    let rest = name.strip_prefix("[VINYL ")?;
-    let digits = rest.get(..6)?;
-    (digits.bytes().all(|b| b.is_ascii_digit()) && rest[6..].starts_with('-'))
-        .then(|| digits.parse().ok())?
+/// ID, position and the rest of a name or title starting with `[000123-A1]`,
+/// or with `[VINYL 000123-A1]` as earlier versions wrote it.
+fn split_vinyl_prefix(name: &str) -> Option<(&str, &str, &str)> {
+    let rest = name.strip_prefix('[')?;
+    let rest = rest.strip_prefix("VINYL ").unwrap_or(rest);
+    let (id, rest) = rest.split_once('-')?;
+    let (position, rest) = rest.split_once(']')?;
+    (id.len() == 6 && id.bytes().all(|b| b.is_ascii_digit())).then_some((id, position, rest))
 }
 
-/// Title without a leading `[VINYL …]` prefix.
+/// `123` from a file name starting with `[000123-A1]`.
+pub(crate) fn vinyl_id_of(name: &str) -> Option<u32> {
+    split_vinyl_prefix(name)?.0.parse().ok()
+}
+
+/// `A1` from a file name starting with `[000123-A1]`.
+pub(crate) fn vinyl_position_of(name: &str) -> &str {
+    split_vinyl_prefix(name).map_or("", |(_, position, _)| position)
+}
+
+/// Title without a leading `[000123-A1]`.
 pub(crate) fn strip_vinyl_prefix(title: &str) -> &str {
-    match title
-        .strip_prefix("[VINYL ")
-        .and_then(|rest| rest.find(']').map(|end| &rest[end + 1..]))
-    {
-        Some(rest) => rest.trim_start(),
-        None => title,
-    }
+    split_vinyl_prefix(title).map_or(title, |(_, _, rest)| rest.trim_start())
 }
 
 /// Every file in the library. Trashed tracks (`_BACKUP_ORGANIZE/_TRASH`)
@@ -58,10 +64,21 @@ mod tests {
 
     #[test]
     fn vinyl_prefix_is_recognised_and_stripped() {
-        assert_eq!(vinyl_id_of("[VINYL 000123-A1] X - Y.mp3"), Some(123));
-        assert_eq!(vinyl_id_of("[VINYL 12345-A1] X.mp3"), None);
-        assert_eq!(vinyl_id_of("Raven.mp3"), None);
-        assert_eq!(strip_vinyl_prefix("[VINYL 000123-A1] Raven"), "Raven");
+        for prefix in ["[000123-A1]", "[VINYL 000123-A1]"] {
+            let name = format!("{prefix} X - Y.mp3");
+            assert_eq!(vinyl_id_of(&name), Some(123));
+            assert_eq!(vinyl_position_of(&name), "A1");
+            assert_eq!(strip_vinyl_prefix(&format!("{prefix} Raven")), "Raven");
+        }
+        for other in [
+            "[12345-A1] X.mp3",
+            "[Live-2019] X.mp3",
+            "[000123] X.mp3",
+            "Raven.mp3",
+        ] {
+            assert_eq!(vinyl_id_of(other), None);
+            assert_eq!(strip_vinyl_prefix(other), other);
+        }
         assert_eq!(
             strip_vinyl_prefix("Raven (Original Mix)"),
             "Raven (Original Mix)"

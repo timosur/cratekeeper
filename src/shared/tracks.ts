@@ -228,8 +228,11 @@ function setsSummary(label: string, sets: SummaryState['sets'], error: SummarySt
 // These screens say the same whatever the library holds.
 const FIXED_SUMMARIES: Partial<Record<Page, string>> = { vinyl: 'Search Discogs or open a draft', settings: 'Folders are remembered on this Mac' }
 
+/** `000123` from `[000123-A1] …`, or from `[VINYL 000123-A1] …` as earlier versions named it. */
+export const vinylId = (fileName: string) => /^\[(?:VINYL )?(\d{6})-[^\]]*\]/.exec(fileName)?.[1]
+
 function vinylSummary(label: string, library: NonNullable<SummaryState['library']>) {
-  const ids = library.flatMap((entry) => entry.track.file_name.match(/^\[VINYL (\d{6})-/)?.[1] ?? [])
+  const ids = library.flatMap((entry) => vinylId(entry.track.file_name) ?? [])
   return `${label}: ${count(new Set(ids).size, 'record')}, ${count(ids.length, 'vinyl track')}`
 }
 

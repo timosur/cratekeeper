@@ -362,10 +362,7 @@ mod tests {
             } else {
                 "electronic"
             };
-            write_mp3(
-                &root(&phone, other).join("00 New/[VINYL 000140-A1] A - B.mp3"),
-                0,
-            );
+            write_mp3(&root(&phone, other).join("00 New/[000140-A1] A - B.mp3"), 0);
             let args = |root: &str| {
                 json!({ "library": library, "root": root, "otherRoot": "/nowhere",
                         "discogsId": 7, "allowDuplicate": false })
@@ -420,7 +417,7 @@ mod tests {
             assert_eq!(drafts_told(&phone), [library]);
 
             draft(root, true);
-            let name = "[VINYL 000001-A1] D - Raven.mp3";
+            let name = "[000001-A1] D - Raven.mp3";
             assert_eq!(
                 on("vinyl_finish"),
                 Ok(json!([format!("/{library}/00 New/{name}")]))

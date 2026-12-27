@@ -18,7 +18,7 @@ The Print stickers view SHALL list every vinyl record found in the library (genr
 - **THEN** exactly the records never printed are selected
 
 ### Requirement: Sticker content
-Each sticker SHALL show the header `<ID> - <Label> - <Release>` and one line per track in side order: `<position> - <stars>✳ - <key> - <BPM> - <Genre> - <Artist> - <Title>`, without the `[VINYL …]` prefix. A missing field SHALL be left out with its separator, never printed as "null" or empty.
+Each sticker SHALL show the header `<ID> - <Label> - <Release>` and one line per track in side order: `<position> - <stars>✳ - <key> - <BPM> - <Genre> - <Artist> - <Title>`, without the `[<id>-<position>]` prefix. A missing field SHALL be left out with its separator, never printed as "null" or empty.
 
 #### Scenario: Sorted track
 - **WHEN** A1 is rated 3 stars, has key 2A and BPM 122, and is sorted into `Melodic Techno`

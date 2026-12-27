@@ -118,7 +118,7 @@ For each record (`⌘6`):
 
 1. Search Discogs, or paste a release URL, and pick the release. It becomes a draft with the next free record number, such as `000123`.
 2. **Record** each track from an audio input. Use **Cut** to keep only a part.
-3. Click **Finish**. The snippets go to the incoming folder as `[VINYL 000123-A1] Artist - Title.mp3`, where you rate and sort them.
+3. Click **Finish**. The snippets go to the incoming folder as `[000123-A1] Artist - Title.mp3`, where you rate and sort them.
 
 **Vinyls** (`⌘5`) lists your records and where their tracks are. A number is never used twice, in either library.
 

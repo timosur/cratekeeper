@@ -388,7 +388,7 @@ mod tests {
         let root = temp_root("ids");
         assert_eq!(next_id(std::slice::from_ref(&root)), "000001");
         fs::create_dir_all(root.join("House/2019")).unwrap();
-        fs::write(root.join("House/2019/[VINYL 000140-A1] A - B.mp3"), b"").unwrap();
+        fs::write(root.join("House/2019/[000140-A1] A - B.mp3"), b"").unwrap();
         fs::write(root.join("00 New/[VINYL 000007-B2] A - B.mp3"), b"").unwrap();
         assert_eq!(next_id(std::slice::from_ref(&root)), "000141");
         save_draft(
@@ -408,7 +408,7 @@ mod tests {
         use crate::library::Library::{Commercial, Electronic};
         let (electronic, commercial) = (temp_root("ids-electronic"), temp_root("ids-commercial"));
         let text = |path: &Path| path.to_string_lossy().to_string();
-        fs::write(electronic.join("00 New/[VINYL 000140-A1] A - B.mp3"), b"").unwrap();
+        fs::write(electronic.join("00 New/[000140-A1] A - B.mp3"), b"").unwrap();
         save_draft(
             &commercial,
             &Draft {

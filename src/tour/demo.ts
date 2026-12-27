@@ -99,7 +99,7 @@ const sets = [
 ]
 
 const vinylTrack = (id: string, position: string, genre: string, artist: string, title: string, stars: number) => ({
-  ...{ path: `${ROOT}/${genre}/2019/[VINYL ${id}-${position}] ${artist} - ${title}.mp3`, location: `${genre}/2019` },
+  ...{ path: `${ROOT}/${genre}/2019/[${id}-${position}] ${artist} - ${title}.mp3`, location: `${genre}/2019` },
   ...{ position, stars, key: KEYS[hash(title) % KEYS.length]!, bpm: String(120 + (hash(title) % 12)), genre, artist, title },
 })
 const records = [
@@ -113,7 +113,7 @@ const records = [
   },
 ]
 const pressed = records.flatMap(({ id, year, tracks }) =>
-  tracks.map(({ path, location, position, artist, title, stars }) => ({ location, track: track(location, artist, `[VINYL ${id}-${position}] ${title}`, stars, year, { path, file_name: path.split('/').pop()! }) })),
+  tracks.map(({ path, location, position, artist, title, stars }) => ({ location, track: track(location, artist, `[${id}-${position}] ${title}`, stars, year, { path, file_name: path.split('/').pop()! }) })),
 )
 const draft: Draft = {
   ...{ id: '000016', discogs_url: '', artist: 'North Pier', title: 'Signal Fires EP', label: 'Breakwater', catno: 'BRK 012', year: '2022' },

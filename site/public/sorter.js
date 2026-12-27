@@ -5,7 +5,7 @@ export const GENRES = ['Afro House', 'Breaks', 'Deep House', 'Disco', 'Dub Techn
 // From the made-up library of the app's tour (src/tour/demo.ts). The first one is also written into the index.html of both languages.
 export const TRACKS = [
   { title: 'Copper Sky', artist: 'Alba Norte', bpm: 123, key: '2B', year: 2024 },
-  { title: '[VINYL 000014-A1] Low Water', artist: 'Dockside Trio', bpm: 120, key: '5A', year: 2019 },
+  { title: '[000014-A1] Low Water', artist: 'Dockside Trio', bpm: 120, key: '5A', year: 2019 },
   { title: 'Night Ferry (Dub)', artist: 'Dockside Trio', bpm: 133, key: '12A', year: 2023 },
   { title: 'Slow Orbit', artist: 'Ina Falk', bpm: 128, key: '8A', year: 2024 },
   { title: 'Platform 9 (Extended Mix)', artist: 'Kessel & Moor', bpm: 125, key: '9A', year: 2024 },
