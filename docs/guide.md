@@ -39,7 +39,9 @@ There are two libraries. Switch at the top; every screen, export and backup work
 
 ## Sort
 
-`⌘2` lists the incoming tracks. Listen, click the stars, and press `1`–`9` to move the track into one of the first nine genres.
+`⌘2` lists the incoming tracks. Listen, click the stars, and press `1`–`9` to move the track into the genre on that pad. `Enter` uses pad 1.
+
+With more than nine genres, the pads show them by name in pages of nine: press `G` for the next page, or use the arrows above the pads. `1`–`9` and `Enter` act on the page shown, and it stays after a move. The phone lists every genre.
 
 - **Rating**: an MP3 needs one before it can be moved. It is saved in the file. Other formats can't store one and move without.
 - **Year** (Electronic): comes from the file's tag. Type another, click **Current year**, or click **Find** to look it up on MusicBrainz.
@@ -205,8 +207,9 @@ Only the Mac can export, back up, sync a card, print stickers, file sets, change
 | `⌘→` / `⌘←` | Next or previous track in the bar, on Library and Sets |
 | `⌘Z` | Undo |
 | **On Sort** | |
-| `1`–`9` | Move into that genre |
-| `Enter` | Move into the first genre |
+| `1`–`9` | Move into the genre on that pad |
+| `Enter` | Move into the genre on pad 1 |
+| `G` | Next page of genres |
 | `N` / `P` | Next or previous track |
 | `←` / `→` | Back or forward 10 seconds |
 | `Delete` | Move to the trash |

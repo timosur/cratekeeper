@@ -18,6 +18,8 @@ type Props = {
   headingRef: RefObject<HTMLHeadingElement | null>
   /** The phone has read the library. */
   read: boolean
+  /** The genres take more than one page. */
+  paged: boolean
 }
 
 function Readout({ track, hasYears, moveYear }: Pick<Props, 'track' | 'hasYears' | 'moveYear'>) {
@@ -81,13 +83,14 @@ function Head({ track, badge, headingRef, read }: Pick<Props, 'track' | 'badge' 
   )
 }
 
-function Hotkeys() {
+function Hotkeys({ paged }: Pick<Props, 'paged'>) {
   return (
     <div className={styles.hotkeys}>
       <span><kbd>Space</kbd> play</span>
       <span><kbd>←</kbd><kbd>→</kbd> seek</span>
       <span><kbd>N</kbd><kbd>P</kbd> next/prev</span>
       <span><kbd>1</kbd>–<kbd>9</kbd> move</span>
+      {paged && <span><kbd>G</kbd> genres</span>}
       <span><kbd>Del</kbd> delete</span>
       <span><kbd>⌘Z</kbd> undo</span>
     </div>
@@ -95,7 +98,7 @@ function Hotkeys() {
 }
 
 /** Sort screen: the selected track with its waveform and transport. */
-export function Deck({ track, badge, hasYears, moveYear, player, onPrevious, onNext, headingRef, read }: Props) {
+export function Deck({ track, badge, hasYears, moveYear, player, onPrevious, onNext, headingRef, read, paged }: Props) {
   return (
     <>
       <Head track={track} badge={badge} headingRef={headingRef} read={read} />
@@ -126,7 +129,7 @@ export function Deck({ track, badge, hasYears, moveYear, player, onPrevious, onN
             </button>
           </>
         )}
-        {onMac && <Hotkeys />}
+        {onMac && <Hotkeys paged={paged} />}
       </div>
       {!onMac && <AudioProblem player={player} />}
     </>

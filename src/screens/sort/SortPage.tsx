@@ -13,7 +13,7 @@ import { PhoneListBar, ThumbBar } from './PhoneSort'
 import { RatingStars } from '../../shared/RatingStars'
 import { TrackList, type TrackListState } from './TrackList'
 import { TrackMeta } from './TrackMeta'
-import { byName, LIBRARIES, moveHints, moveRequirements, SLOT_COUNT, type ActionEntry, type TrackInfo } from '../../shared/tracks'
+import { byName, genrePage, LIBRARIES, moveHints, moveRequirements, type ActionEntry, type TrackInfo } from '../../shared/tracks'
 import { useMoveYear } from './useMoveYear'
 import type { Player } from './usePlayer'
 import sort from './sort.module.css'
@@ -79,6 +79,16 @@ function useLeaving() {
   return { busy, headingRef, leaving }
 }
 
+/** The genres by name, on the Mac the page of them the pads and keys act on; the phone lists them all. */
+function useGenrePages(genres: string[]) {
+  const sorted = useMemo(() => [...genres].sort(byName), [genres])
+  const [wanted, setPage] = useState(0)
+  const { slots, page, pages } = onMac ? genrePage(sorted, wanted) : { slots: sorted, page: 0, pages: 1 }
+  // The state follows the page shown, so that a list that grows again keeps it.
+  if (onMac && page !== wanted) setPage(page)
+  return { genres: slots, page, pages, onPage: setPage }
+}
+
 /** Incoming tracks: listen, rate, and move them into a genre. */
 export function SortPage({ ctx, shown, list, selectedTrack, player, actionLog }: Props) {
   const { data, setStatus } = ctx
@@ -87,7 +97,7 @@ export function SortPage({ ctx, shown, list, selectedTrack, player, actionLog }:
   const year = useMoveYear(ctx, selectedTrack)
   const { busy, headingRef, leaving } = useLeaving()
   const { tagYear, moveYear, needsYear, needsRating } = moveRequirements(selectedTrack, year.manualYear, hasYears)
-  const slots = useMemo(() => [...genres].sort(byName).slice(0, onMac ? SLOT_COUNT : undefined), [genres])
+  const pads = useGenrePages(genres)
   const recentActionByTrack = useMemo(() => {
     const byPath = new Map<string, ActionEntry>()
     for (const entry of actionLog) {
@@ -128,11 +138,12 @@ export function SortPage({ ctx, shown, list, selectedTrack, player, actionLog }:
       arrowright: () => player.skip(10),
       n: selectNext,
       p: selectPrevious,
-      enter: () => void moveSelected(slots[0]),
+      g: () => pads.onPage(pads.page + 1),
+      enter: () => void moveSelected(pads.genres[0]),
       delete: deleteKey,
       backspace: deleteKey,
     },
-    (digit) => void moveSelected(slots[digit - 1]),
+    (digit) => void moveSelected(pads.genres[digit - 1]),
   )
 
   return (
@@ -171,6 +182,7 @@ export function SortPage({ ctx, shown, list, selectedTrack, player, actionLog }:
           onNext={selectNext}
           headingRef={headingRef}
           read={data.library !== null}
+          paged={pads.pages > 1}
         />
 
         {selectedTrack && (
@@ -213,7 +225,7 @@ export function SortPage({ ctx, shown, list, selectedTrack, player, actionLog }:
         <MoveWarning track={selectedTrack} manualYear={year.manualYear} hasYears={hasYears} />
 
         <GenrePads
-          genres={slots}
+          {...pads}
           ready={!!selectedTrack && !needsYear && !needsRating && !busy}
           locked={busy}
           hasYears={hasYears}
