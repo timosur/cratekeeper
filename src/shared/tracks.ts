@@ -56,6 +56,13 @@ export const AUDIO_EXTENSIONS = ['mp3', 'm4a', 'wav', 'aiff', 'flac', 'ogg']
 /** Genres on the pads and the keys 1–9. */
 export const SLOT_COUNT = 9
 
+/** The genres on the pads of one page; `page` wraps around, so one before the first is the last. */
+export function genrePage(genres: string[], page: number) {
+  const pages = Math.max(1, Math.ceil(genres.length / SLOT_COUNT))
+  const at = ((page % pages) + pages) % pages
+  return { slots: genres.slice(at * SLOT_COUNT, (at + 1) * SLOT_COUNT), page: at, pages }
+}
+
 export const folderOf = (genre: string, year: string) => (year ? `${genre}/${year}` : genre)
 /** Spotify joins artists with a comma and a no-break space, so "Tyler, The Creator" stays whole. */
 export const artistNames = (artists: string) => artists.split(',\u00a0')

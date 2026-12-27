@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { inSets, yearOfSet, filterTracks, pickedIndex, sortHeading, formatDuration, indexWith, isIncoming, moveRequirements, restoreUnrated, statusSummary, duplicatesIntro, moveHints, openOtherFolder, PHONE_SCREENS, stillShown, statusAfterRescan, takeLatest, withoutCheckFailure, type DuplicateCopy, type TrackInfo } from './tracks.ts'
+import { genrePage, inSets, yearOfSet, filterTracks, pickedIndex, sortHeading, formatDuration, indexWith, isIncoming, moveRequirements, restoreUnrated, statusSummary, duplicatesIntro, moveHints, openOtherFolder, PHONE_SCREENS, stillShown, statusAfterRescan, takeLatest, withoutCheckFailure, type DuplicateCopy, type TrackInfo } from './tracks.ts'
 
 const track = (file_name: string, fields: Partial<TrackInfo> = {}): TrackInfo => ({
   path: `/m/00 New/${file_name}`,
@@ -245,4 +245,32 @@ void test('a set is one below 01 Sets, and its year is the folder it is in', () 
   assert.equal(inSets('/m', '/m/01 Sets/new.mp3'), true)
   assert.equal(inSets('/m', '/m/House/01 Sets/a.mp3'), false)
   assert.equal(yearOfSet('/m/01 Sets/2024/a.mp3'), '2024')
+})
+
+const genreList = (length: number) => Array.from({ length }, (_, index) => `G${index + 1}`)
+
+void test('twelve genres are two pages, and the second starts with the tenth genre', () => {
+  const genres = genreList(12)
+  assert.deepEqual(genrePage(genres, 0), { slots: genres.slice(0, 9), page: 0, pages: 2 })
+  const second = genrePage(genres, 1)
+  assert.deepEqual(second, { slots: ['G10', 'G11', 'G12'], page: 1, pages: 2 })
+  assert.equal(second.slots[3], undefined)
+})
+
+void test('the genre pages wrap around at both ends', () => {
+  assert.equal(genrePage(genreList(12), 2).page, 0)
+  assert.equal(genrePage(genreList(12), -1).page, 1)
+})
+
+void test('nine genres are one page whatever page is asked for', () => {
+  const genres = genreList(9)
+  for (const page of [-1, 0, 1, 5]) assert.deepEqual(genrePage(genres, page), { slots: genres, page: 0, pages: 1 })
+})
+
+void test('a genre page that no longer exists shows existing genres', () => {
+  assert.deepEqual(genrePage(genreList(12), 2).slots, genreList(9))
+})
+
+void test('no genres are one empty page', () => {
+  assert.deepEqual(genrePage([], 1), { slots: [], page: 0, pages: 1 })
 })
