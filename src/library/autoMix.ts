@@ -63,20 +63,22 @@ function allowed(beats: number, seconds: number, outro: number | null, intro: nu
   return (outro !== null && intro !== null) || (beats <= GUESSED_BEATS && seconds <= GUESSED_SHARE * shorter)
 }
 
-/** The last bar that leaves room for the blend; in step with the phrases of an outro that is long enough. */
-function lastStart({ beats, outro }: Grid, length: number, blend: number) {
-  const [start, end] = outro && outro[1] - outro[0] >= blend ? outro : [null, beats.length]
+/** Where an outro that is long enough begins, or after `at` in step with its phrases; without one the last bar that leaves room. */
+function blendStart({ beats, outro }: Grid, length: number, at: number, blend: number) {
+  const fits = (beat: Beat, i: number, end: number) => beat.bar && beat.seconds >= at && i + blend <= end && time(beats, i + blend)! <= length
+  if (!outro || outro[1] - outro[0] < blend) return beats.findLastIndex((beat, i) => fits(beat, i, beats.length))
+  const [start, end] = outro
   const step = Math.min(blend, SAFE_BEATS)
-  return beats.findLastIndex((beat, i) => beat.bar && i + blend <= end && time(beats, i + blend)! <= length && (start === null || (i >= start && (i - start) % step === 0)))
+  return beats.findIndex((beat, i) => i >= start && (i - start) % step === 0 && fits(beat, i, end))
 }
 
 function beatmatch(playing: Side & { rate: number; at: number }, next: Side, beats: number): Plan | null {
   if (!playing.grid || !next.grid) return null
   const { beats: grid, outro } = playing.grid
   const { beats: nextGrid, intro_end: introEnd } = next.grid
-  const out = lastStart(playing.grid, playing.length, beats)
+  const out = blendStart(playing.grid, playing.length, playing.at, beats)
   const into = nextGrid.findIndex((beat) => beat.bar && beat.seconds >= 0)
-  if (out < 0 || into < 0 || grid[out]!.seconds < playing.at) return null
+  if (out < 0 || into < 0) return null
   const ours = tempo(grid, playing.length, out, beats)
   const theirs = tempo(nextGrid, next.length, into, beats)
   if (!ours || !theirs) return null
@@ -100,7 +102,9 @@ export function plan(playing: Side & { rate: number; at: number }, next: Side): 
     const matched = beatmatch(playing, next, beats)
     if (matched) return matched
   }
-  const from = playing.length - FADE_SECONDS * playing.rate
+  const last = playing.length - FADE_SECONDS * playing.rate
+  const outro = playing.grid?.outro && playing.grid.beats[playing.grid.outro[0]]?.seconds
+  const from = outro != null && outro >= playing.at ? Math.min(outro, last) : last
   return from < playing.at ? 'late' : { kind: 'fade', from, entry: 0, rate: 1, seconds: FADE_SECONDS }
 }
 

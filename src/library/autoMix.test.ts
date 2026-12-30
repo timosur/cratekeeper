@@ -93,18 +93,30 @@ void test('a tempo change of 6 % is allowed and just above it is not', () => {
   assert.equal(plan(heard(side(93.9)), side(100)).kind, 'fade')
 })
 
-void test('the blend is as long as the shorter of outro and intro, and ends with the outro', () => {
+void test('the blend is as long as the shorter of outro and intro, and starts with the outro', () => {
   const long = side(126, 360)
   const blend = plan(heard(phrased(long, 0, [600, 664])), phrased(long, 32, null))
   assert.equal(lasts(blend), 32)
-  assert.equal(blend.from, long.grid!.beats[632]!.seconds)
+  assert.equal(blend.from, long.grid!.beats[600]!.seconds)
 })
 
-void test('a long outro and intro give 64 beats, started on a multiple of 16 beats of the outro', () => {
+void test('a long outro and intro give 64 beats from the start of the outro, or after a seek from a multiple of 16 beats into it', () => {
   const long = side(126, 360)
-  const blend = plan(heard(phrased(long, 0, [600, 700])), phrased(long, 128, null))
-  assert.equal(lasts(blend), 64)
-  assert.equal(blend.from, long.grid!.beats[632]!.seconds)
+  const { beats } = long.grid!
+  for (const [at, from] of [[0, 600], [beats[600]!.seconds + 0.1, 616]] as const) {
+    const blend = plan(heard(phrased(long, 0, [600, 700]), 1, at), phrased(long, 128, null))
+    assert.equal(lasts(blend), 64)
+    assert.equal(blend.from, beats[from]!.seconds)
+  }
+})
+
+void test('a fade starts with the outro, or 8 seconds before the end when the outro is shorter or already playing', () => {
+  const long = side(126, 360)
+  const { beats } = long.grid!
+  const from = (outro: number, at = 0) => plan(heard(phrased(long, 0, [outro, beats.length]), 1, at), side(140)).from
+  assert.equal(from(600), beats[600]!.seconds)
+  assert.equal(from(600, beats[600]!.seconds + 0.1), 352)
+  assert.equal(from(beats.length - 9), 352)
 })
 
 void test('a track known to have no outro, or no intro, blends over 16 beats however long it is', () => {

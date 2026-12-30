@@ -169,7 +169,7 @@ Library SHALL switch between "By genre", "Recently added" and "Playlists" at the
 - **THEN** it plays to its end without fading and playback stops
 
 ### Requirement: Beatmatched blend
-When rekordbox's beat grids of both tracks are known and steady, and the next track needs at most 6 % of tempo change, the player SHALL bring the next track to the tempo the playing one is heard at, its pitch moving with it, and start the blend on the first beat of a bar in both. The blend SHALL last 64, 32 or 16 beats, the longest that is not longer than the playing track's outro and the next track's intro as rekordbox's phrase analysis marks them. When they are not known for both tracks, it SHALL last 32 beats if that is at most 8 % of the shorter track and not longer than an outro or intro that is known, else 16. It SHALL last fewer beats, down to 8, when the longer ones don't fit: too little of the playing track is left, or a grid is steady only for the shorter stretch. It SHALL use the last bars of the playing track that leave room for it, in step with the phrases of an outro at least as long as the blend. The next track SHALL keep that tempo until its own blend or end.
+When rekordbox's beat grids of both tracks are known and steady, and the next track needs at most 6 % of tempo change, the player SHALL bring the next track to the tempo the playing one is heard at, its pitch moving with it, and start the blend on the first beat of a bar in both. The blend SHALL last 64, 32 or 16 beats, the longest that is not longer than the playing track's outro and the next track's intro as rekordbox's phrase analysis marks them. When they are not known for both tracks, it SHALL last 32 beats if that is at most 8 % of the shorter track and not longer than an outro or intro that is known, else 16. It SHALL last fewer beats, down to 8, when the longer ones don't fit: too little of the playing track is left, or a grid is steady only for the shorter stretch. It SHALL start with the playing track's outro when that is at least as long as the blend, or, when playback is already past that point, at the next multiple of 16 beats into the outro (8 for a blend of 8) that leaves room for it. Without such an outro it SHALL use the last bars of the playing track that leave room for it. The next track SHALL keep that tempo until its own blend or end.
 
 #### Scenario: Tempos close together
 - **GIVEN** A at 126 BPM and B at 128 BPM, both analysed in rekordbox without phrases and 3 minutes long
@@ -193,13 +193,18 @@ When rekordbox's beat grids of both tracks are known and steady, and the next tr
 
 #### Scenario: Long outro and intro
 - **GIVEN** A has an outro of 64 beats and B an intro of 32
-- **WHEN** A reaches the last 32 beats of its outro
+- **WHEN** A reaches its outro
 - **THEN** they blend over 32 beats
 
 #### Scenario: Both very long
 - **GIVEN** A has an outro of 100 beats and B an intro of 128
-- **WHEN** A is 32 beats into its outro
-- **THEN** they blend over 64 beats
+- **WHEN** A reaches its outro
+- **THEN** they blend over 64 beats, and the rest of A's outro isn't heard
+
+#### Scenario: Seeked into the outro
+- **GIVEN** A has an outro of 100 beats and B an intro of 128
+- **WHEN** the user clicks the waveform just after the outro's first beat
+- **THEN** they blend over 64 beats from 16 beats into the outro
 
 #### Scenario: No outro
 - **GIVEN** both tracks have phrases, but A has no outro
@@ -212,20 +217,25 @@ When rekordbox's beat grids of both tracks are known and steady, and the next tr
 - **THEN** they blend over 32 beats
 
 ### Requirement: Plain crossfade
-When a beatmatched blend isn't possible, the player SHALL fade the last 8 seconds of the playing track into the first 8 seconds of the next one, which plays at its own tempo. It SHALL NOT show a message for a track that rekordbox hasn't analysed. When rekordbox's library can't be read at all, it SHALL say so once per queue.
+When a beatmatched blend isn't possible, the player SHALL fade 8 seconds of the playing track into the first 8 seconds of the next one, which plays at its own tempo. The fade SHALL start with the playing track's outro when rekordbox marks one that is still ahead and at least 8 seconds before the end, else 8 seconds before the end. It SHALL NOT show a message for a track that rekordbox hasn't analysed. When rekordbox's library can't be read at all, it SHALL say so once per queue.
 
 #### Scenario: Not analysed
-- **GIVEN** B has no beat grid in rekordbox
+- **GIVEN** neither A nor B has a beat grid in rekordbox
 - **WHEN** A has 8 seconds left
 - **THEN** A fades out and B fades in over 8 seconds, and no message is shown
 
+#### Scenario: Crossfade at the outro
+- **GIVEN** A has an outro of 64 beats in rekordbox, and B has no beat grid
+- **WHEN** A reaches its outro
+- **THEN** A fades out and B fades in over 8 seconds
+
 #### Scenario: Tempos too far apart
-- **GIVEN** A is heard at 126 BPM and B has 140 BPM
+- **GIVEN** A is heard at 126 BPM and B has 140 BPM, and A has no outro
 - **WHEN** A has 8 seconds left
 - **THEN** they crossfade over 8 seconds and B plays at 140 BPM
 
 #### Scenario: Unsteady tempo
-- **GIVEN** B's beat grid changes tempo within its first 8 beats
+- **GIVEN** B's beat grid changes tempo within its first 8 beats, and A has no outro
 - **WHEN** A has 8 seconds left
 - **THEN** they crossfade over 8 seconds
 
@@ -303,7 +313,7 @@ While "Auto mix" is on, the now-playing bar SHALL mark on the waveform where the
 - **THEN** the blend is marked on the waveform and the bar says "Next: Lux - Odyssee · on the beat, 32 beats · 128 BPM played at 126 · in 1:12"
 
 #### Scenario: Crossfade
-- **GIVEN** the next track has no beat grid in rekordbox
+- **GIVEN** neither track has a beat grid in rekordbox
 - **WHEN** A plays
 - **THEN** its last 8 seconds are marked in another colour and the bar says "Next: Lux - Odyssee · crossfade, 8 s · in 1:12"
 

@@ -62,7 +62,7 @@ Play starts a queue with that track and the ones after it in the list; **Shuffle
 
 - On the beat, if rekordbox has analyzed both tracks and their tempos are within 6 %. The next track is brought to the playing tempo, and its pitch moves along.
 - As an 8-second crossfade otherwise, also for tracks moved since the last export.
-- The blend is longest, up to 64 beats, with rekordbox's phrase analysis; switch **Phrase** on in its analysis settings.
+- With rekordbox's phrase analysis, the blend starts where the outro begins and lasts up to 64 beats; the rest of the outro isn't played. Without it, the blend comes at the very end. Switch **Phrase** on in rekordbox's analysis settings.
 - Sets, and tracks under a minute or over 15 minutes, are not blended.
 
 The bar shows the coming blend: green on the beat, amber for a crossfade. Blending holds two tracks in memory, usually about 320 MB.
