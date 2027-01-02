@@ -94,6 +94,10 @@ The playing track's title, artist and cover SHALL be handed to the system, so th
 - **WHEN** the user presses the play/pause key while the queue plays
 - **THEN** it pauses
 
+#### Scenario: Media key while Sort plays
+- **WHEN** the user presses the play/pause key while the Sort screen's preview plays
+- **THEN** the preview pauses, and pressing it again resumes it; the queue is not started or stopped
+
 ### Requirement: Cover art
 A track's row, the now-playing bar and the lock screen SHALL show the picture embedded in the MP3. A track without one SHALL show a neutral placeholder, without an error. Covers SHALL be loaded only for rows on screen.
 

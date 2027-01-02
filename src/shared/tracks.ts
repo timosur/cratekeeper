@@ -109,7 +109,11 @@ export function sortHeading(track: TrackInfo | undefined, onMac: boolean, read: 
 export function indexWithout(shown: TrackInfo[], index: number, path: string) {
   const selected = Math.min(index, Math.max(shown.length - 1, 0))
   const removed = shown.findIndex((track) => track.path === path)
-  return removed >= 0 && removed < selected ? selected - 1 : selected
+  if (removed < 0) return selected
+  // The list is one shorter now; a selected track before the removed one shifts down with it.
+  const next = removed < selected ? selected - 1 : selected
+  // The selected track itself left: the next one takes its place, the new last one when it was last.
+  return Math.min(next, Math.max(shown.length - 2, 0))
 }
 
 /** The selected index once `added` has joined the list: the same track stays selected. */

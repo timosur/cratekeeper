@@ -39,7 +39,7 @@ There are two libraries. Switch at the top; every screen, export and backup work
 
 ## Sort
 
-`⌘2` lists the incoming tracks. Listen, click the stars, and press `1`–`9` to move the track into the genre on that pad. `Enter` uses pad 1.
+`⌘2` lists the incoming tracks. Listen, click the stars, and press `1`–`9` to move the track into the genre on that pad. `Enter` uses pad 1. The Mac's play/pause key controls the preview while it plays.
 
 With more than nine genres, the pads show them by name in pages of nine: press `G` for the next page, or use the arrows above the pads. `1`–`9` and `Enter` act on the page shown, and it stays after a move. The phone lists every genre.
 

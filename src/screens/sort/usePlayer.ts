@@ -58,9 +58,18 @@ export function usePlayer(selectedTrack: TrackInfo | undefined, pageRef: RefObje
       setIsPlaying(true)
       // Only one thing plays at a time: the queue pauses and its bar hides.
       getPlayer().giveWay()
+      // While Sort sounds, the media keys control it instead of the queue.
+      getPlayer().holdKeys({ play: () => void ws.play(), pause: () => ws.pause() })
     })
-    ws.on('pause', () => setIsPlaying(false))
-    ws.on('finish', () => setIsPlaying(false))
+    const releaseKeys = () => getPlayer().holdKeys(null)
+    ws.on('pause', () => {
+      setIsPlaying(false)
+      releaseKeys()
+    })
+    ws.on('finish', () => {
+      setIsPlaying(false)
+      releaseKeys()
+    })
     ws.on('ready', () => {
       setAudioReady(true)
       // Sort stays mounted behind the other screens; it must not start playing there.
@@ -89,6 +98,7 @@ export function usePlayer(selectedTrack: TrackInfo | undefined, pageRef: RefObje
       ws.destroy()
       // wavesurfer leaves an element it was given playing.
       media?.pause()
+      getPlayer().holdKeys(null)
       wsRef.current = null
       setAudioReady(false)
     }

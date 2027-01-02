@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { genrePage, inSets, yearOfSet, filterTracks, pickedIndex, sortHeading, formatDuration, indexWith, isIncoming, moveRequirements, restoreUnrated, statusSummary, duplicatesIntro, moveHints, openOtherFolder, PHONE_SCREENS, stillShown, statusAfterRescan, takeLatest, withoutCheckFailure, type DuplicateCopy, type TrackInfo } from './tracks.ts'
+import { genrePage, inSets, yearOfSet, filterTracks, pickedIndex, sortHeading, formatDuration, indexWith, indexWithout, isIncoming, moveRequirements, restoreUnrated, statusSummary, duplicatesIntro, moveHints, openOtherFolder, PHONE_SCREENS, stillShown, statusAfterRescan, takeLatest, withoutCheckFailure, type DuplicateCopy, type TrackInfo } from './tracks.ts'
 
 const track = (file_name: string, fields: Partial<TrackInfo> = {}): TrackInfo => ({
   path: `/m/00 New/${file_name}`,
@@ -104,6 +104,18 @@ void test('the selected track stays selected when tracks are added, in every ord
       })
     }
   }
+})
+
+void test('the then-last track is selected after the selected last track leaves', () => {
+  const shown = [track('a.mp3'), track('b.mp3'), track('c.mp3')]
+  // The selected last track leaves: the new last one is selected.
+  assert.equal(indexWithout(shown, 2, '/m/00 New/c.mp3'), 1)
+  // A track before it leaves: the same track stays selected, one index lower.
+  assert.equal(indexWithout(shown, 2, '/m/00 New/a.mp3'), 1)
+  // A track after it leaves: the same track stays selected.
+  assert.equal(indexWithout(shown, 0, '/m/00 New/c.mp3'), 0)
+  // The only track leaves: the empty list selects the first.
+  assert.equal(indexWithout([track('a.mp3')], 0, '/m/00 New/a.mp3'), 0)
 })
 
 void test('an index past the end stands for the last track, and an empty list selects the first', () => {

@@ -60,13 +60,19 @@ function showTrack(deps: PlayerDeps, track: QueueItem, stillCurrent: () => boole
 
 export type Player = ReturnType<typeof createPlayer>
 
-/** Lock screen and media keys. */
-function bindSession(session: MediaSession, duration: () => number, api: Pick<Player, 'play' | 'pause' | 'previous' | 'next' | 'seek'>) {
-  session.setActionHandler('play', api.play)
-  session.setActionHandler('pause', api.pause)
+/** Lock screen and media keys. While Sort's player sounds, play and pause go to it instead of the queue. */
+function keySession(session: MediaSession | undefined, duration: () => number, api: Pick<Player, 'play' | 'pause' | 'previous' | 'next' | 'seek'>) {
+  /** Sort's player while it sounds, null for the queue. */
+  let held: { play: () => void; pause: () => void } | null = null
+  if (!session) return () => {}
+  session.setActionHandler('play', () => (held?.play ?? api.play)())
+  session.setActionHandler('pause', () => (held?.pause ?? api.pause)())
   session.setActionHandler('previoustrack', api.previous)
   session.setActionHandler('nexttrack', api.next)
   session.setActionHandler('seekto', (details) => duration() && details.seekTime != null && api.seek(details.seekTime / duration()))
+  return (player: { play: () => void; pause: () => void } | null) => {
+    held = player
+  }
 }
 
 /** The track the queue plays after this one; null at the end or when the library doesn't have it. */
@@ -355,8 +361,9 @@ export function createPlayer(deps: PlayerDeps) {
   // A row's player elsewhere starts: only one thing plays at a time.
   deps.doc.addEventListener('play', (event) => event.target !== el && api.giveWay(), true)
 
-  if (session) bindSession(session, () => output.media.duration, api)
-  return { ...api, ...elementControls(el, output, recovery.pending, () => state.queue, (queue) => set({ queue }), load) }
+  // While Sort's player sounds, the media keys control it instead of the queue.
+  const holdKeys = keySession(session, () => output.media.duration, api)
+  return { ...api, holdKeys, ...elementControls(el, output, recovery.pending, () => state.queue, (queue) => set({ queue }), load) }
 }
 
 /** The decks of auto mix. Two decoded tracks are too much for a phone, so only the Mac has them. */

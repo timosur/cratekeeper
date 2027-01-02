@@ -205,6 +205,26 @@ void test('the lock screen and media keys control the queue', () => {
   assert.equal(on.el.paused, false)
 })
 
+void test('the media keys control Sort\'s player while it sounds, and the queue again after it pauses', () => {
+  const on = setup()
+  on.player.start(['A', 'B'].map(item), 0)
+  // Sort's player sounds: play and pause go to it, not the queue.
+  let sortPlayed = 0
+  let sortPaused = 0
+  on.player.holdKeys({ play: () => sortPlayed++, pause: () => sortPaused++ })
+  on.handlers.get('pause')!({})
+  assert.equal(sortPaused, 1)
+  assert.equal(on.el.paused, false)
+  on.handlers.get('play')!({})
+  assert.equal(sortPlayed, 1)
+  // Sort pauses: the keys control the queue again.
+  on.player.holdKeys(null)
+  on.handlers.get('pause')!({})
+  assert.equal(on.el.paused, true)
+  on.handlers.get('play')!({})
+  assert.equal(on.el.paused, false)
+})
+
 void test('shuffle all queues every track shuffled', () => {
   const on = setup()
   on.player.shuffleAll(['A', 'B', 'C', 'D'].map(item))
